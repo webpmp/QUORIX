@@ -32,7 +32,7 @@ Open **http://localhost:3000** in your browser.
 
 ## Features
 
-The QUORIX terminal interface is organized into 14 dedicated modules, accessible directly via the top command prompt or from the left sidebar navigation:
+The QUORIX terminal interface is organized into 15 dedicated modules, accessible directly via the top command prompt or from the left sidebar navigation:
 
 | Command | Module | Description |
 |---|---|---|
@@ -44,6 +44,7 @@ The QUORIX terminal interface is organized into 14 dedicated modules, accessible
 | `HP` | [Historical Pricing](docs/modules.md#6-historical-pricing-hp) | Tabular archive of historical OHLCV pricing, intraday bars, company logos, volume analysis, and earnings reporting dates. |
 | `DES` | [Security Analytics](docs/modules.md#7-security-analytics-des) | Corporate bio and fundamentals with company logo, fixed header, quote matrix strip, and structured financial metrics. |
 | `ANR` | [Analyst Recs](docs/modules.md#8-analyst-recs-anr) | Street consensus ratings, company logo, structured breakdown table, and 12-month analyst price target distributions. |
+| `UA` | Unusual Activity | Real-time scanner for price momentum, relative volume anomalies, trade count order velocity, and 52-week extremes via Alpaca consolidated SIP. |
 | `INST` | [Institutional Activity](docs/modules.md#9-institutional-activity-monitor-inst) | Form 13F ownership analytics via 3spread, 48px company logo, position changes, multi-period accumulation, manager profiles, and House Congressional Trading feed (`CONGRESS` tab; House PTRs only under Title I Ethics in Government Act, personal non-commercial research). |
 | `CRNC` | [Currencies FX](docs/modules.md#10-currencies-fx-crnc) | Foreign exchange intelligence and cross-rates powered by St. Louis Fed FRED H.10 daily currency series. |
 | `ECO` | [Economic Indicator](docs/modules.md#11-economic-indicator-eco) | Macroeconomic dashboard tracking GDP, CPI, PCE, unemployment, Fed Funds, Treasury yields, and FOMC calendar via FRED. |
@@ -67,6 +68,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | `HP` | Historical Pricing | Tabular historical OHLCV pricing and earnings calendar archive |
 | `DES` | Security Analytics | Corporate profile, valuation fundamentals, and executive bio |
 | `ANR` | Analyst Recs | Street consensus ratings, breakdown, and price target expectations |
+| `UA` | Unusual Activity | Real-time scanner for price momentum, relative volume anomalies, trade velocity, and 52-week extremes |
 | `INST` | Institutional Activity | Institutional Form 13F holdings, accumulation screening, and investor profiles |
 | `CON` | Congressional Trading | Opens Institutional Activity Monitor (`CONGRESS` tab) filtered by politician name |
 | `CRNC` | Currencies (FX) | Foreign exchange rates and cross-rate analysis via FRED |

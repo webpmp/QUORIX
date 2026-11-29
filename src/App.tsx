@@ -379,7 +379,8 @@ export default function App() {
         parsed.screen === 'HP' ||
         parsed.screen === 'POLY' ||
         parsed.screen === 'DES' ||
-        parsed.screen === 'ANR'
+        parsed.screen === 'ANR' ||
+        parsed.screen === 'UA'
       ) {
         const sym = (selectedTicker || '').trim().toUpperCase();
         const cmd = sym ? `${parsed.screen} ${sym}` : parsed.screen;
@@ -515,7 +516,8 @@ export default function App() {
       activeScreen === 'HP' ||
       activeScreen === 'POLY' ||
       activeScreen === 'DES' ||
-      activeScreen === 'ANR'
+      activeScreen === 'ANR' ||
+      activeScreen === 'UA'
     ) {
       const sym = (selectedTicker || '').trim().toUpperCase();
       const prefix = activeScreen;
@@ -567,7 +569,7 @@ export default function App() {
     }
     setSelectedTicker(sym);
     fetchLiveQuote(sym, false, true);
-    if (!['GP', 'HP', 'DES', 'ANR', 'INST', 'NEWS', 'POLY'].includes(activeScreen)) {
+    if (!['GP', 'HP', 'DES', 'ANR', 'INST', 'NEWS', 'POLY', 'UA'].includes(activeScreen)) {
       setActiveScreen('GP');
     }
   };

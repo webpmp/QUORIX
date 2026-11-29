@@ -56,16 +56,29 @@ export class ThreeSpreadError extends Error {
   status: number;
   requiresKey?: boolean;
   rateLimited?: boolean;
+  endpoint?: string;
+  providerCode?: string;
+  providerMessage?: string;
 
   constructor(
     message: string,
-    options: { status?: number; requiresKey?: boolean; rateLimited?: boolean } = {}
+    options: {
+      status?: number;
+      requiresKey?: boolean;
+      rateLimited?: boolean;
+      endpoint?: string;
+      providerCode?: string;
+      providerMessage?: string;
+    } = {}
   ) {
     super(message);
     this.name = 'ThreeSpreadError';
     this.status = options.status ?? 500;
     this.requiresKey = options.requiresKey;
     this.rateLimited = options.rateLimited;
+    this.endpoint = options.endpoint;
+    this.providerCode = options.providerCode;
+    this.providerMessage = options.providerMessage;
   }
 }
 
@@ -99,6 +112,8 @@ export function isThreeSpreadConfigured(): boolean {
 
 export function clearThreeSpreadCache(): void {
   cache.clear();
+  upstreamRateLimitUntil = 0;
+  requestTimestamps.length = 0;
 }
 
 function getCached<T>(key: string, force = false): T | null {
@@ -126,6 +141,14 @@ export function sanitizeTickerInput(raw: unknown): string {
   const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9.-]/g, '');
   if (!/^[A-Z0-9.-]{1,10}$/.test(cleaned)) return '';
   return cleaned;
+}
+
+export function sanitizeInsiderTickerInput(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  // Convert any dot-class notation (e.g. BRK.B, BF.B) to hyphen format (BRK-B, BF-B) as expected by SEC / 3spread
+  const normalized = raw.trim().toUpperCase().replace(/\./g, '-').replace(/[^A-Z0-9-]/g, '');
+  if (!/^[A-Z][A-Z0-9-]{0,9}$/.test(normalized)) return '';
+  return normalized;
 }
 
 export function sanitizeCusipInput(raw: unknown): string {
@@ -214,17 +237,21 @@ export async function fetchThreeSpreadJson<T>(
     });
   } catch (err: any) {
     if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-      throw new ThreeSpreadError('3spread API request timed out. Please try again.', { status: 504 });
+      throw new ThreeSpreadError('3spread API request timed out. Please try again.', {
+        status: 504,
+        endpoint: endpointPath,
+      });
     }
     throw new ThreeSpreadError('Unable to reach 3spread API. Check network connectivity.', {
       status: 502,
+      endpoint: endpointPath,
     });
   }
 
   if (response.status === 401 || response.status === 403) {
     throw new ThreeSpreadError(
       '3spread API rejected the configured THREESPREAD_API_KEY. Verify the key in your server environment.',
-      { status: 401, requiresKey: true }
+      { status: 401, requiresKey: true, endpoint: endpointPath, providerCode: 'HTTP_' + response.status }
     );
   }
 
@@ -234,19 +261,33 @@ export async function fetchThreeSpreadJson<T>(
     upstreamRateLimitUntil = Date.now() + Math.min(cooldownMs, 60_000);
     throw new ThreeSpreadError(
       '3spread API rate limit reached (Community tier: 600 req/min, 10,000 req/day). Please retry shortly.',
-      { status: 429, rateLimited: true }
+      { status: 429, rateLimited: true, endpoint: endpointPath, providerCode: 'RATE_LIMIT' }
     );
   }
 
   if (response.status === 404) {
-    throw new ThreeSpreadError('Requested resource was not found in 3spread.', { status: 404 });
+    throw new ThreeSpreadError('Requested resource was not found in 3spread.', {
+      status: 404,
+      endpoint: endpointPath,
+      providerCode: 'HTTP_404',
+    });
   }
 
   if (!response.ok) {
     let detail = `3spread API returned HTTP ${response.status}`;
+    let providerCode: string | undefined;
+    let providerMessage: string | undefined;
     try {
       const errBody = await response.json();
       const errObj = errBody?.error;
+      if (errObj && typeof errObj === 'object') {
+        if (typeof errObj.code === 'string') {
+          providerCode = errObj.code;
+        }
+        if (typeof errObj.message === 'string') {
+          providerMessage = redactSecrets(errObj.message, { extraSecrets: [apiKey], maxLength: 220 });
+        }
+      }
       if (errObj && typeof errObj.message === 'string') {
         const codePrefix = typeof errObj.code === 'string' ? `[${errObj.code}] ` : '';
         detail = `3spread API error (${response.status}): ${codePrefix}${redactSecrets(errObj.message, {
@@ -254,21 +295,20 @@ export async function fetchThreeSpreadJson<T>(
           maxLength: 220,
         })}`;
       } else if (typeof errBody?.detail === 'string') {
-        detail = `3spread API error (${response.status}): ${redactSecrets(errBody.detail, {
-          extraSecrets: [apiKey],
-          maxLength: 220,
-        })}`;
+        providerMessage = redactSecrets(errBody.detail, { extraSecrets: [apiKey], maxLength: 220 });
+        detail = `3spread API error (${response.status}): ${providerMessage}`;
       } else if (typeof errBody?.message === 'string') {
-        detail = `3spread API error (${response.status}): ${redactSecrets(errBody.message, {
-          extraSecrets: [apiKey],
-          maxLength: 220,
-        })}`;
+        providerMessage = redactSecrets(errBody.message, { extraSecrets: [apiKey], maxLength: 220 });
+        detail = `3spread API error (${response.status}): ${providerMessage}`;
       }
     } catch {
       // ignore body parse failures
     }
     throw new ThreeSpreadError(redactSecrets(detail, { extraSecrets: [apiKey], maxLength: 240 }), {
       status: response.status >= 500 ? 502 : response.status,
+      endpoint: endpointPath,
+      providerCode,
+      providerMessage,
     });
   }
 
@@ -1537,10 +1577,13 @@ export async function getInsiderTradingByTicker(params: {
   offset?: number;
   force?: boolean;
 }): Promise<InsiderTradingResponse> {
-  const ticker = sanitizeTickerInput(params.ticker);
+  const originalTicker = typeof params.ticker === 'string' ? params.ticker.trim().toUpperCase() : '';
+  const ticker = sanitizeInsiderTickerInput(params.ticker);
   if (!ticker) {
     throw new ThreeSpreadError('A valid ticker symbol is required to load insider trading records.', {
       status: 400,
+      endpoint: '/v1/insiders',
+      providerCode: 'INVALID_TICKER',
     });
   }
 
@@ -1548,7 +1591,8 @@ export async function getInsiderTradingByTicker(params: {
   const offset = Math.min(1000, Math.max(0, Math.floor(Number(params.offset) || 0)));
   const force = Boolean(params.force);
 
-  const pageCacheKey = `insiders:page:${ticker}:${limit}:${offset}`;
+  const displayTicker = originalTicker || ticker;
+  const pageCacheKey = `insiders:page:${displayTicker}:${limit}:${offset}`;
   const cachedPage = getCached<InsiderTradingResponse>(pageCacheKey, force);
   if (cachedPage) {
     return cachedPage;
@@ -1569,7 +1613,7 @@ export async function getInsiderTradingByTicker(params: {
       const list = Array.isArray(resp?.data) ? resp.data : [];
       return setCached(filingsCacheKey, list, INSIDERS_FILINGS_CACHE_TTL_MS);
     } catch (err) {
-      if (err instanceof ThreeSpreadError && err.status === 404) {
+      if (err instanceof ThreeSpreadError && (err.status === 404 || err.status === 422)) {
         return setCached(filingsCacheKey, [], INSIDERS_FILINGS_CACHE_TTL_MS);
       }
       throw err;
@@ -1595,7 +1639,7 @@ export async function getInsiderTradingByTicker(params: {
       const rows = Array.isArray(resp?.data) ? resp.data : [];
       return { rows, hasMore: Boolean(resp?.has_more) };
     } catch (err) {
-      if (err instanceof ThreeSpreadError && err.status === 404) {
+      if (err instanceof ThreeSpreadError && (err.status === 404 || err.status === 422)) {
         return { rows: [], hasMore: false };
       }
       throw err;
@@ -1617,7 +1661,7 @@ export async function getInsiderTradingByTicker(params: {
   const payload: InsiderTradingResponse = {
     success: true,
     provider: '3spread',
-    ticker,
+    ticker: displayTicker,
     issuerName: merged.issuerName,
     records,
     limit,
