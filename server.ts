@@ -37,6 +37,7 @@ import {
   clearThreeSpreadCache,
   getAvailableReportingPeriods,
   getEnvThreeSpreadApiKey,
+  fetchCompanyFundamentals,
   getInsiderTradingByTicker,
   getInstitutionalAccumulation,
   getInstitutionalHoldingsData,
@@ -5371,6 +5372,58 @@ app.get("/api/insiders", async (req, res) => {
       dataMode: "transactions",
       fetchedAt: null,
       error: "Unable to retrieve insider trading data.",
+    });
+  }
+});
+
+// DES FUNDAMENTALS FINANCIALS ENDPOINT — Powered by 3spread /v1/financials/metrics + /v1/financials/factors
+app.get("/api/financials/fundamentals", async (req, res) => {
+  const symbol = typeof req.query.symbol === "string" ? req.query.symbol.trim().toUpperCase() : "";
+  const periodType = req.query.periodType === "quarterly" ? "quarterly" : "annual";
+  const force = req.query.force === "true";
+
+  if (!symbol) {
+    return res.status(400).json({
+      success: false,
+      symbol: "",
+      periodType,
+      periods: [],
+      error: "Ticker symbol is required.",
+    });
+  }
+
+  if (!isThreeSpreadConfigured()) {
+    return res.status(503).json({
+      success: false,
+      symbol,
+      periodType,
+      periods: [],
+      error: "Fundamentals data requires THREESPREAD_API_KEY configuration on the server.",
+    });
+  }
+
+  try {
+    const data = await fetchCompanyFundamentals(symbol, periodType, force);
+    return res.json(data);
+  } catch (err: any) {
+    if (err instanceof ThreeSpreadError) {
+      return res.status(err.status).json({
+        success: false,
+        symbol,
+        periodType,
+        periods: [],
+        error: redactErrorMessage(err, "Unable to retrieve company fundamentals."),
+      });
+    }
+
+    const safeMsg = redactErrorMessage(err, "Unable to retrieve company fundamentals.");
+    console.error(`[Fundamentals Error] Symbol: ${symbol}, Error: ${safeMsg}`);
+    return res.status(502).json({
+      success: false,
+      symbol,
+      periodType,
+      periods: [],
+      error: "Unable to retrieve company fundamentals.",
     });
   }
 });

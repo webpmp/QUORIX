@@ -40,7 +40,9 @@ import {
 import { normalizeEcoCategory, ECO_RELEASE_CATEGORIES } from '../utils/ecoReleaseFilter';
 import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronRight, ExternalLink, X } from 'lucide-react';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
+import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
+import FundamentalsPanel from './FundamentalsPanel';
 
 interface WorkspaceProps {
   activeScreen: string;
@@ -74,6 +76,8 @@ interface WorkspaceProps {
   tickerCommandSubmissionSignal?: { id: number; screen: string; ticker: string } | null;
   congressSubmissionSignal?: { id: number; politician: string } | null;
   onActiveInstTabChange?: (tab: string) => void;
+  activeDesTab?: 'OVERVIEW' | 'FUNDAMENTALS';
+  onActiveDesTabChange?: (tab: 'OVERVIEW' | 'FUNDAMENTALS') => void;
   onCongressPoliticianSearchChange?: (query: string) => void;
   onTickTimeChange?: (val: string) => void;
   initialHpEarningsDates?: Record<string, string[]>;
@@ -318,6 +322,8 @@ export default function Workspace({
   onTickTimeChange,
   initialHpEarningsDates,
   onActiveInstTabChange,
+  activeDesTab = 'OVERVIEW',
+  onActiveDesTabChange,
   onCongressPoliticianSearchChange,
 }: WorkspaceProps) {
   // AI assistant conversational state (ASK)
@@ -1567,16 +1573,62 @@ export default function Workspace({
         );
       })()}
 
-      {/* 3. DES: INTEL BIOGRAPHY AND DESCRIPTION OVERVIEWS */}
+      {/* 3. DES: INTEL BIOGRAPHY, DESCRIPTION OVERVIEWS & FUNDAMENTALS */}
       {activeScreen === 'DES' && (
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl">
-          <div className="shrink-0 border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2 select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider">
-              Description Summary
+          {/* Row 1: The title "SECURITY ANALYTICS" on its own, without the ticker */}
+          <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
+            <span className="text-white text-md font-bold uppercase tracking-wider block">
+              SECURITY ANALYTICS
             </span>
           </div>
 
-          {desLoading ? (
+          {/* Row 2: Company Identity row on left, Tab group on right */}
+          <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
+            <CompanyIdentityBar
+              symbol={currentStock.symbol}
+              name={currentStock.name}
+              exchange={currentStock.exchange}
+              logoSize={32}
+            />
+
+            <div role="tablist" aria-label="Security Analytics views" className="inline-flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                role="tab"
+                id="des-tab-overview"
+                aria-selected={activeDesTab === 'OVERVIEW'}
+                aria-controls="des-tabpanel-overview"
+                onClick={() => onActiveDesTabChange?.('OVERVIEW')}
+                className={`min-h-7 px-2.5 py-1 rounded font-bold text-xs uppercase leading-none transition-colors cursor-pointer border ${
+                  activeDesTab === 'OVERVIEW'
+                    ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
+                    : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-[#ff9900] hover:text-white'
+                }`}
+              >
+                OVERVIEW
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="des-tab-fundamentals"
+                aria-selected={activeDesTab === 'FUNDAMENTALS'}
+                aria-controls="des-tabpanel-fundamentals"
+                onClick={() => onActiveDesTabChange?.('FUNDAMENTALS')}
+                className={`min-h-7 px-2.5 py-1 rounded font-bold text-xs uppercase leading-none transition-colors cursor-pointer border ${
+                  activeDesTab === 'FUNDAMENTALS'
+                    ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
+                    : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-[#ff9900] hover:text-white'
+                }`}
+              >
+                FUNDAMENTALS
+              </button>
+            </div>
+          </div>
+
+          {activeDesTab === 'FUNDAMENTALS' ? (
+            <FundamentalsPanel symbol={currentStock.symbol} />
+          ) : desLoading ? (
             <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs">
               <RefreshCw className="animate-spin text-[#3498db]" size={20} />
               <span>COUPLING DIRECTLY WITH AI DECODER STACKS...</span>
@@ -1619,17 +1671,7 @@ export default function Workspace({
             return (
               <div className="flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
-                  {showLogoHeader ? (
-                    <>
-                      <div className="flex items-center gap-3 pb-3 border-b border-[#2e2e2e]">
-                        <CompanyLogo symbol={currentStock.symbol} size={32} className="shrink-0" />
-                        <span className="text-zinc-200 font-sans font-bold text-base tracking-wide">{title}</span>
-                      </div>
-                      <StructuredDesReport rawText={body} onSelectTicker={onSelectTicker} quoteStrip={quoteStripElement} headlines={desHeadlines} />
-                    </>
-                  ) : (
-                    <StructuredDesReport rawText={desData} onSelectTicker={onSelectTicker} quoteStrip={quoteStripElement} headlines={desHeadlines} />
-                  )}
+                  <StructuredDesReport rawText={showLogoHeader ? body : desData} onSelectTicker={onSelectTicker} quoteStrip={quoteStripElement} headlines={desHeadlines} />
                 </div>
               </div>
             );
@@ -2838,6 +2880,11 @@ export default function Workspace({
                     command: 'DES',
                     module: 'Security Analytics',
                     description: 'Core company overview, valuation metrics & bio',
+                  },
+                  {
+                    command: 'FND',
+                    module: 'Fundamentals',
+                    description: 'Direct access to DES Financial Health, Margins, Cash Flow & Balance Sheet',
                   },
                   {
                     command: 'ANR',

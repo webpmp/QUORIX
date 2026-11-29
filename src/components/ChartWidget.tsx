@@ -62,7 +62,8 @@ import {
   type ChartPanelId,
   type ZoomableChartPanelId,
 } from '../utils/chartFocus';
-import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
+import CompanyLogo from './CompanyLogo';
+import CompanyIdentityBar from './CompanyIdentityBar';
 import StickyScreenHeader from './StickyScreenHeader';
 
 interface ChartWidgetProps {
@@ -1831,30 +1832,13 @@ export default function ChartWidget({
       <StickyScreenHeader>
         <div className="bg-[#010101] border border-[#333] rounded p-3.5 text-xs font-mono select-none">
           {/* Identity Row */}
-          <div className="flex items-center gap-2 min-w-0 border-b border-[#333] pb-2 mb-3">
-            {isCompanyEquitySymbol(stock.symbol) && (
-              <div className="w-8 h-8 min-w-[32px] min-h-[32px] shrink-0 flex items-center justify-center">
-                <CompanyLogo
-                  symbol={stock.symbol}
-                  size={32}
-                />
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
-              <span className="text-[#ff9900]">{stock.symbol}</span>
-              {stock.name && stock.name !== stock.symbol && (
-                <>
-                  <span className="text-zinc-300 font-normal">|</span>
-                  <span className="text-white truncate max-w-[260px] sm:max-w-none">{stock.name}</span>
-                </>
-              )}
-              {stock.exchange && (
-                <>
-                  <span className="text-zinc-300 font-normal">|</span>
-                  <span className="text-zinc-300 text-xs sm:text-xs font-bold">{stock.exchange}</span>
-                </>
-              )}
-            </div>
+          <div className="border-b border-[#333] pb-2 mb-3">
+            <CompanyIdentityBar
+              symbol={stock.symbol}
+              name={stock.name}
+              exchange={stock.exchange}
+              logoSize={32}
+            />
           </div>
 
           {/* Top statistics summary (Interactive hover feedback) */}

@@ -13,6 +13,8 @@ import {
   type ThreeSpreadHoldingRecord,
 } from '../utils/institutionalActivity';
 import type {
+  CompanyFundamentalsResponse,
+  FundamentalsPeriodItem,
   InsiderTradingResponse,
   InstitutionalAccumulationRow,
   InstitutionalDataFreshness,
@@ -232,6 +234,7 @@ export async function fetchThreeSpreadJson<T>(
       headers: {
         apikey: apiKey,
         Accept: 'application/json',
+        'User-Agent': 'QUORIX/1.0',
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -1675,4 +1678,235 @@ export async function getInsiderTradingByTicker(params: {
 
   return setCached(pageCacheKey, payload, INSIDERS_PAGE_CACHE_TTL_MS);
 }
+
+// ---------------------------------------------------------------------------
+// DES FUNDAMENTALS FINANCIAL SERVICE
+// ---------------------------------------------------------------------------
+
+const FUNDAMENTALS_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+interface ThreeSpreadFactorItem {
+  factor_name?: string;
+  value?: string | number | null;
+  fiscal_year?: number | null;
+  fiscal_quarter?: number | null;
+  period_end?: string | null;
+  period_type?: string | null;
+  filer_name?: string | null;
+  currency?: string | null;
+}
+
+interface ThreeSpreadMetricItem {
+  category?: string;
+  value?: string | number | null;
+  fiscal_year?: number | null;
+  fiscal_quarter?: number | null;
+  period_end?: string | null;
+  period_length?: number | null;
+  currency?: string | null;
+}
+
+function parseNullableFloat(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = typeof val === 'number' ? val : parseFloat(String(val));
+  return Number.isFinite(num) ? num : null;
+}
+
+/**
+ * Retrieves standardized financial performance, profitability, cash flow,
+ * and financial health data for DES Fundamentals (Annual or Quarterly).
+ */
+export async function fetchCompanyFundamentals(
+  tickerInput: string,
+  periodTypeInput: 'annual' | 'quarterly' = 'annual',
+  force = false
+): Promise<CompanyFundamentalsResponse> {
+  const ticker = sanitizeTickerInput(tickerInput);
+  if (!ticker) {
+    throw new ThreeSpreadError('A valid ticker symbol is required to load company fundamentals.', {
+      status: 400,
+    });
+  }
+
+  const isAnnual = periodTypeInput === 'annual';
+  const factorPeriodType = isAnnual ? 'FY' : 'Q';
+  const metricPeriodLength = isAnnual ? 12 : 3;
+  const maxLimit = isAnnual ? 5 : 8;
+
+  const cacheKey = `fnd:fundamentals:${ticker}:${factorPeriodType}`;
+  const cached = getCached<CompanyFundamentalsResponse>(cacheKey, force);
+  if (cached) return cached;
+
+  const factorNames = [
+    'eps_diluted',
+    'gross_margin',
+    'operating_margin',
+    'net_margin',
+    'roe',
+    'roic',
+    'cfo',
+    'capex',
+    'fcf',
+    'current_ratio',
+    'debt_to_equity',
+  ];
+
+  const metricCategories = [
+    { cat: 'total_revenue', key: 'revenue' },
+    { cat: 'net_income', key: 'netIncome' },
+    { cat: 'cash_and_equivalents', key: 'cashAndEquivalents' },
+    { cat: 'total_debt', key: 'totalDebt' },
+  ];
+
+  const periodMap = new Map<string, Partial<FundamentalsPeriodItem>>();
+  let detectedCompanyName = '';
+  let detectedCurrency = 'USD';
+
+  // Execute factor queries concurrently
+  const factorPromises = factorNames.map(async (fname) => {
+    try {
+      const resp = await fetchThreeSpreadJson<{ data?: ThreeSpreadFactorItem[] }>(
+        '/v1/financials/factors',
+        {
+          ticker,
+          factor_name: fname,
+          period_type: factorPeriodType,
+          version: 'latest',
+          limit: maxLimit,
+        }
+      );
+      return { fname, rows: Array.isArray(resp?.data) ? resp.data : [] };
+    } catch {
+      return { fname, rows: [] };
+    }
+  });
+
+  // Execute metric queries concurrently
+  const metricPromises = metricCategories.map(async ({ cat, key }) => {
+    try {
+      const resp = await fetchThreeSpreadJson<{ data?: ThreeSpreadMetricItem[] }>(
+        '/v1/financials/metrics',
+        {
+          ticker,
+          category: cat,
+          period_length: metricPeriodLength,
+          version: 'latest',
+          limit: maxLimit,
+        }
+      );
+      return { key, rows: Array.isArray(resp?.data) ? resp.data : [] };
+    } catch {
+      return { key, rows: [] };
+    }
+  });
+
+  const [factorResults, metricResults] = await Promise.all([
+    Promise.all(factorPromises),
+    Promise.all(metricPromises),
+  ]);
+
+  // Aggregate factors into periodMap
+  for (const { fname, rows } of factorResults) {
+    for (const r of rows) {
+      const pEnd = r.period_end;
+      if (!pEnd) continue;
+      if (!detectedCompanyName && r.filer_name) detectedCompanyName = r.filer_name;
+      if (r.currency) detectedCurrency = r.currency;
+
+      if (!periodMap.has(pEnd)) {
+        periodMap.set(pEnd, {
+          periodEnd: pEnd,
+          fiscalYear: r.fiscal_year || parseInt(pEnd.slice(0, 4), 10),
+          fiscalQuarter: r.fiscal_quarter ?? null,
+        });
+      }
+
+      const item = periodMap.get(pEnd)!;
+      const numVal = parseNullableFloat(r.value);
+
+      if (fname === 'eps_diluted') item.epsDiluted = numVal;
+      else if (fname === 'gross_margin') item.grossMargin = numVal;
+      else if (fname === 'operating_margin') item.operatingMargin = numVal;
+      else if (fname === 'net_margin') item.netMargin = numVal;
+      else if (fname === 'roe') item.roe = numVal;
+      else if (fname === 'roic') item.roic = numVal;
+      else if (fname === 'cfo') item.cfo = numVal;
+      else if (fname === 'capex') item.capex = numVal;
+      else if (fname === 'fcf') item.fcf = numVal;
+      else if (fname === 'current_ratio') item.currentRatio = numVal;
+      else if (fname === 'debt_to_equity') item.debtToEquity = numVal;
+    }
+  }
+
+  // Aggregate metrics into periodMap
+  for (const { key, rows } of metricResults) {
+    for (const r of rows) {
+      const pEnd = r.period_end;
+      if (!pEnd) continue;
+      if (r.currency) detectedCurrency = r.currency;
+
+      if (!periodMap.has(pEnd)) {
+        periodMap.set(pEnd, {
+          periodEnd: pEnd,
+          fiscalYear: r.fiscal_year || parseInt(pEnd.slice(0, 4), 10),
+          fiscalQuarter: r.fiscal_quarter ?? null,
+        });
+      }
+
+      const item = periodMap.get(pEnd)!;
+      const numVal = parseNullableFloat(r.value);
+
+      if (key === 'revenue') item.revenue = numVal;
+      else if (key === 'netIncome') item.netIncome = numVal;
+      else if (key === 'cashAndEquivalents') item.cashAndEquivalents = numVal;
+      else if (key === 'totalDebt') item.totalDebt = numVal;
+    }
+  }
+
+  // Sort chronological (oldest to newest for charting)
+  const sortedPeriods = Array.from(periodMap.values())
+    .sort((a, b) => (a.periodEnd || '').localeCompare(b.periodEnd || ''))
+    .slice(-maxLimit)
+    .map((p) => {
+      const year = p.fiscalYear || 0;
+      const q = p.fiscalQuarter;
+      const label = isAnnual
+        ? `FY${year}`
+        : q ? `Q${q}'${String(year).slice(-2)}` : p.periodEnd || '';
+
+      return {
+        periodLabel: label,
+        fiscalYear: year,
+        fiscalQuarter: q ?? null,
+        periodEnd: p.periodEnd || '',
+        revenue: p.revenue ?? null,
+        netIncome: p.netIncome ?? null,
+        epsDiluted: p.epsDiluted ?? null,
+        grossMargin: p.grossMargin ?? null,
+        operatingMargin: p.operatingMargin ?? null,
+        netMargin: p.netMargin ?? null,
+        roe: p.roe ?? null,
+        roic: p.roic ?? null,
+        cfo: p.cfo ?? null,
+        capex: p.capex ?? null,
+        fcf: p.fcf ?? null,
+        cashAndEquivalents: p.cashAndEquivalents ?? null,
+        totalDebt: p.totalDebt ?? null,
+        currentRatio: p.currentRatio ?? null,
+        debtToEquity: p.debtToEquity ?? null,
+      } as FundamentalsPeriodItem;
+    });
+
+  const payload: CompanyFundamentalsResponse = {
+    success: true,
+    symbol: ticker,
+    companyName: detectedCompanyName || ticker,
+    periodType: periodTypeInput,
+    periods: sortedPeriods,
+    currency: detectedCurrency,
+  };
+
+  return setCached(cacheKey, payload, FUNDAMENTALS_CACHE_TTL_MS);
+}
+
 
