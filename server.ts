@@ -36,6 +36,9 @@ import {
   screenerScheduler,
 } from "./src/server/screener/scheduler";
 import {
+  handleQualityGrowthScreenerRequest,
+} from "./src/server/screener/screenerApi";
+import {
   ThreeSpreadError,
   clearThreeSpreadCache,
   getAvailableReportingPeriods,
@@ -5439,6 +5442,11 @@ app.get("/api/screener/status", (req, res) => {
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message || "Failed to get screener status" });
   }
+});
+
+// Quality Growth Screener Results Endpoint
+app.get("/api/screener/quality-growth", async (req, res) => {
+  return handleQualityGrowthScreenerRequest(req, res);
 });
 
 // Congressional Trading Routes
