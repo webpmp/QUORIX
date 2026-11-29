@@ -227,6 +227,9 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
     }
 
     if (trimmed.startsWith('SOURCE:')) {
+      if (trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM') {
+        continue;
+      }
       if (currentSection) {
         sections.push(currentSection);
       }
@@ -509,6 +512,9 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
     }
 
     if (trimmed.startsWith('SOURCE:')) {
+      if (trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM') {
+        continue;
+      }
       if (currentSection) {
         sections.push(currentSection);
       }

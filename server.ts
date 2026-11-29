@@ -991,9 +991,6 @@ function formatDescribeReport(sym: string, summary: any, chart: any, newsItems: 
     }
   }
 
-  lines.push("");
-  lines.push(`SOURCE: YAHOO FINANCE LIVE STREAM`);
-
   return { output: lines.join("\n"), links, headlines };
 }
 
