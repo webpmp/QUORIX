@@ -19,6 +19,7 @@ import { InsiderTradingPanel } from './InsiderTradingPanel';
 import PolymarketScreen from './PolymarketScreen';
 import InstitutionalActivityScreen from './InstitutionalActivityScreen';
 import PortfolioRiskMonitorScreen from './PortfolioRiskMonitorScreen';
+import UnusualActivityScreen from './UnusualActivityScreen';
 import {
   countDistinctTradingDays,
   deduplicateAndSortHistoricalBars,
@@ -78,12 +79,13 @@ interface WorkspaceProps {
   initialHpEarningsDates?: Record<string, string[]>;
 }
 
-type DiagnosticProviderId = 'ALPHA_VANTAGE' | 'NYT' | 'NEWS_API' | 'NEWSDATA' | 'FRED' | '3SPREAD';
+type DiagnosticProviderId = 'ALPACA' | 'ALPHA_VANTAGE' | 'NYT' | 'NEWS_API' | 'NEWSDATA' | 'FRED' | '3SPREAD';
 type DiagnosticStatus = 'READY' | 'TESTING' | 'CONNECTED' | 'FAILED';
 
 interface DiagnosticPipelineRow {
   id: DiagnosticProviderId;
   label: string;
+  category: 'STOCK MARKET DATA' | 'NEWS & BUSINESS DATA' | 'INSTITUTIONAL DATA' | 'ECONOMIC DATA';
   description: string;
 }
 
@@ -95,39 +97,52 @@ interface DiagnosticStatusEntry {
 
 const DIAGNOSTIC_PIPELINES: readonly DiagnosticPipelineRow[] = [
   {
+    id: 'ALPACA',
+    label: 'ALPACA API',
+    category: 'STOCK MARKET DATA',
+    description: 'Executes a lightweight market data request to verify Alpaca API authentication and connectivity.',
+  },
+  {
     id: 'ALPHA_VANTAGE',
     label: 'ALPHA VANTAGE',
+    category: 'STOCK MARKET DATA',
     description: 'Executes a lightweight $AAPL quote lookup to verify Alpha Vantage authentication and market data connectivity.',
   },
   {
     id: 'NYT',
     label: 'NEW YORK TIMES BUSINESS',
+    category: 'NEWS & BUSINESS DATA',
     description: 'Checks authentication and reachability against the NY Times Business Top Stories API.',
   },
   {
     id: 'NEWS_API',
     label: 'NEWS API',
+    category: 'NEWS & BUSINESS DATA',
     description: 'Runs a minimal single-headline US business query to verify News API credentials and quota access.',
   },
   {
     id: 'NEWSDATA',
     label: 'NEWSDATA.IO',
+    category: 'NEWS & BUSINESS DATA',
     description: 'Executes a minimal business news probe to validate Newsdata.io authentication and feed availability.',
-  },
-  {
-    id: 'FRED',
-    label: 'FRED (ST. LOUIS FED)',
-    description: 'Fetches the latest Fed Funds (DFF) observation to verify St. Louis Fed FRED API authentication.',
   },
   {
     id: '3SPREAD',
     label: '3SPREAD',
+    category: 'INSTITUTIONAL DATA',
     description: 'Queries the lightweight 3spread data-as-of metadata endpoint to confirm Form 13F API authentication.',
+  },
+  {
+    id: 'FRED',
+    label: 'FRED (ST. LOUIS FED)',
+    category: 'ECONOMIC DATA',
+    description: 'Fetches the latest Fed Funds (DFF) observation to verify St. Louis Fed FRED API authentication.',
   },
 ];
 
 function createInitialDiagnosticsState(): Record<DiagnosticProviderId, DiagnosticStatusEntry> {
   return {
+    ALPACA: { status: 'READY', message: '' },
     ALPHA_VANTAGE: { status: 'READY', message: '' },
     NYT: { status: 'READY', message: '' },
     NEWS_API: { status: 'READY', message: '' },
@@ -453,6 +468,7 @@ export default function Workspace({
   const [newsdataKey, setNewsdataKey] = useState('');
   const [fredKey, setFredKey] = useState('');
   const [threeSpreadKey, setThreeSpreadKey] = useState('');
+  const [alpacaConfigured, setAlpacaConfigured] = useState(false);
   const [savedKeysSnapshot, setSavedKeysSnapshot] = useState<Record<SettingsKeyId, string>>({
     ALPHA_VANTAGE_API_KEY: '',
     NYT_API_KEY: '',
@@ -530,6 +546,9 @@ export default function Workspace({
       const response = await fetch('/api/settings/keys');
       const data = await response.json();
       const keySource = data.maskedKeys || data.keys;
+      if (data.alpaca) {
+        setAlpacaConfigured(Boolean(data.alpaca.configured));
+      }
       if (data.success && (keySource || data.credentials)) {
         applyServerKeyStatus(keySource, data.credentials);
       }
@@ -628,7 +647,7 @@ export default function Workspace({
       [providerId]: { status: 'TESTING', message: '' },
     }));
 
-    const providerKeyIdMap: Record<DiagnosticProviderId, SettingsKeyId> = {
+    const providerKeyIdMap: Partial<Record<DiagnosticProviderId, SettingsKeyId>> = {
       ALPHA_VANTAGE: 'ALPHA_VANTAGE_API_KEY',
       NYT: 'NYT_API_KEY',
       NEWS_API: 'NEWS_API_KEY',
@@ -636,7 +655,7 @@ export default function Workspace({
       FRED: 'FRED_API_KEY',
       '3SPREAD': '3SPREAD_API_KEY',
     };
-    const providerValueMap: Record<DiagnosticProviderId, string> = {
+    const providerValueMap: Partial<Record<DiagnosticProviderId, string>> = {
       ALPHA_VANTAGE: alphaVantageKey,
       NYT: nytKey,
       NEWS_API: newsApiKey,
@@ -646,10 +665,12 @@ export default function Workspace({
     };
 
     const keyId = providerKeyIdMap[providerId];
-    const currentVal = providerValueMap[providerId];
-    const isEnvManaged = credentialMeta[keyId]?.source === 'environment';
+    const currentVal = keyId ? providerValueMap[providerId] : undefined;
+    const isEnvManaged = keyId ? credentialMeta[keyId]?.source === 'environment' : true;
     const hasUnsavedCandidate =
       !isEnvManaged &&
+      keyId &&
+      currentVal !== undefined &&
       currentVal !== savedKeysSnapshot[keyId] &&
       currentVal.trim() !== '' &&
       !isMaskedPlaceholder(currentVal);
@@ -2332,6 +2353,16 @@ export default function Workspace({
         />
       )}
 
+      {/* 9.7 UA: UNUSUAL ACTIVITY (ALPACA CONSOLIDATED SIP SCANNER) */}
+      {activeScreen === 'UA' && (
+        <UnusualActivityScreen
+          selectedTicker={selectedTicker}
+          stocks={stocks}
+          onSelectTicker={onSelectTicker}
+          filterTicker={tickerCommandSubmissionSignal?.screen === 'UA' ? tickerCommandSubmissionSignal.ticker : null}
+        />
+      )}
+
       {/* 9.8 SETT: API SETTINGS PAGE */}
       {(activeScreen === 'SETT' || activeScreen === 'SETTINGS') && (
         <div className="bg-[#050505] border border-[#333] rounded p-5 animate-fade-in font-mono text-zinc-300">
@@ -2346,168 +2377,233 @@ export default function Workspace({
             Configure third-party API connectivity keys in server memory for this session. Environment-provided credentials always take precedence and cannot be overwritten from this panel.
           </p>
 
-          <form onSubmit={handleSaveKeys} className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Alpha Vantage */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">ALPHA VANTAGE API KEY</label>
-                  {credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for accurate real-time stock quote lookups and volume tracking.</span>
-                <input
-                  type="password"
-                  value={alphaVantageKey}
-                  onChange={(e) => setAlphaVantageKey(e.target.value)}
-                  readOnly={credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment'}
-                  title={credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' ? 'Configured via ALPHA_VANTAGE_API_KEY environment variable' : undefined}
-                  placeholder="Enter Alpha Vantage API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
+          <form onSubmit={handleSaveKeys} className="space-y-6">
+            {/* 1. MARKET & INVESTMENT DATA */}
+            <div>
+              <div className="border-b border-[#333] pb-1 mb-3">
+                <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                  MARKET &amp; INVESTMENT DATA
+                </span>
               </div>
-
-              {/* NYT Business */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">NY TIMES BUSINESS API KEY</label>
-                  {credentialMeta.NYT_API_KEY.source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta.NYT_API_KEY.source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* ALPACA API */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">ALPACA API</label>
+                    {alpacaConfigured && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variables (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving market data, stock quotes, trade activity, and market scanner data.</span>
+                  <div className="space-y-2">
+                    <div>
+                      <label className="text-[10px] text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_KEY</label>
+                      <input
+                        type="password"
+                        value={alpacaConfigured ? '••••••••••••••••••••••••' : ''}
+                        readOnly
+                        title="Configured via ALPACA_API_KEY environment variable"
+                        placeholder="Not configured"
+                        className="w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none opacity-75 cursor-not-allowed"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_SECRET</label>
+                      <input
+                        type="password"
+                        value={alpacaConfigured ? '••••••••••••••••••••••••' : ''}
+                        readOnly
+                        title="Configured via ALPACA_API_SECRET environment variable"
+                        placeholder="Not configured"
+                        className="w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none opacity-75 cursor-not-allowed"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for fetching business top stories from New York Times.</span>
-                <input
-                  type="password"
-                  value={nytKey}
-                  onChange={(e) => setNytKey(e.target.value)}
-                  readOnly={credentialMeta.NYT_API_KEY.source === 'environment'}
-                  title={credentialMeta.NYT_API_KEY.source === 'environment' ? 'Configured via NYT_API_KEY environment variable' : undefined}
-                  placeholder="Enter New York Times API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NYT_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
+
+                {/* Alpha Vantage */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">ALPHA VANTAGE API KEY</label>
+                    {credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for accurate real-time stock quote lookups and volume tracking.</span>
+                  <input
+                    type="password"
+                    value={alphaVantageKey}
+                    onChange={(e) => setAlphaVantageKey(e.target.value)}
+                    readOnly={credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment'}
+                    title={credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' ? 'Configured via ALPHA_VANTAGE_API_KEY environment variable' : undefined}
+                    placeholder="Enter Alpha Vantage API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.ALPHA_VANTAGE_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
+                </div>
+
+                {/* 3SPREAD API */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">3SPREAD API KEY</label>
+                    {credentialMeta['3SPREAD_API_KEY'].source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta['3SPREAD_API_KEY'].source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving institutional ownership data, institutional manager activity, and 13F filing information.</span>
+                  <input
+                    type="password"
+                    value={threeSpreadKey}
+                    onChange={(e) => setThreeSpreadKey(e.target.value)}
+                    readOnly={credentialMeta['3SPREAD_API_KEY'].source === 'environment'}
+                    title={credentialMeta['3SPREAD_API_KEY'].source === 'environment' ? 'Configured via 3SPREAD_API_KEY / THREESPREAD_API_KEY environment variable' : undefined}
+                    placeholder="Enter 3SPREAD API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta['3SPREAD_API_KEY'].source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
+                </div>
               </div>
+            </div>
 
-              {/* News API */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">NEWS API KEY</label>
-                  {credentialMeta.NEWS_API_KEY.source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta.NEWS_API_KEY.source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving global corporate news headlines and media tickers.</span>
-                <input
-                  type="password"
-                  value={newsApiKey}
-                  onChange={(e) => setNewsApiKey(e.target.value)}
-                  readOnly={credentialMeta.NEWS_API_KEY.source === 'environment'}
-                  title={credentialMeta.NEWS_API_KEY.source === 'environment' ? 'Configured via NEWS_API_KEY environment variable' : undefined}
-                  placeholder="Enter News API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NEWS_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
+            {/* 2. NEWS & BUSINESS DATA */}
+            <div>
+              <div className="border-b border-[#333] pb-1 mb-3">
+                <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                  NEWS &amp; BUSINESS DATA
+                </span>
               </div>
-
-              {/* Newsdata.io */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">NEWSDATA.IO API KEY</label>
-                  {credentialMeta.NEWSDATA_API_KEY.source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta.NEWSDATA_API_KEY.source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* NYT Business */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">NY TIMES BUSINESS API KEY</label>
+                    {credentialMeta.NYT_API_KEY.source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta.NYT_API_KEY.source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for fetching business top stories from New York Times.</span>
+                  <input
+                    type="password"
+                    value={nytKey}
+                    onChange={(e) => setNytKey(e.target.value)}
+                    readOnly={credentialMeta.NYT_API_KEY.source === 'environment'}
+                    title={credentialMeta.NYT_API_KEY.source === 'environment' ? 'Configured via NYT_API_KEY environment variable' : undefined}
+                    placeholder="Enter New York Times API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NYT_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
                 </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for real-time market event feeds and business data syndication.</span>
-                <input
-                  type="password"
-                  value={newsdataKey}
-                  onChange={(e) => setNewsdataKey(e.target.value)}
-                  readOnly={credentialMeta.NEWSDATA_API_KEY.source === 'environment'}
-                  title={credentialMeta.NEWSDATA_API_KEY.source === 'environment' ? 'Configured via NEWSDATA_API_KEY environment variable' : undefined}
-                  placeholder="Enter Newsdata.io API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NEWSDATA_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
+
+                {/* News API */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">NEWS API KEY</label>
+                    {credentialMeta.NEWS_API_KEY.source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta.NEWS_API_KEY.source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving global corporate news headlines and media tickers.</span>
+                  <input
+                    type="password"
+                    value={newsApiKey}
+                    onChange={(e) => setNewsApiKey(e.target.value)}
+                    readOnly={credentialMeta.NEWS_API_KEY.source === 'environment'}
+                    title={credentialMeta.NEWS_API_KEY.source === 'environment' ? 'Configured via NEWS_API_KEY environment variable' : undefined}
+                    placeholder="Enter News API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NEWS_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
+                </div>
+
+                {/* Newsdata.io */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">NEWSDATA.IO API KEY</label>
+                    {credentialMeta.NEWSDATA_API_KEY.source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta.NEWSDATA_API_KEY.source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for real-time market event feeds and business data syndication.</span>
+                  <input
+                    type="password"
+                    value={newsdataKey}
+                    onChange={(e) => setNewsdataKey(e.target.value)}
+                    readOnly={credentialMeta.NEWSDATA_API_KEY.source === 'environment'}
+                    title={credentialMeta.NEWSDATA_API_KEY.source === 'environment' ? 'Configured via NEWSDATA_API_KEY environment variable' : undefined}
+                    placeholder="Enter Newsdata.io API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NEWSDATA_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
+                </div>
               </div>
+            </div>
 
-              {/* FRED API */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">FRED API KEY (ST. LOUIS FED)</label>
-                  {credentialMeta.FRED_API_KEY.source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta.FRED_API_KEY.source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for live US Treasury yields, global macroeconomic indicators, economic release calendar, and H.10 FX rates.</span>
-                <input
-                  type="password"
-                  value={fredKey}
-                  onChange={(e) => setFredKey(e.target.value)}
-                  readOnly={credentialMeta.FRED_API_KEY.source === 'environment'}
-                  title={credentialMeta.FRED_API_KEY.source === 'environment' ? 'Configured via FRED_API_KEY environment variable' : undefined}
-                  placeholder="Enter FRED API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.FRED_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
+            {/* 3. ECONOMIC DATA */}
+            <div>
+              <div className="border-b border-[#333] pb-1 mb-3">
+                <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                  ECONOMIC DATA
+                </span>
               </div>
-
-              {/* 3SPREAD API */}
-              <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="text-[#3498db] font-bold uppercase text-xs">3SPREAD API KEY</label>
-                  {credentialMeta['3SPREAD_API_KEY'].source === 'environment' && (
-                    <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                      ENV MANAGED
-                    </span>
-                  )}
-                  {credentialMeta['3SPREAD_API_KEY'].source === 'runtime' && (
-                    <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                      RUNTIME
-                    </span>
-                  )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* FRED API */}
+                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[#3498db] font-bold uppercase text-xs">FRED API KEY (ST. LOUIS FED)</label>
+                    {credentialMeta.FRED_API_KEY.source === 'environment' && (
+                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
+                        ENV MANAGED
+                      </span>
+                    )}
+                    {credentialMeta.FRED_API_KEY.source === 'runtime' && (
+                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
+                        RUNTIME
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for live US Treasury yields, global macroeconomic indicators, economic release calendar, and H.10 FX rates.</span>
+                  <input
+                    type="password"
+                    value={fredKey}
+                    onChange={(e) => setFredKey(e.target.value)}
+                    readOnly={credentialMeta.FRED_API_KEY.source === 'environment'}
+                    title={credentialMeta.FRED_API_KEY.source === 'environment' ? 'Configured via FRED_API_KEY environment variable' : undefined}
+                    placeholder="Enter FRED API Key"
+                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.FRED_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
+                  />
                 </div>
-                <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving institutional ownership data, institutional manager activity, and 13F filing information.</span>
-                <input
-                  type="password"
-                  value={threeSpreadKey}
-                  onChange={(e) => setThreeSpreadKey(e.target.value)}
-                  readOnly={credentialMeta['3SPREAD_API_KEY'].source === 'environment'}
-                  title={credentialMeta['3SPREAD_API_KEY'].source === 'environment' ? 'Configured via 3SPREAD_API_KEY / THREESPREAD_API_KEY environment variable' : undefined}
-                  placeholder="Enter 3SPREAD API Key"
-                  className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta['3SPREAD_API_KEY'].source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                />
               </div>
             </div>
 
@@ -2559,71 +2655,85 @@ export default function Workspace({
 
           {/* Connection Test / Diagnostic Panel */}
           <div className="mt-5 border-t border-[#333] pt-4">
-            <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block mb-2.5">DIAGNOSTIC & TEST PIPELINES</span>
-            <div className="space-y-2.5">
-              {DIAGNOSTIC_PIPELINES.map((pipeline) => {
-                const diag = diagnostics[pipeline.id];
-                const isTesting = diag.status === 'TESTING';
-                const statusClass =
-                  diag.status === 'CONNECTED'
-                    ? 'text-[#00ff00] border-emerald-900/60 bg-emerald-950/30'
-                    : diag.status === 'FAILED'
-                    ? 'text-[#ff4444] border-red-900/60 bg-red-950/30'
-                    : diag.status === 'TESTING'
-                    ? 'text-[#ff9900] border-[#ff9900]/40 bg-[#ff9900]/10'
-                    : 'text-zinc-300 border-zinc-800 bg-zinc-950';
+            <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block mb-2.5">DIAGNOSTIC &amp; TEST PIPELINES</span>
+            <div className="space-y-4">
+              {(['STOCK MARKET DATA', 'NEWS & BUSINESS DATA', 'INSTITUTIONAL DATA', 'ECONOMIC DATA'] as const).map((categoryName) => {
+                const categoryPipelines = DIAGNOSTIC_PIPELINES.filter((p) => p.category === categoryName);
+                if (categoryPipelines.length === 0) return null;
 
                 return (
-                  <div key={pipeline.id} className="bg-black p-3.5 border border-[#3a3a3a] rounded">
-                    <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[#ff9900] font-bold text-xs uppercase">
-                            {pipeline.label}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded border text-xs font-bold uppercase tracking-wider leading-none ${statusClass}`}
-                          >
-                            {diag.status}
-                          </span>
-                        </div>
-                        <span className="text-xs text-zinc-300 block leading-snug mt-0.5">
-                          {pipeline.description}
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => runDiagnosticTest(pipeline.id)}
-                        disabled={isTesting}
-                        className="w-full md:w-auto shrink-0 bg-[#111] hover:bg-[#222] active:bg-[#333] border border-[#333] hover:border-zinc-500 text-zinc-300 hover:text-white font-extrabold py-2 px-3 rounded uppercase text-xs text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                      >
-                        {isTesting ? (
-                          <>
-                            <RefreshCw size={11} className="animate-spin text-[#ff9900]" />
-                            <span>TESTING...</span>
-                          </>
-                        ) : (
-                          <span>TEST CONNECTION</span>
-                        )}
-                      </button>
-                    </div>
-
-                    {(diag.status === 'CONNECTED' || diag.status === 'FAILED') && diag.message && (
-                      <div
-                        className={`mt-2.5 px-3 py-2 border text-xs rounded leading-relaxed break-words font-mono flex flex-wrap items-start justify-between gap-2 ${
+                  <div key={categoryName} className="space-y-2">
+                    <span className="text-zinc-400 text-[10px] font-bold uppercase tracking-wider block border-b border-[#222] pb-1">
+                      {categoryName}
+                    </span>
+                    <div className="space-y-2.5">
+                      {categoryPipelines.map((pipeline) => {
+                        const diag = diagnostics[pipeline.id];
+                        const isTesting = diag.status === 'TESTING';
+                        const statusClass =
                           diag.status === 'CONNECTED'
-                            ? 'bg-emerald-950/20 text-[#00ff00] border-emerald-900/40'
-                            : 'bg-red-950/20 text-[#ff4444] border-red-900/40'
-                        }`}
-                      >
-                        <span>
-                          <span className="font-bold">{diag.status}:</span> {diag.message}
-                        </span>
-                        {typeof diag.latencyMs === 'number' && (
-                          <span className="text-zinc-300 tabular-nums shrink-0">{diag.latencyMs}ms</span>
-                        )}
-                      </div>
-                    )}
+                            ? 'text-[#00ff00] border-emerald-900/60 bg-emerald-950/30'
+                            : diag.status === 'FAILED'
+                            ? 'text-[#ff4444] border-red-900/60 bg-red-950/30'
+                            : diag.status === 'TESTING'
+                            ? 'text-[#ff9900] border-[#ff9900]/40 bg-[#ff9900]/10'
+                            : 'text-zinc-300 border-zinc-800 bg-zinc-950';
+
+                        return (
+                          <div key={pipeline.id} className="bg-black p-3.5 border border-[#3a3a3a] rounded">
+                            <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[#ff9900] font-bold text-xs uppercase">
+                                    {pipeline.label}
+                                  </span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded border text-xs font-bold uppercase tracking-wider leading-none ${statusClass}`}
+                                  >
+                                    {diag.status}
+                                  </span>
+                                </div>
+                                <span className="text-xs text-zinc-300 block leading-snug mt-0.5">
+                                  {pipeline.description}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => runDiagnosticTest(pipeline.id)}
+                                disabled={isTesting}
+                                className="w-full md:w-auto shrink-0 bg-[#111] hover:bg-[#222] active:bg-[#333] border border-[#333] hover:border-zinc-500 text-zinc-300 hover:text-white font-extrabold py-2 px-3 rounded uppercase text-xs text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {isTesting ? (
+                                  <>
+                                    <RefreshCw size={11} className="animate-spin text-[#ff9900]" />
+                                    <span>TESTING...</span>
+                                  </>
+                                ) : (
+                                  <span>TEST CONNECTION</span>
+                                )}
+                              </button>
+                            </div>
+
+                            {(diag.status === 'CONNECTED' || diag.status === 'FAILED') && diag.message && (
+                              <div
+                                className={`mt-2.5 px-3 py-2 border text-xs rounded leading-relaxed break-words font-mono flex flex-wrap items-start justify-between gap-2 ${
+                                  diag.status === 'CONNECTED'
+                                    ? 'bg-emerald-950/20 text-[#00ff00] border-emerald-900/40'
+                                    : 'bg-red-950/20 text-[#ff4444] border-red-900/40'
+                                }`}
+                              >
+                                <span>
+                                  <span className="font-bold">{diag.status}:</span> {diag.message}
+                                </span>
+                                {typeof diag.latencyMs === 'number' && (
+                                  <span className="text-zinc-300 tabular-nums shrink-0">{diag.latencyMs}ms</span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 );
               })}
@@ -2733,6 +2843,16 @@ export default function Workspace({
                     command: 'ANR',
                     module: 'Analyst Recs',
                     description: 'Street consensus estimates & rating breakdown',
+                  },
+                  {
+                    command: 'UA',
+                    module: 'Unusual Activity',
+                    description: 'Market scanner for price momentum, unusual volume, trade velocity & 52-week extremes',
+                  },
+                  {
+                    command: 'INST',
+                    module: 'Institutional Activity',
+                    description: 'Form 13F ownership analytics, accumulation screening & Congressional Trading feed',
                   },
                   {
                     command: 'CRNC',

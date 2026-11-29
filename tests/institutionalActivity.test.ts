@@ -480,7 +480,7 @@ test('3SPREAD_API_KEY env variable takes precedence and cannot be overwritten by
   }
 });
 
-test('Workspace SETT screen renders 3SPREAD API KEY password field immediately after FRED API KEY', () => {
+test('Workspace SETT screen renders 3SPREAD API KEY and categorized API cards', () => {
   const html = renderToStaticMarkup(
     React.createElement(Workspace, {
       activeScreen: 'SETT',
@@ -492,10 +492,13 @@ test('Workspace SETT screen renders 3SPREAD API KEY password field immediately a
     })
   );
 
-  const fredIdx = html.indexOf('FRED API KEY (ST. LOUIS FED)');
+  const marketGroupIdx = html.indexOf('MARKET &amp; INVESTMENT DATA');
   const threeSpreadIdx = html.indexOf('3SPREAD API KEY');
+  const fredIdx = html.indexOf('FRED API KEY (ST. LOUIS FED)');
+  assert.ok(marketGroupIdx > -1, 'MARKET & INVESTMENT DATA section should be rendered');
+  assert.ok(threeSpreadIdx > -1, '3SPREAD API KEY field should be rendered');
   assert.ok(fredIdx > -1, 'FRED API KEY field should be rendered');
-  assert.ok(threeSpreadIdx > fredIdx, '3SPREAD API KEY field should appear after FRED API KEY');
+  assert.ok(threeSpreadIdx > marketGroupIdx, '3SPREAD API KEY field should appear in MARKET & INVESTMENT DATA');
   assert.match(
     html,
     /Used for retrieving institutional ownership data, institutional manager activity, and 13F filing information\./
@@ -503,8 +506,9 @@ test('Workspace SETT screen renders 3SPREAD API KEY password field immediately a
   assert.match(html, /type="password"[^>]*placeholder="Enter 3SPREAD API Key"/);
   assert.match(html, /SAVE API CONFIGURATION/);
   assert.match(html, /CANCEL/);
-  // All 6 diagnostic test pipelines must render with individual TEST CONNECTION buttons and READY state
+  // All 7 diagnostic test pipelines must render with individual TEST CONNECTION buttons and READY state
   for (const label of [
+    'ALPACA API',
     'ALPHA VANTAGE',
     'NEW YORK TIMES BUSINESS',
     'NEWS API',
@@ -515,9 +519,9 @@ test('Workspace SETT screen renders 3SPREAD API KEY password field immediately a
     assert.ok(html.includes(`>${label}<`), `Expected diagnostic row for ${label}`);
   }
   const testButtonMatches = html.match(/>TEST CONNECTION<\/span>/g) || [];
-  assert.equal(testButtonMatches.length, 6);
+  assert.equal(testButtonMatches.length, 7);
   const readyBadges = html.match(/>READY<\/span>/g) || [];
-  assert.equal(readyBadges.length, 6);
+  assert.equal(readyBadges.length, 7);
 
   // SYSTEM ARCHITECTURE & DATA ROUTING notice renders at the bottom of SETT after Diagnostic & Test Pipelines
   const diagIdx = html.indexOf('DIAGNOSTIC &amp; TEST PIPELINES');
@@ -561,11 +565,21 @@ test('apiDiagnostics redacts secrets and handles missing, invalid, and valid pro
     fetchCalled = true;
     throw new Error('should not fetch');
   };
-  for (const provider of DIAGNOSTIC_PROVIDER_IDS) {
-    const res = await runProviderConnectionTest({ provider, apiKey: '', fetchImpl: neverFetch });
-    assert.equal(res.ok, false);
-    assert.equal(res.status, 'FAILED');
-    assert.match(res.message, /No API key configured/i);
+  const prevAlpacaKey = process.env.ALPACA_API_KEY;
+  const prevAlpacaSec = process.env.ALPACA_API_SECRET;
+  delete process.env.ALPACA_API_KEY;
+  delete process.env.ALPACA_API_SECRET;
+
+  try {
+    for (const provider of DIAGNOSTIC_PROVIDER_IDS) {
+      const res = await runProviderConnectionTest({ provider, apiKey: '', fetchImpl: neverFetch });
+      assert.equal(res.ok, false);
+      assert.equal(res.status, 'FAILED');
+      assert.match(res.message, /No API key configured/i);
+    }
+  } finally {
+    if (prevAlpacaKey !== undefined) process.env.ALPACA_API_KEY = prevAlpacaKey;
+    if (prevAlpacaSec !== undefined) process.env.ALPACA_API_SECRET = prevAlpacaSec;
   }
   assert.equal(fetchCalled, false);
 
@@ -613,6 +627,68 @@ test('apiDiagnostics redacts secrets and handles missing, invalid, and valid pro
   assert.equal(bad3.ok, false);
   assert.equal(bad3.status, 'FAILED');
   assert.ok(!bad3.message.includes(secret));
+
+  // Alpaca diagnostics: valid snapshot response -> CONNECTED
+  let alpacaSeenUrl = '';
+  let alpacaSeenKey = '';
+  let alpacaSeenSec = '';
+  const mockAlpacaOk: typeof fetch = async (input, init) => {
+    alpacaSeenUrl = String(input);
+    const headers = (init?.headers as Record<string, string>) || {};
+    alpacaSeenKey = headers['APCA-API-KEY-ID'] || '';
+    alpacaSeenSec = headers['APCA-API-SECRET-KEY'] || '';
+    return new Response(
+      JSON.stringify({
+        latestTrade: { p: 250.75 },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  const alpacaTestKey = 'test-alpaca-key-12345';
+  const alpacaTestSecret = 'test-alpaca-secret-67890';
+  const savedKey = process.env.ALPACA_API_KEY;
+  const savedSec = process.env.ALPACA_API_SECRET;
+  process.env.ALPACA_API_KEY = alpacaTestKey;
+  process.env.ALPACA_API_SECRET = alpacaTestSecret;
+
+  try {
+    const alpacaRes = await runProviderConnectionTest({
+      provider: 'ALPACA',
+      apiKey: '',
+      fetchImpl: mockAlpacaOk,
+    });
+    assert.equal(alpacaRes.ok, true);
+    assert.equal(alpacaRes.status, 'CONNECTED');
+    assert.match(alpacaRes.message, /Authenticated with Alpaca Market Data API/);
+    assert.match(alpacaRes.message, /\$250\.75/);
+    assert.ok(alpacaSeenUrl.includes('/stocks/AAPL/snapshot'));
+    assert.equal(alpacaSeenKey, alpacaTestKey);
+    assert.equal(alpacaSeenSec, alpacaTestSecret);
+    assert.ok(!alpacaRes.message.includes(alpacaTestKey));
+    assert.ok(!alpacaRes.message.includes(alpacaTestSecret));
+
+    // Alpaca diagnostics: 401 unauthorized -> FAILED without leaking secrets
+    const mockAlpaca401: typeof fetch = async () =>
+      new Response(JSON.stringify({ message: `unauthorized error for ${alpacaTestSecret}` }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    const alpacaBad = await runProviderConnectionTest({
+      provider: 'ALPACA',
+      apiKey: '',
+      fetchImpl: mockAlpaca401,
+    });
+    assert.equal(alpacaBad.ok, false);
+    assert.equal(alpacaBad.status, 'FAILED');
+    assert.match(alpacaBad.message, /Alpaca API authentication failed/);
+    assert.ok(!alpacaBad.message.includes(alpacaTestSecret));
+  } finally {
+    if (savedKey !== undefined) process.env.ALPACA_API_KEY = savedKey;
+    else delete process.env.ALPACA_API_KEY;
+    if (savedSec !== undefined) process.env.ALPACA_API_SECRET = savedSec;
+    else delete process.env.ALPACA_API_SECRET;
+  }
 });
 
 

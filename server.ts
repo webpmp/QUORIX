@@ -1,6 +1,8 @@
+import dotenv from "dotenv";
+dotenv.config();
+
 import express from "express";
 import path from "path";
-import dotenv from "dotenv";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { enrichBarsWithStudies } from "./src/utils/technicalStudies";
@@ -88,9 +90,18 @@ import {
   validateApiKeyInput,
   type ApiKeyId,
 } from "./src/server/apiCredentials";
-
-// Load environment variables
-dotenv.config();
+import {
+  getAlpacaConfig,
+  isAlpacaConfigured,
+  getAlpacaStockSnapshot,
+  getAlpacaMultiSnapshots,
+  getAlpacaHistoricalBars,
+  getAlpacaMarketMovers,
+  getAlpacaMostActives,
+  ALPACA_FEED_METADATA,
+  type AlpacaSnapshot,
+} from "./src/server/alpacaService";
+import { runUnusualActivityScan } from "./src/server/unusualActivityService";
 
 // In-memory cooldowns and 5-minute caches to prevent rate limits (429) on ticker switches / polling
 const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -562,7 +573,7 @@ async function fetchLiveFredEconomics(apiKey: string, force = false) {
   return payload;
 }
 
-const app = express();
+export const app = express();
 app.use(express.json());
 
 function resolvePort(): number {
@@ -1995,6 +2006,98 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
       }
     }
 
+    // --- STEP 4: Fallback to Alpaca Market Data if configured ---
+    if (isAlpacaConfigured()) {
+      try {
+        console.log(`Querying Alpaca Market Data fallback for symbol: ${cacheKey}`);
+        const alpacaSnapshotRes = await getAlpacaStockSnapshot(cacheKey);
+        if (alpacaSnapshotRes.success && alpacaSnapshotRes.data) {
+          const snap = alpacaSnapshotRes.data;
+          const et = getETDetails();
+
+          // Select price candidate with associated timestamp
+          let priceCandidate = 0;
+          let priceTimestamp: number | null = null;
+
+          if (typeof snap.latestTrade?.p === "number" && snap.latestTrade.p > 0) {
+            priceCandidate = snap.latestTrade.p;
+            if (snap.latestTrade.t) {
+              const tradeTime = new Date(snap.latestTrade.t).getTime();
+              if (Number.isFinite(tradeTime)) priceTimestamp = tradeTime;
+            }
+          } else if (typeof snap.minuteBar?.c === "number" && snap.minuteBar.c > 0) {
+            priceCandidate = snap.minuteBar.c;
+            if (snap.minuteBar.t) {
+              const barTime = new Date(snap.minuteBar.t).getTime();
+              if (Number.isFinite(barTime)) priceTimestamp = barTime;
+            }
+          } else if (typeof snap.dailyBar?.c === "number" && snap.dailyBar.c > 0) {
+            priceCandidate = snap.dailyBar.c;
+            if (snap.dailyBar.t) {
+              const dayTime = new Date(snap.dailyBar.t).getTime();
+              if (Number.isFinite(dayTime)) priceTimestamp = dayTime;
+            }
+          }
+
+          // Evaluate staleness: during core market hours, reject trade prices older than 2 hours as live quotes
+          const isStaleDuringMarketHours =
+            et.isCoreHours &&
+            typeof priceTimestamp === "number" &&
+            now - priceTimestamp > 2 * 60 * 60 * 1000;
+
+          const currentPrice = isStaleDuringMarketHours ? 0 : priceCandidate;
+          const prevClose = snap.prevDailyBar?.c || 0;
+          const dayOpen = snap.dailyBar?.o || snap.minuteBar?.o || currentPrice;
+          const dayHigh = snap.dailyBar?.h || currentPrice;
+          const dayLow = snap.dailyBar?.l || currentPrice;
+          const dayVolume = snap.dailyBar?.v || 0;
+
+          if (currentPrice > 0 || prevClose > 0) {
+            const priceChange = prevClose > 0 && currentPrice > 0 ? currentPrice - prevClose : 0;
+            const changePercent = prevClose > 0 && currentPrice > 0 ? (priceChange / prevClose) * 100 : 0;
+
+            const parsedQuote = {
+              symbol: cacheKey,
+              open: dayOpen,
+              high: dayHigh,
+              low: dayLow,
+              price: currentPrice,
+              volume: dayVolume,
+              volumeScope: "IEX_ONLY",
+              isConsolidatedVolume: false,
+              latestTradingDay: snap.dailyBar?.t ? snap.dailyBar.t.slice(0, 10) : new Date().toISOString().slice(0, 10),
+              prevClose,
+              change: priceChange,
+              changePercent,
+              name: searchEquityMatch?.longname || searchEquityMatch?.shortname || cacheKey,
+              exchange: (searchEquityMatch?.exchDisp || searchEquityMatch?.exchange || "IEX").toUpperCase(),
+              instrumentType: searchEquityMatch?.quoteType || "EQUITY",
+              isValidSecurity: true,
+              dataProvider: "Alpaca (IEX)",
+              alpacaRequestId: alpacaSnapshotRes.requestId || undefined,
+              warning: "Quote and volume reflect IEX execution only, not consolidated US market volume.",
+            };
+
+            quoteCache[cacheKey] = {
+              timestamp: now,
+              quote: parsedQuote,
+            };
+
+            return res.json({
+              success: true,
+              quote: adjustQuoteForTradingHours(parsedQuote),
+              isCached: false,
+            });
+          }
+        }
+      } catch (alpacaErr: any) {
+        console.log(
+          "Alpaca fallback failed:",
+          redactErrorMessage(alpacaErr, "Alpaca snapshot request failed.")
+        );
+      }
+    }
+
     // If Yahoo Search confirmed a legitimate identifiable security whose price/volume is temporarily unavailable, allow it
     if (searchEquityMatch) {
       const securityOnlyQuote = {
@@ -2047,6 +2150,269 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
     return res.json({
       success: false,
       isInvalidTicker: false,
+      error: safeMsg,
+    });
+  }
+});
+
+// Dedicated Alpaca Market Data endpoints for research, testing, and future HOT scanner
+const VALID_ALPACA_TIMEFRAMES = new Set(["1Min", "5Min", "15Min", "30Min", "1Hour", "1Day", "1Week", "1Month"]);
+const TICKER_SYMBOL_REGEX = /^[A-Z0-9.\-_]{1,16}$/;
+
+app.get("/api/alpaca/snapshot", async (req, res) => {
+  try {
+    const rawSymbol = req.query.symbol;
+    if (typeof rawSymbol !== "string" || !rawSymbol.trim()) {
+      return res.status(400).json({ success: false, error: "Symbol is required" });
+    }
+    const symbol = rawSymbol.trim().toUpperCase();
+    if (!TICKER_SYMBOL_REGEX.test(symbol)) {
+      return res.status(400).json({ success: false, error: `Invalid symbol format "${rawSymbol}".` });
+    }
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+
+    const meta = ALPACA_FEED_METADATA.basic_snapshot;
+    const result = await getAlpacaStockSnapshot(symbol);
+    return res.status(result.statusCode || (result.success ? 200 : 500)).json({
+      success: result.success,
+      symbol,
+      feed: meta.feed,
+      volumeScope: meta.volumeScope,
+      isConsolidatedVolume: meta.isConsolidatedVolume,
+      notice: meta.description,
+      data: result.data || null,
+      requestId: result.requestId,
+      error: result.error || null,
+      isRateLimited: result.isRateLimited || false,
+    });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to fetch Alpaca snapshot.");
+    return res.status(500).json({
+      success: false,
+      error: safeMsg,
+    });
+  }
+});
+
+app.get("/api/alpaca/bars", async (req, res) => {
+  try {
+    const rawSymbol = req.query.symbol;
+    if (typeof rawSymbol !== "string" || !rawSymbol.trim()) {
+      return res.status(400).json({ success: false, error: "Symbol is required" });
+    }
+    const symbol = rawSymbol.trim().toUpperCase();
+    if (!TICKER_SYMBOL_REGEX.test(symbol)) {
+      return res.status(400).json({ success: false, error: `Invalid symbol format "${rawSymbol}".` });
+    }
+
+    const rawTimeframe = typeof req.query.timeframe === "string" ? req.query.timeframe.trim() : "1Day";
+    if (!VALID_ALPACA_TIMEFRAMES.has(rawTimeframe)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid timeframe "${rawTimeframe}". Supported timeframes: ${Array.from(VALID_ALPACA_TIMEFRAMES).join(", ")}.`,
+      });
+    }
+    const timeframe = rawTimeframe;
+
+    let limit = 50;
+    if (req.query.limit !== undefined) {
+      const rawLimit = String(req.query.limit).trim();
+      const parsed = Number(rawLimit);
+      if (!/^\d+$/.test(rawLimit) || !Number.isInteger(parsed) || parsed < 1 || parsed > 1000) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid limit "${req.query.limit}". Must be an integer between 1 and 1000.`,
+        });
+      }
+      limit = parsed;
+    }
+
+    if (req.query.feed !== undefined && req.query.feed !== "sip" && req.query.feed !== "iex") {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid feed "${req.query.feed}". Supported feeds: "iex", "sip".`,
+      });
+    }
+    const feed = req.query.feed === "sip" ? "sip" : "iex";
+    const start = typeof req.query.start === "string" ? req.query.start.trim() : undefined;
+    const end = typeof req.query.end === "string" ? req.query.end.trim() : undefined;
+
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+
+    const result = await getAlpacaHistoricalBars(symbol, {
+      timeframe,
+      start,
+      end,
+      limit,
+      feed,
+    });
+
+    const isSipSuccessful = feed === "sip" && result.success && Array.isArray(result.data?.bars) && result.data.bars.length > 0;
+    const meta = isSipSuccessful
+      ? ALPACA_FEED_METADATA.bars_sip
+      : feed === "sip"
+      ? {
+          feed: "sip" as const,
+          volumeScope: "UNCONFIRMED_SIP" as const,
+          isConsolidatedVolume: false,
+          description: "Historical bars queried via SIP feed; verify subscription timing eligibility.",
+        }
+      : ALPACA_FEED_METADATA.bars_iex;
+
+    return res.status(result.statusCode || (result.success ? 200 : 500)).json({
+      success: result.success,
+      symbol,
+      timeframe,
+      feed: meta.feed,
+      volumeScope: meta.volumeScope,
+      isConsolidatedVolume: meta.isConsolidatedVolume,
+      notice: meta.description,
+      data: result.data || null,
+      requestId: result.requestId,
+      error: result.error || null,
+      isRateLimited: result.isRateLimited || false,
+    });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to fetch Alpaca bars.");
+    return res.status(500).json({
+      success: false,
+      error: safeMsg,
+    });
+  }
+});
+
+app.get("/api/alpaca/movers", async (req, res) => {
+  try {
+    let top = 10;
+    if (req.query.top !== undefined) {
+      const rawTop = String(req.query.top).trim();
+      const parsed = Number(rawTop);
+      if (!/^\d+$/.test(rawTop) || !Number.isInteger(parsed) || parsed < 1 || parsed > 50) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid top parameter "${req.query.top}". Must be an integer between 1 and 50.`,
+        });
+      }
+      top = parsed;
+    }
+
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+
+    const meta = ALPACA_FEED_METADATA.screener_movers;
+    const result = await getAlpacaMarketMovers({ top });
+    return res.status(result.statusCode || (result.success ? 200 : 500)).json({
+      success: result.success,
+      purpose: "CANDIDATE_DISCOVERY",
+      feed: meta.feed,
+      volumeScope: meta.volumeScope,
+      isConsolidatedVolume: meta.isConsolidatedVolume,
+      notice: meta.description,
+      data: result.data || null,
+      requestId: result.requestId,
+      error: result.error || null,
+      isRateLimited: result.isRateLimited || false,
+    });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to fetch Alpaca market movers.");
+    return res.status(500).json({
+      success: false,
+      error: safeMsg,
+    });
+  }
+});
+
+app.get("/api/alpaca/most-actives", async (req, res) => {
+  try {
+    if (req.query.by !== undefined && req.query.by !== "volume" && req.query.by !== "trades") {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid by parameter "${req.query.by}". Must be "volume" or "trades".`,
+      });
+    }
+    const by = req.query.by === "trades" ? "trades" : "volume";
+
+    let top = 10;
+    if (req.query.top !== undefined) {
+      const rawTop = String(req.query.top).trim();
+      const parsed = Number(rawTop);
+      if (!/^\d+$/.test(rawTop) || !Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid top parameter "${req.query.top}". Must be an integer between 1 and 100.`,
+        });
+      }
+      top = parsed;
+    }
+
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+
+    const meta =
+      by === "trades"
+        ? ALPACA_FEED_METADATA.screener_most_actives_trades
+        : ALPACA_FEED_METADATA.screener_most_actives_volume;
+
+    const result = await getAlpacaMostActives({ by, top });
+    return res.status(result.statusCode || (result.success ? 200 : 500)).json({
+      success: result.success,
+      purpose: "CANDIDATE_DISCOVERY",
+      rankingMetric: by,
+      feed: meta.feed,
+      volumeScope: meta.volumeScope,
+      isConsolidatedVolume: meta.isConsolidatedVolume,
+      notice: meta.description,
+      data: result.data || null,
+      requestId: result.requestId,
+      error: result.error || null,
+      isRateLimited: result.isRateLimited || false,
+    });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to fetch Alpaca most active stocks.");
+    return res.status(500).json({
+      success: false,
+      error: safeMsg,
+    });
+  }
+});
+
+// UNUSUAL ACTIVITY (UA) scanner endpoint
+app.get("/api/unusual-activity/scan", async (req, res) => {
+  try {
+    const force = req.query.force === "true";
+    let minPrice = 1.0;
+    if (req.query.minPrice !== undefined) {
+      const parsedMin = Number(req.query.minPrice);
+      if (Number.isFinite(parsedMin) && parsedMin >= 0) {
+        minPrice = parsedMin;
+      }
+    }
+
+    const result = await runUnusualActivityScan({ force, minPrice });
+    return res.json(result);
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to execute unusual activity scan.");
+    return res.status(500).json({
+      success: false,
+      timestamp: new Date().toISOString(),
       error: safeMsg,
     });
   }
@@ -2561,6 +2927,73 @@ app.get("/api/market/history", async (req, res) => {
         });
       }
 
+      // Tertiary fallback: Alpaca Market Data Historical Bars (feed=iex)
+      let alpacaHistoryError: string | null = null;
+      if (isAlpacaConfigured()) {
+        try {
+          const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+          const alpacaBarsRes = await getAlpacaHistoricalBars(symbol, {
+            timeframe: "1Hour",
+            start: ninetyDaysAgo,
+            limit: 1000,
+            feed: "iex",
+          });
+
+          if (alpacaBarsRes.success && alpacaBarsRes.data?.bars && alpacaBarsRes.data.bars.length > 0) {
+            const mappedBars: HistoricalPriceBar[] = alpacaBarsRes.data.bars.map((bar) => {
+              const dt = new Date(bar.t);
+              const formattedDate = `${String(dt.getUTCMonth() + 1).padStart(2, "0")}/${String(
+                dt.getUTCDate()
+              ).padStart(2, "0")}/${dt.getUTCFullYear()}`;
+              const formattedTime = `${String(dt.getUTCHours()).padStart(2, "0")}:00`;
+              return {
+                date: formattedDate,
+                time: formattedTime,
+                open: bar.o,
+                high: bar.h,
+                low: bar.l,
+                close: bar.c,
+                volume: bar.v,
+                rawTimestamp: dt.getTime(),
+              };
+            });
+
+            const history = deduplicateAndSortHistoricalBars(mappedBars);
+            if (history.length > 0) {
+              const tradingDays = countDistinctTradingDays(history);
+              const entry = {
+                timestamp: now,
+                history,
+                provider: "Alpaca (1Hour, IEX)",
+                tradingDays,
+                warning: "Data provided by Alpaca Market Data (IEX feed only, not consolidated US market volume).",
+                volumeScope: "IEX_ONLY",
+                isConsolidatedVolume: false,
+              };
+              setHpHistoryCache(symbol, entry);
+              return res.json({
+                success: true,
+                symbol,
+                interval: "60m",
+                provider: entry.provider,
+                tradingDays,
+                totalRecords: history.length,
+                history,
+                warning: entry.warning,
+                volumeScope: "IEX_ONLY",
+                isConsolidatedVolume: false,
+                alpacaRequestId: alpacaBarsRes.requestId || undefined,
+                isCached: false,
+              });
+            }
+          } else if (alpacaBarsRes.error) {
+            alpacaHistoryError = alpacaBarsRes.error;
+          }
+        } catch (alpacaErr: any) {
+          alpacaHistoryError = redactErrorMessage(alpacaErr, "Alpaca history request failed.");
+        }
+      }
+
       // Preserve previously cached valid historical data rather than replacing it with an empty response
       if (cached && cached.history.length > 0) {
         return res.json({
@@ -2580,7 +3013,7 @@ app.get("/api/market/history", async (req, res) => {
         success: false,
         symbol,
         interval: "60m",
-        error: avResult.error || yahooError || `No historical data returned for "${symbol}".`,
+        error: alpacaHistoryError || avResult.error || yahooError || `No historical data returned for "${symbol}".`,
         history: [],
       });
     }
@@ -3726,7 +4159,7 @@ app.get("/api/polymarket/events", async (req, res) => {
   }
 });
 
-const DIAGNOSTIC_PROVIDER_TO_KEY_ID: Record<DiagnosticProviderId, ApiKeyId> = {
+const DIAGNOSTIC_PROVIDER_TO_KEY_ID: Partial<Record<DiagnosticProviderId, ApiKeyId>> = {
   ALPHA_VANTAGE: "ALPHA_VANTAGE_API_KEY",
   NYT: "NYT_API_KEY",
   NEWS_API: "NEWS_API_KEY",
@@ -3742,6 +4175,10 @@ app.get("/api/settings/keys", (_req, res) => {
     success: true,
     maskedKeys: status.maskedKeys,
     credentials: status.credentials,
+    alpaca: {
+      configured: isAlpacaConfigured(),
+      source: isAlpacaConfigured() ? "environment" : "none",
+    },
   });
 });
 
@@ -3828,7 +4265,29 @@ app.post("/api/settings/test-connection", async (req, res) => {
   }
 
   const provider = rawProvider as DiagnosticProviderId;
+
+  if (provider === "ALPACA") {
+    const result = await runProviderConnectionTest({
+      provider: "ALPACA",
+      apiKey: "",
+    });
+    return res.json({
+      success: result.ok,
+      provider,
+      status: result.status,
+      message: result.message,
+      latencyMs: result.latencyMs,
+    });
+  }
+
   const keyId = DIAGNOSTIC_PROVIDER_TO_KEY_ID[provider];
+  if (!keyId) {
+    return res.status(400).json({
+      success: false,
+      status: "FAILED",
+      message: "Unsupported API provider requested for connection test.",
+    });
+  }
   const envKey = getEnvApiKey(keyId);
 
   let candidateKey = "";

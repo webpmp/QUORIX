@@ -19,6 +19,7 @@ export const COMMAND_DEFINITIONS: CommandDefinition[] = [
   { code: 'HP', name: 'HISTORICAL PRICING', desc: 'Price Archive table', category: 'Equities', aliases: ['HISTORICAL', 'PRICING'] },
   { code: 'DES', name: 'SECURITY ANALYTICS', desc: 'Core Info & Bio', category: 'Equities', aliases: ['ANALYTICS', 'SECURITY'] },
   { code: 'ANR', name: 'ANALYST RECS', desc: 'Consensus estimates', category: 'Equities', aliases: ['ANALYST', 'RECS', 'RECOMMENDATIONS'] },
+  { code: 'UA', name: 'UNUSUAL ACTIVITY', desc: 'Market momentum & vol scanner', category: 'Equities', aliases: ['UNUSUAL ACTIVITY', 'UNUSUAL', 'ACTIVITY SCANNER', 'SCANNER'] },
   { code: 'INST', name: 'INSTITUTIONAL ACTIVITY', desc: '13F Holdings & Accumulation', category: 'Equities', aliases: ['13F', 'INSTITUTIONAL', 'ACTIVITY'] },
   { code: 'CON', name: 'CONGRESSIONAL TRADING', desc: 'House member trades filter', category: 'Equities', hideInSidebar: true },
   { code: 'CRNC', name: 'CURRENCIES (FX)', desc: 'Foreign Exchange Rates', category: 'Macro', aliases: ['CURRENCIES', 'FX', 'FOREX'] },

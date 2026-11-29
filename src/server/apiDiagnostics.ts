@@ -1,6 +1,8 @@
 import { redactSecrets, validateApiKeyInput } from './apiCredentials';
+import { getAlpacaConfig, type AlpacaProviderConfig } from './alpacaService';
 
 export type DiagnosticProviderId =
+  | 'ALPACA'
   | 'ALPHA_VANTAGE'
   | 'NYT'
   | 'NEWS_API'
@@ -9,6 +11,7 @@ export type DiagnosticProviderId =
   | '3SPREAD';
 
 export const DIAGNOSTIC_PROVIDER_IDS: readonly DiagnosticProviderId[] = [
+  'ALPACA',
   'ALPHA_VANTAGE',
   'NYT',
   'NEWS_API',
@@ -57,11 +60,75 @@ export async function runProviderConnectionTest(params: {
   provider: DiagnosticProviderId;
   apiKey: string;
   fetchImpl?: typeof fetch;
+  extraSecrets?: string[];
 }): Promise<DiagnosticTestResult> {
-  const { provider, fetchImpl = fetch } = params;
+  const { provider, fetchImpl = fetch, extraSecrets = [] } = params;
   const key = normalizeDiagnosticKey(params.apiKey);
   const startedAt = Date.now();
   const elapsed = () => Math.max(1, Date.now() - startedAt);
+
+  if (provider === 'ALPACA') {
+    const alpacaConfig = getAlpacaConfig();
+    const effectiveKey = key || alpacaConfig.apiKey;
+    const effectiveSecret = (process.env.ALPACA_API_SECRET || '').trim();
+
+    if (!effectiveKey || !effectiveSecret) {
+      return {
+        ok: false,
+        status: 'FAILED',
+        message: 'No API key configured for this provider. Enter a valid key and retry.',
+        latencyMs: elapsed(),
+      };
+    }
+
+    try {
+      const url = `${alpacaConfig.dataUrl}/stocks/AAPL/snapshot`;
+      const res = await fetchImpl(url, {
+        method: 'GET',
+        headers: {
+          'APCA-API-KEY-ID': effectiveKey,
+          'APCA-API-SECRET-KEY': effectiveSecret,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(DIAGNOSTIC_TIMEOUT_MS),
+      });
+
+      const data = await safeParseJson(res);
+      if (!res.ok) {
+        const rawErr = data?.message || data?.error || `HTTP ${res.status}`;
+        return {
+          ok: false,
+          status: 'FAILED',
+          message: `Alpaca API authentication failed: ${redactSecrets(rawErr, { extraSecrets: [effectiveKey, effectiveSecret, ...extraSecrets], maxLength: 220 })}`,
+          latencyMs: elapsed(),
+        };
+      }
+
+      const latestPrice = data?.latestTrade?.p || data?.dailyBar?.c || data?.minuteBar?.c;
+      const priceText = typeof latestPrice === 'number' ? ` ($AAPL snapshot $${latestPrice.toFixed(2)})` : '';
+      return {
+        ok: true,
+        status: 'CONNECTED',
+        message: `Authenticated with Alpaca Market Data API${priceText}.`,
+        latencyMs: elapsed(),
+      };
+    } catch (err: any) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        return {
+          ok: false,
+          status: 'FAILED',
+          message: 'Connection test timed out after 10 seconds.',
+          latencyMs: elapsed(),
+        };
+      }
+      return {
+        ok: false,
+        status: 'FAILED',
+        message: `Connection failed: ${redactSecrets(err?.message || 'Unable to reach Alpaca.', { extraSecrets: [effectiveKey, effectiveSecret, ...extraSecrets], maxLength: 220 })}`,
+        latencyMs: elapsed(),
+      };
+    }
+  }
 
   if (!key) {
     return {
