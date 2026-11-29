@@ -5317,9 +5317,18 @@ app.get("/api/insiders", async (req, res) => {
       force,
     });
     return res.json(data);
-  } catch (err) {
+  } catch (err: any) {
+    const credentialsConfigured = isThreeSpreadConfigured();
     if (err instanceof ThreeSpreadError) {
       const status = err.status;
+      const endpoint = err.endpoint || "/v1/insiders";
+      const providerCode = err.providerCode || (status === 401 || status === 403 ? "UNAUTHORIZED" : status === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR");
+      const sanitizedProviderMsg = redactErrorMessage(err, "Provider request failed.");
+
+      console.error(
+        `[3spread Diagnostic] Insider trading retrieval failed: status=${status}, code=${providerCode}, endpoint=${endpoint}, credentialsConfigured=${credentialsConfigured}, message="${sanitizedProviderMsg}"`
+      );
+
       let userMessage = redactErrorMessage(err, "Unable to retrieve insider trading data.");
       if (status === 401 || status === 403) {
         userMessage = "3spread API authentication failed. Verify the configured THREESPREAD_API_KEY.";
@@ -5350,7 +5359,9 @@ app.get("/api/insiders", async (req, res) => {
     }
 
     const safeMsg = redactErrorMessage(err, "Unable to retrieve insider trading data.");
-    console.error("Insider trading API error:", safeMsg);
+    console.error(
+      `[3spread Diagnostic] Unexpected error during insider trading retrieval: status=502, code=UNEXPECTED_ERROR, endpoint=/v1/insiders, credentialsConfigured=${credentialsConfigured}, message="${safeMsg}"`
+    );
     return res.status(502).json({
       success: false,
       provider: "3spread",

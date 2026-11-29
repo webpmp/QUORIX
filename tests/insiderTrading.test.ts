@@ -12,6 +12,13 @@ import {
 } from '../src/utils/insiderTrading';
 import { InsiderTradingPanel } from '../src/components/InsiderTradingPanel';
 import type { InsiderTradingResponse } from '../src/types';
+import {
+  getInsiderTradingByTicker,
+  sanitizeInsiderTickerInput,
+  clearThreeSpreadCache,
+  ThreeSpreadError,
+} from '../src/server/threeSpreadService';
+import { app } from '../server';
 
 describe('Insider Trading Utilities', () => {
   it('classifies documented SEC Form 4 transaction codes without guessing unknown codes', () => {
@@ -420,5 +427,291 @@ describe('InsiderTradingPanel SSR States', () => {
     );
     assert.ok(!html.includes('Cook Timothy D.'));
     assert.ok(html.includes('No insider trading records available for this ticker.'));
+  });
+
+  it('sanitizeInsiderTickerInput normalizes tickers and converts dot classes to hyphens', () => {
+    assert.equal(sanitizeInsiderTickerInput('aapl'), 'AAPL');
+    assert.equal(sanitizeInsiderTickerInput('  brk.b  '), 'BRK-B');
+    assert.equal(sanitizeInsiderTickerInput('bf.b'), 'BF-B');
+    assert.equal(sanitizeInsiderTickerInput('brk-b'), 'BRK-B');
+    assert.equal(sanitizeInsiderTickerInput('1ABC'), ''); // must start with letter
+    assert.equal(sanitizeInsiderTickerInput('INVALID$TICKER'), ''); // rejected because $ is invalid character
+    assert.equal(sanitizeInsiderTickerInput(''), '');
+    assert.equal(sanitizeInsiderTickerInput(null), '');
+  });
+
+  it('retrieves insider transactions successfully using mocked provider responses', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (input: any) => {
+        const urlStr = String(input?.url || input);
+        if (urlStr.includes('/v1/insiders/transactions')) {
+          return new Response(
+            JSON.stringify({
+              page: 1,
+              page_size: 20,
+              has_more: false,
+              data: [
+                {
+                  filing_id: 'filing_001',
+                  record_index: 0,
+                  transaction_date: '2026-11-20',
+                  transaction_code: 'P',
+                  transaction_acquired_disposed_code: 'A',
+                  transaction_shares: '5000',
+                  transaction_price_per_share: '150.00',
+                  transaction_total_value: '750000.00',
+                  security_title: 'Common Stock',
+                  filer_name: 'Jane Doe',
+                  issuer_trading_symbol: 'AAPL',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (urlStr.includes('/v1/insiders?')) {
+          return new Response(
+            JSON.stringify({
+              returned: 1,
+              limit: 100,
+              has_more: false,
+              data: [
+                {
+                  filing_id: 'filing_001',
+                  form_type: '4',
+                  accepted_time: '2026-11-20T18:00:00',
+                  filer_name: 'Jane Doe',
+                  issuer_name: 'Apple Inc.',
+                  accession_num: '0000320193-26-000001',
+                  source_url: 'https://www.sec.gov/Archives/edgar/data/320193/000032019326000001-index.htm',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        throw new Error('Unexpected URL: ' + urlStr);
+      }) as any;
+
+      const result = await getInsiderTradingByTicker({ ticker: 'AAPL', force: true });
+      assert.equal(result.success, true);
+      assert.equal(result.ticker, 'AAPL');
+      assert.equal(result.issuerName, 'Apple Inc.');
+      assert.equal(result.records.length, 1);
+      assert.equal(result.records[0].insiderName, 'Jane Doe');
+      assert.equal(result.records[0].shares, 5000);
+      assert.equal(result.records[0].price, 150);
+      assert.equal(result.records[0].totalValue, 750000);
+      assert.equal(result.dataMode, 'transactions');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('handles empty results as a valid success response rather than failure', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (input: any) => {
+        const urlStr = String(input?.url || input);
+        if (urlStr.includes('/v1/insiders/transactions')) {
+          return new Response(
+            JSON.stringify({
+              page: 1,
+              page_size: 20,
+              has_more: false,
+              data: [],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        if (urlStr.includes('/v1/insiders?')) {
+          return new Response(
+            JSON.stringify({
+              returned: 0,
+              limit: 100,
+              has_more: false,
+              data: [],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        throw new Error('Unexpected URL: ' + urlStr);
+      }) as any;
+
+      const result = await getInsiderTradingByTicker({ ticker: 'EMPTY', force: true });
+      assert.equal(result.success, true);
+      assert.equal(result.records.length, 0);
+      assert.equal(result.ticker, 'EMPTY');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('handles 422 provider response gracefully as an empty record set', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (input: any) => {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Request validation failed with 1 error(s)',
+            },
+          }),
+          { status: 422, headers: { 'content-type': 'application/json' } }
+        );
+      }) as any;
+
+      const result = await getInsiderTradingByTicker({ ticker: 'UNKNOWNXYZ', force: true });
+      assert.equal(result.success, true);
+      assert.equal(result.records.length, 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('handles 401 authentication failure and surfaces provider error code', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'HTTP_401',
+              message: 'Missing or invalid credentials',
+            },
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }) as any;
+
+      await assert.rejects(
+        async () => {
+          await getInsiderTradingByTicker({ ticker: 'AAPL', force: true });
+        },
+        (err: any) => {
+          assert.ok(err instanceof ThreeSpreadError);
+          assert.equal(err.status, 401);
+          assert.equal(err.requiresKey, true);
+          assert.equal(err.providerCode, 'HTTP_401');
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('handles 429 rate limit response correctly', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'RATE_LIMIT',
+              message: 'Too many requests',
+            },
+          }),
+          { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '5' } }
+        );
+      }) as any;
+
+      await assert.rejects(
+        async () => {
+          await getInsiderTradingByTicker({ ticker: 'AAPL', force: true });
+        },
+        (err: any) => {
+          assert.ok(err instanceof ThreeSpreadError);
+          assert.equal(err.status, 429);
+          assert.equal(err.rateLimited, true);
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('rejects invalid ticker input before calling provider', async () => {
+    await assert.rejects(
+      async () => {
+        await getInsiderTradingByTicker({ ticker: '12345', force: true });
+      },
+      (err: any) => {
+        assert.ok(err instanceof ThreeSpreadError);
+        assert.equal(err.status, 400);
+        assert.equal(err.providerCode, 'INVALID_TICKER');
+        return true;
+      }
+    );
+  });
+
+  it('handles network connectivity failure', async () => {
+    clearThreeSpreadCache();
+    const originalFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => {
+        throw new TypeError('fetch failed');
+      }) as any;
+
+      await assert.rejects(
+        async () => {
+          await getInsiderTradingByTicker({ ticker: 'AAPL', force: true });
+        },
+        (err: any) => {
+          assert.ok(err instanceof ThreeSpreadError);
+          assert.equal(err.status, 502);
+          assert.match(err.message, /Unable to reach 3spread API/);
+          return true;
+        }
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('Express route GET /api/insiders returns diagnostic error and redacts secrets', async () => {
+    clearThreeSpreadCache();
+    const server = app.listen(0);
+    const port = (server.address() as any).port;
+    const originalFetch = globalThis.fetch;
+
+    try {
+      globalThis.fetch = (async (input: any, init?: any) => {
+        const urlStr = String(input?.url || input);
+        if (urlStr.includes('localhost:') || urlStr.includes('127.0.0.1:')) {
+          return originalFetch(input, init);
+        }
+        // Return a mock 401 with a secret-like token embedded
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: 'UNAUTHORIZED_ACCESS',
+              message: 'Invalid key sk_live_secret1234567890abcdef',
+            },
+          }),
+          { status: 401, headers: { 'content-type': 'application/json' } }
+        );
+      }) as any;
+
+      const res = await originalFetch(`http://localhost:${port}/api/insiders?ticker=AAPL&force=true`);
+      assert.equal(res.status, 401);
+      const json = await res.json();
+      assert.equal(json.success, false);
+      assert.equal(json.provider, '3spread');
+      assert.equal(json.requiresKey, true);
+      // Ensure the secret is never exposed in user-facing json response
+      assert.doesNotMatch(JSON.stringify(json), /sk_live_secret/);
+    } finally {
+      globalThis.fetch = originalFetch;
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
