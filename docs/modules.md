@@ -199,10 +199,10 @@ To maintain a clean CRT terminal aesthetic without textual clutter, the Signal c
 
 | Category | Visual Glyph | Meaning |
 |---|---|---|
-| **Price Momentum** | Double upward amber chevrons (`⯅⯅`) | Extreme Breakout ($\ge$ +20.0% gain) |
-| | Single upward emerald chevron (`⯅`) | Surge Gainer (positive gain < +20.0%) |
-| | Single downward rose chevron (`⯆`) | Sharp Decline (drop > -20.0%) |
-| | Double downward rose chevrons (`⯆⯆`) | Extreme Breakdown ($\le$ -20.0% decline) |
+| **Price Momentum** | Double upward amber chevrons (`˄˄`) | Extreme Breakout ($\ge$ +20.0% gain) |
+| | Single upward emerald chevron (`˄`) | Surge Gainer (positive gain < +20.0%) |
+| | Single downward rose chevron (`˅`) | Sharp Decline (drop > -20.0%) |
+| | Double downward rose chevrons (`˅˅`) | Extreme Breakdown ($\le$ -20.0% decline) |
 | **Unusual Volume** | 4 filled amber vertical bars | Super-Spike Volume (> 3.0x 20D baseline) |
 | | 3 filled sky-blue vertical bars | Unusual High Volume ($\ge$ 1.5x 20D baseline) |
 | | 2 filled zinc vertical bars | Elevated Consolidated Volume (0.8x to 1.5x 20D) |
