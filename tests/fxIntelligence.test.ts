@@ -302,6 +302,21 @@ describe('CurrenciesScreen SSR Rendering', () => {
     const idx6 = html.indexOf('>CENTRAL BANK &amp; INTEREST RATES<');
 
     assert.ok(html.includes('text-white text-md font-bold uppercase tracking-wider block">CURRENCIES (FX)</span>'));
+    assert.ok(html.includes('FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES'));
+    assert.ok(html.includes('REFRESH DATA'));
+    // StickyScreenHeader wrapper classes are present on the header
+    assert.ok(
+      html.includes('lg:[@media(min-height:800px)]:sticky'),
+      'CurrenciesScreen header must include responsive sticky class'
+    );
+    assert.ok(
+      html.includes('lg:[@media(min-height:800px)]:-top-4'),
+      'CurrenciesScreen header must include top offset to cover scroller padding'
+    );
+    assert.ok(
+      html.includes('z-30 bg-black'),
+      'CurrenciesScreen header must include z-30 bg-black to prevent scroll pass-through'
+    );
     assert.ok(!html.includes('CRNC · FX MARKET INTELLIGENCE'));
     assert.ok(idx1 > 0 && idx2 > idx1 && idx3 > idx2 && idx4 > idx3 && idx5 > idx4 && idx6 > idx5);
     assert.ok(!html.includes('1. FX MARKET OVERVIEW'));

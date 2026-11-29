@@ -833,6 +833,73 @@ export interface CorrelationInsight {
   metricTickers?: string[];
   metricValue?: string;
   tone: 'positive' | 'negative' | 'warning' | 'neutral';
+  correlation?: number | null;
+}
+
+export interface CorrelationStrengthClassification {
+  primaryHeadline: 'STRONG' | 'MODERATE' | 'WEAK' | 'NEGLIGIBLE';
+  supportingLabel: 'POSITIVE CORRELATION' | 'NEGATIVE CORRELATION' | 'NO MEANINGFUL CORRELATION';
+  tone: 'positive' | 'negative' | 'neutral';
+}
+
+/**
+ * Classifies Pearson correlation coefficient (r) into strength-based classifications.
+ * Uses the unrounded correlation coefficient and absolute value |r| for strength.
+ *
+ * Ranges:
+ * |r| >= 0.70: STRONG
+ * 0.30 <= |r| < 0.70: MODERATE
+ * 0.01 <= |r| < 0.30: WEAK
+ * |r| < 0.01 (or null/non-finite): NEGLIGIBLE
+ *
+ * Direction:
+ * r >= 0.01: POSITIVE CORRELATION (tone: positive)
+ * r <= -0.01: NEGATIVE CORRELATION (tone: negative)
+ * -0.01 < r < 0.01: NO MEANINGFUL CORRELATION (tone: neutral)
+ */
+export function classifyCorrelationStrength(r: number | null | undefined): CorrelationStrengthClassification {
+  if (r === null || r === undefined || !Number.isFinite(r)) {
+    return {
+      primaryHeadline: 'NEGLIGIBLE',
+      supportingLabel: 'NO MEANINGFUL CORRELATION',
+      tone: 'neutral',
+    };
+  }
+
+  const absR = Math.abs(r);
+
+  if (absR < 0.01) {
+    return {
+      primaryHeadline: 'NEGLIGIBLE',
+      supportingLabel: 'NO MEANINGFUL CORRELATION',
+      tone: 'neutral',
+    };
+  }
+
+  const direction = r > 0 ? 'POSITIVE CORRELATION' : 'NEGATIVE CORRELATION';
+  const tone = r > 0 ? 'positive' : 'negative';
+
+  if (absR >= 0.70) {
+    return {
+      primaryHeadline: 'STRONG',
+      supportingLabel: direction,
+      tone,
+    };
+  }
+
+  if (absR >= 0.30) {
+    return {
+      primaryHeadline: 'MODERATE',
+      supportingLabel: direction,
+      tone,
+    };
+  }
+
+  return {
+    primaryHeadline: 'WEAK',
+    supportingLabel: direction,
+    tone,
+  };
 }
 
 /**
@@ -878,6 +945,7 @@ export function generateCorrelationInsights(
       metricTickers: [strongestPos.a, strongestPos.b],
       metricValue: formatCorrelationValue(strongestPos.r),
       tone: 'positive',
+      correlation: strongestPos.r,
     });
   }
 
@@ -895,6 +963,7 @@ export function generateCorrelationInsights(
       metricTickers: [strongestNeg.a, strongestNeg.b],
       metricValue: formatCorrelationValue(strongestNeg.r),
       tone: 'negative',
+      correlation: strongestNeg.r,
     });
   }
 

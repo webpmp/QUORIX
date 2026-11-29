@@ -29,6 +29,7 @@ import {
   type CurrencyPerformanceRow,
 } from '../utils/fxAnalytics';
 import { InfoTooltipIcon, TerminalTooltip } from './TerminalTooltip';
+import StickyScreenHeader from './StickyScreenHeader';
 
 export interface FredCurrenciesStatus {
   loading: boolean;
@@ -680,46 +681,48 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
 
   return (
     <div className="space-y-4 animate-fade-in select-none font-mono">
-      {/* TOP WORKSPACE HEADER */}
-      <div className="bg-[#050505] border border-[#333] rounded px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <span className="text-white text-md font-bold uppercase tracking-wider block">
-              CURRENCIES (FX)
-            </span>
-            <div className="text-xs text-zinc-300 mt-0.5">
-              FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES
+      {/* TOP WORKSPACE HEADER (Sticky Screen Header) */}
+      <StickyScreenHeader>
+        <div className="bg-[#050505] border border-[#333] rounded px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div>
+              <span className="text-white text-md font-bold uppercase tracking-wider block">
+                CURRENCIES (FX)
+              </span>
+              <div className="text-xs text-zinc-300 mt-0.5">
+                FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES
+              </div>
             </div>
+            {activeCurrencyCode && (
+              <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/50 text-xs">
+                <span className="text-zinc-400 uppercase font-bold text-xs">HIGHLIGHTED:</span>
+                <span className="text-[#38bdf8] font-extrabold tracking-wide">
+                  [{activeCurrencyCode}]
+                </span>
+                <span className="text-zinc-200 font-semibold">
+                  {activeCurrencyMeta?.name || activeCurrencyCode}
+                </span>
+              </div>
+            )}
           </div>
-          {activeCurrencyCode && (
-            <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/50 text-xs">
-              <span className="text-zinc-400 uppercase font-bold text-xs">HIGHLIGHTED:</span>
-              <span className="text-[#38bdf8] font-extrabold tracking-wide">
-                [{activeCurrencyCode}]
-              </span>
-              <span className="text-zinc-200 font-semibold">
-                {activeCurrencyMeta?.name || activeCurrencyCode}
-              </span>
-            </div>
-          )}
+          <div className="flex items-center gap-3 text-xs text-zinc-300">
+            <span className="tabular-nums">
+              {syncedTimeLabel ? `SYNCED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
+            </span>
+            <span className="text-zinc-700">·</span>
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={isAnyLoading}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#333] bg-[#0c0c0c] text-zinc-200 hover:text-[#00ff00] hover:border-[#00ff00]/60 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0 text-xs font-bold uppercase tracking-wider"
+              title="Refresh FRED FX observations and BIS central bank rates"
+            >
+              <RefreshCw size={11} className={isAnyLoading ? 'animate-spin' : ''} />
+              <span>REFRESH DATA</span>
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-3 text-xs text-zinc-300">
-          <span className="tabular-nums">
-            {syncedTimeLabel ? `SYNCED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
-          </span>
-          <span className="text-zinc-700">·</span>
-          <button
-            type="button"
-            onClick={handleRefreshAll}
-            disabled={isAnyLoading}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#333] bg-[#0c0c0c] text-zinc-200 hover:text-[#00ff00] hover:border-[#00ff00]/60 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0 text-xs font-bold uppercase tracking-wider"
-            title="Refresh FRED FX observations and BIS central bank rates"
-          >
-            <RefreshCw size={11} className={isAnyLoading ? 'animate-spin' : ''} />
-            <span>REFRESH DATA</span>
-          </button>
-        </div>
-      </div>
+      </StickyScreenHeader>
 
       {/* FRED CONFIGURATION / ERROR BANNER (Sections 1-5 require FRED_API_KEY) */}
       {isFredKeyMissing && (
