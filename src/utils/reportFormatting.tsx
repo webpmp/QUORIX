@@ -248,7 +248,12 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
         trimmed.startsWith('EXCHANGE:'))
     ) {
       const items = parseMetricPair(line);
-      sections.push({ type: 'meta', metrics: items });
+      const existingMetaSection = sections.find((s) => s.type === 'meta');
+      if (existingMetaSection && existingMetaSection.metrics) {
+        existingMetaSection.metrics.push(...items);
+      } else {
+        sections.push({ type: 'meta', metrics: items });
+      }
       continue;
     }
 
@@ -292,15 +297,47 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
         ) : null;
 
         if (sec.type === 'meta' && sec.metrics) {
+          // Desired order: SECTOR, INDUSTRY, EXCHANGE, HQ, EMPLOYEES, WEB
+          const targetOrder = ['SECTOR', 'INDUSTRY', 'EXCHANGE', 'HQ', 'EMPLOYEES', 'WEB'];
+          const isKnownMissing = (val: string) => {
+            if (!val) return true;
+            const clean = val.trim().toUpperCase();
+            return clean === '' || clean === 'N/A' || clean === '--' || clean === '0' || clean === 'NONE';
+          };
+
+          const orderedItems: MetricItem[] = [];
+          for (const key of targetOrder) {
+            const found = sec.metrics.find((m) => m.label.toUpperCase() === key);
+            if (found && !isKnownMissing(found.value)) {
+              orderedItems.push(found);
+            }
+          }
+          // Also append any non-standard/remaining metrics (excluding missing values)
+          for (const m of sec.metrics) {
+            const key = m.label.toUpperCase();
+            if (!targetOrder.includes(key) && !isKnownMissing(m.value)) {
+              orderedItems.push(m);
+            }
+          }
+
+          if (orderedItems.length === 0) return null;
+
           return (
             <React.Fragment key={sIdx}>
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 px-3 rounded bg-zinc-900/40 border border-[#222] text-xs">
-                {sec.metrics.map((m, mIdx) => (
-                  <div key={mIdx} className="flex items-baseline gap-1.5">
-                    <span className="text-zinc-400 font-semibold uppercase tracking-wider">
+                {orderedItems.map((m, mIdx) => (
+                  <div key={mIdx} className="flex items-baseline gap-1.5 min-w-0 max-w-full">
+                    <span className="text-zinc-400 font-semibold uppercase tracking-wider shrink-0">
                       {m.label}:
                     </span>
-                    <span className="text-zinc-200 font-medium">{m.value}</span>
+                    <span
+                      className={`text-zinc-200 font-medium ${
+                        m.label.toUpperCase() === 'WEB' ? 'truncate max-w-[280px] sm:max-w-md' : 'break-words'
+                      }`}
+                      title={m.value}
+                    >
+                      {m.value}
+                    </span>
                   </div>
                 ))}
               </div>

@@ -717,3 +717,44 @@ export interface CongressTradesResponse {
   }>;
 }
 
+// -------------------------------------------------------------
+// DES FUNDAMENTALS FINANCIAL TYPES
+// -------------------------------------------------------------
+
+export interface FundamentalsPeriodItem {
+  periodLabel: string;
+  fiscalYear: number;
+  fiscalQuarter?: number | null;
+  periodEnd: string;
+  // Chart 1: Revenue & Earnings
+  revenue: number | null;
+  netIncome: number | null;
+  epsDiluted: number | null;
+  // Chart 2: Profitability
+  grossMargin: number | null;     // Decimal (0.42 = 42%)
+  operatingMargin: number | null; // Decimal
+  netMargin: number | null;       // Decimal
+  roe: number | null;             // Decimal
+  roic: number | null;            // Decimal
+  // Chart 3: Cash Flow
+  cfo: number | null;             // Operating cash flow
+  capex: number | null;           // Capital expenditures (positive outflow)
+  fcf: number | null;             // Free cash flow
+  // Chart 4: Financial Health
+  cashAndEquivalents: number | null;
+  totalDebt: number | null;
+  currentRatio: number | null;
+  debtToEquity: number | null;
+}
+
+export interface CompanyFundamentalsResponse {
+  success: boolean;
+  symbol: string;
+  companyName?: string;
+  periodType: 'annual' | 'quarterly';
+  periods: FundamentalsPeriodItem[];
+  currency?: string;
+  error?: string;
+}
+
+

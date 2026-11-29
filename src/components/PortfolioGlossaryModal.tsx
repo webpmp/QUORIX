@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
 
-export type PrmGlossaryTermId =
+export type TerminalGlossaryTermId =
+  // Portfolio Risk Monitor terms
   | 'risk-assessment'
   | 'beta'
   | 'spy'
@@ -25,214 +26,393 @@ export type PrmGlossaryTermId =
   | 'relative-strength'
   | 'sector-momentum'
   | 'central-bank-rate'
-  | 'fx-cross-rate';
+  | 'fx-cross-rate'
+  // Fundamentals terms
+  | 'revenue'
+  | 'net-income'
+  | 'eps-diluted'
+  | 'gross-margin'
+  | 'operating-margin'
+  | 'net-margin'
+  | 'roe'
+  | 'roic'
+  | 'cfo'
+  | 'capex'
+  | 'fcf'
+  | 'cash-and-equivalents'
+  | 'total-debt'
+  | 'current-ratio'
+  | 'debt-to-equity';
 
-export interface PrmGlossaryEntry {
-  id: PrmGlossaryTermId;
+// Backward compatibility alias for PRM
+export type PrmGlossaryTermId = TerminalGlossaryTermId;
+
+export interface TerminalGlossaryEntry {
+  id: TerminalGlossaryTermId;
   term: string;
   definition: string;
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS';
 }
 
-export const PRM_GLOSSARY_TERMS: readonly PrmGlossaryEntry[] = [
+export type PrmGlossaryEntry = TerminalGlossaryEntry;
+
+export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  // --- FUNDAMENTALS TERMS ---
+  {
+    id: 'revenue',
+    term: 'Revenue (Total Top-Line)',
+    definition:
+      'Total recognized gross sales or operating turnover from goods delivered and services rendered during the period, before deducting cost of goods sold or operating expenses.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'net-income',
+    term: 'Net Income (Bottom-Line Profit)',
+    definition:
+      'Final accounting profit after all operating expenses, cost of sales, interest burden, depreciation, non-operating items, and corporate income taxes have been fully subtracted.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'eps-diluted',
+    term: 'Diluted EPS',
+    definition:
+      'Net income attributable to common shareholders divided by the weighted-average diluted share count, reflecting full potential conversion of convertible debt, stock options, and warrants.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'gross-margin',
+    term: 'Gross Margin',
+    definition:
+      'Gross profit expressed as a percentage of total revenue ([Revenue - Cost of Goods Sold] / Revenue). Highlights production pricing power and direct inventory cost efficiency.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'operating-margin',
+    term: 'Operating Margin',
+    definition:
+      'Operating income (EBIT) as a percentage of revenue. Measures core operational profitability before financing structure (interest) and government taxation.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'net-margin',
+    term: 'Net Profit Margin',
+    definition:
+      'Net income divided by total revenue. Measures the percentage of each dollar of sales that directly transforms into bottom-line profit for equity owners.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'roe',
+    term: 'Return on Equity (ROE)',
+    definition:
+      'Net income divided by average stockholders’ equity. Measures how efficiently corporate management deploys shareholders’ contributed capital and retained earnings.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'roic',
+    term: 'Return on Invested Capital (ROIC)',
+    definition:
+      'Net Operating Profit After Tax (NOPAT) divided by total invested capital (Debt + Equity - Cash). Gauges true business economic returns independent of financial leverage.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'cfo',
+    term: 'Operating Cash Flow (CFO)',
+    definition:
+      'Net cash generated directly by the company’s core business operations, adjusting accounting net income for non-cash expenses (D&A) and working capital swings.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'capex',
+    term: 'Capital Expenditures (CapEx)',
+    definition:
+      'Cash deployed to acquire, upgrade, or sustain physical capital assets, such as property, plant, machinery, data centers, and industrial facilities.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'fcf',
+    term: 'Free Cash Flow (FCF)',
+    definition:
+      'Operating Cash Flow minus Capital Expenditures. The discretionary cash buffer available to repay lenders, pay cash dividends, repurchase stock, or fund acquisitions.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'cash-and-equivalents',
+    term: 'Cash & Short-Term Equivalents',
+    definition:
+      'Highly liquid balance sheet assets, including bank currency deposits, Treasury bills, money market funds, and commercial paper with maturities under 90 days.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'total-debt',
+    term: 'Total Debt (Short + Long-Term)',
+    definition:
+      'Combined interest-bearing obligations of the firm, encompassing short-term credit facilities, current debt maturities, and long-term senior/subordinated notes and bonds.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'current-ratio',
+    term: 'Current Ratio',
+    definition:
+      'Current assets divided by current liabilities. A standard short-term liquidity gauge measuring the ability to settle obligations due within twelve months.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'debt-to-equity',
+    term: 'Debt-to-Equity Ratio',
+    definition:
+      'Total debt divided by total stockholders’ equity. Measures corporate financial leverage and balance sheet risk relative to contributed equity capital.',
+    category: 'FUNDAMENTALS',
+  },
+
+  // --- PORTFOLIO RISK MONITOR TERMS ---
   {
     id: 'risk-assessment',
     term: 'Risk Assessment',
     definition:
       'Overall rule-based rating (Low, Moderate, Elevated, or High) summarizing concentration, volatility, beta, and correlation risk across the portfolio.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'beta',
     term: 'Beta (vs SPY)',
     definition:
       'Measures how strongly portfolio returns move relative to the S&P 500. A beta of 3.0 means the portfolio has historically moved about 3x as much as the S&P 500.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'spy',
     term: 'SPY',
     definition:
       'Ticker symbol for the SPDR S&P 500 ETF, used as the broad U.S. stock market benchmark for beta and market-shock scenarios.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'volatility',
     term: 'Volatility (annualized)',
     definition:
       'Measures how widely portfolio returns swing over the lookback window, scaled to a full trading year (252 days) using how holdings move together.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'max-drawdown',
     term: 'Max Drawdown',
     definition:
       'The largest peak-to-trough percentage decline the portfolio would have experienced over the selected lookback window at current weights.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'hhi',
     term: 'HHI (Herfindahl-Hirschman Index)',
     definition:
       'A concentration score from 0 to 10,000 equal to the sum of squared percentage weights, where higher numbers mean more capital is packed into fewer holdings.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'effective-holdings',
     term: 'Effective Holdings',
     definition:
       'The number of equal-weight positions that would match your portfolio concentration (1 / Σw²), showing how concentrated the portfolio actually behaves.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'top-weight',
     term: 'Top 5 / Top 10 Weight',
     definition:
       'The combined share of total portfolio value concentrated in your 5 or 10 largest positions.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'single-stock-vs-etf',
     term: 'Single-Stock vs ETF Exposure',
     definition:
       'Splits portfolio weight between individual company stocks and pooled ETFs or funds to distinguish company-specific risk from fund exposure.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'unrealized-pnl',
     term: 'Unrealized P&L',
     definition:
       'Paper gain or loss on open holdings, calculated as current market value minus total entered cost basis.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'risk-share',
     term: 'Risk Share',
     definition:
       'Each holding’s percentage contribution to total portfolio volatility, factoring in both position size and how closely it moves with the rest of the portfolio.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'diversification-ratio',
     term: 'Diversification Ratio',
     definition:
       'Compares the weighted average volatility of individual holdings to total portfolio volatility; values above 1.0x mean imperfect correlations are smoothing swings.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'correlation',
     term: 'Correlation (r)',
     definition:
       'A score from -1.00 to +1.00 showing how closely two holdings move together day to day, where +1.00 means lockstep movement and negative values offset each other.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'correlated-cluster',
     term: 'Correlated Cluster',
     definition:
       'A group of holdings whose daily returns all move closely together above your high-correlation threshold, creating overlapping risk across multiple tickers.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'unclassified',
     term: 'Unclassified (Broad ETF / Fund)',
     definition:
       'Multi-sector funds, bond ETFs, leveraged products, or securities without a single GICS sector assignment, kept separate rather than forcing an inaccurate sector.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'leveraged-etf',
     term: 'Leveraged ETF',
     definition:
       'A fund built to deliver a daily multiple (such as 2x or 3x) of an underlying stock or index; several holdings can be 2x leveraged funds, which is why their beta and volatility are very high.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'stress-test',
     term: 'Stress Test',
     definition:
-      'A hypothetical what-if estimate showing potential dollar and percentage losses during a sharp market, sector, or single-holding drop; it is not a forecast.',
+      'A hypothetical what-if scenario applying a historic market crisis or macro shock to current portfolio weights to project estimated portfolio impact.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'lookback',
-    term: 'Lookback',
+    term: 'Lookback Window',
     definition:
-      'The historical window of daily trading sessions (such as 30D, 90D, 6M, or 1Y) used to compute volatility, beta, max drawdown, and correlations.',
+      'The historical trading period (30D, 90D, or 1Y) used to calculate volatility, beta, and pairwise correlations from daily closing prices.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'form-13f',
     term: 'SEC Form 13F',
     definition:
-      'Quarterly report filed with the SEC by institutional investment managers with at least $100 million in equity assets under management, disclosing long U.S. equity positions.',
+      'A mandatory quarterly filing submitted by institutional investment managers with over $100M in qualifying U.S. equity assets under management, disclosing long equity holdings.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'institutional-accumulation',
     term: 'Institutional Accumulation',
     definition:
-      'Measures net buying and position expansion by hedge funds and institutions across consecutive quarters, signaling institutional sponsorship or conviction.',
+      'Net institutional share buying or position additions across large investment managers over the latest reported filing quarter.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'relative-strength',
-    term: 'Relative Strength (RS)',
+    term: 'Relative Strength (RSI)',
     definition:
-      'Compares an individual sector or stock return directly against the benchmark (SPY), highlighting whether the asset is outperforming or lagging broad market momentum.',
+      'A momentum oscillator comparing recent gains to recent losses over a rolling window (commonly 14 periods) on a scale from 0 to 100.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'sector-momentum',
-    term: 'Sector Momentum Rank',
+    term: 'Sector Momentum',
     definition:
-      'Ranks GICS economic sectors by weighted trailing returns across multiple lookback windows (1M, 3M, 6M, 1Y) to detect capital rotation and market leadership shifts.',
+      'Performance and relative return trajectory of GICS industry sectors over rolling timeframes to detect sector rotation patterns.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'central-bank-rate',
     term: 'Central Bank Policy Rate',
     definition:
-      'The benchmark interest rate set by monetary authorities (e.g., Fed Funds, ECB deposit rate, BOJ short-term rate) driving currency valuation and yield spreads.',
+      'Target policy benchmark rate set by monetary authorities (such as the Federal Reserve’s Fed Funds target range) anchoring short-term borrowing costs.',
+    category: 'PORTFOLIO',
   },
   {
     id: 'fx-cross-rate',
     term: 'FX Cross Rate',
     definition:
-      'An exchange rate between two currencies that does not directly involve the U.S. Dollar (such as EUR/GBP or EUR/JPY), derived from their respective USD pairs.',
+      'The exchange rate between two international currencies expressed without directly quoting the U.S. dollar as the base or quote unit.',
+    category: 'PORTFOLIO',
   },
-] as const;
+];
 
-export interface PortfolioGlossaryModalProps {
+export const PRM_GLOSSARY_TERMS = TERMINAL_GLOSSARY_TERMS;
+
+export interface TerminalGlossaryModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialTermId?: PrmGlossaryTermId | null;
+  initialTermId?: TerminalGlossaryTermId | null;
+  title?: string;
+  subtitle?: string;
+  categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS';
 }
 
-export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
+export type PortfolioGlossaryModalProps = TerminalGlossaryModalProps;
+
+export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
   isOpen,
   onClose,
   initialTermId = null,
+  title,
+  subtitle,
+  categoryFilter,
 }) => {
-  const [query, setQuery] = useState('');
-  const [highlightedId, setHighlightedId] = useState<PrmGlossaryTermId | null>(initialTermId);
+  const isPrm = categoryFilter === 'PORTFOLIO' || (!categoryFilter && !title);
+  const resolvedTitle = title || (isPrm ? 'Portfolio Risk Glossary' : 'Terminal Financial Glossary');
+  const resolvedSubtitle = subtitle !== undefined ? subtitle : (isPrm ? 'Plain-English definitions for metrics in Portfolio Risk Monitor' : undefined);
+  const [query, setQuery] = useState<string>('');
+  const [highlightedId, setHighlightedId] = useState<TerminalGlossaryTermId | null>(null);
+  const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const itemRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  useEffect(() => {
+    if (!isOpen) {
+      setQuery('');
+      setHighlightedId(null);
+      return;
+    }
+
+    if (initialTermId) {
+      setHighlightedId(initialTermId);
+      const timer = setTimeout(() => {
+        const el = itemRefs.current[initialTermId];
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 80);
+      return () => clearTimeout(timer);
+    } else {
+      setHighlightedId(null);
+      const timer = setTimeout(() => {
+        closeButtonRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [isOpen, initialTermId]);
 
   useEffect(() => {
     if (!isOpen) return;
-    setQuery('');
-    setHighlightedId(initialTermId ?? null);
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-
-    const timer = window.setTimeout(() => {
-      if (initialTermId && itemRefs.current[initialTermId]) {
-        itemRefs.current[initialTermId]?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-        });
-      } else {
-        closeButtonRef.current?.focus();
-      }
-    }, 30);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.clearTimeout(timer);
-    };
-  }, [isOpen, initialTermId, onClose]);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const filteredTerms = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return PRM_GLOSSARY_TERMS;
-    return PRM_GLOSSARY_TERMS.filter(
+    let base = TERMINAL_GLOSSARY_TERMS;
+    if (categoryFilter) {
+      base = base.filter((entry) => entry.category === categoryFilter);
+    }
+    if (!q) return base;
+    return base.filter(
       (entry) =>
         entry.term.toLowerCase().includes(q) || entry.definition.toLowerCase().includes(q)
     );
-  }, [query]);
+  }, [query, categoryFilter]);
 
   if (!isOpen) return null;
 
@@ -242,26 +422,28 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="prm-glossary-title"
+      aria-labelledby="terminal-glossary-title"
     >
       <div
-        className="w-full max-w-2xl max-h-[85vh] bg-[#080808] border border-prm-border rounded shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[85vh] bg-[#080808] border border-[#333] rounded shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header (matches StudiesModal dialog pattern) */}
-        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-prm-border bg-[#050505] shrink-0">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-[#333] bg-[#050505] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <BookOpen size={16} className="text-[#ff9900] shrink-0" aria-hidden="true" />
             <div className="min-w-0">
               <h2
-                id="prm-glossary-title"
+                id="terminal-glossary-title"
                 className="text-sm font-extrabold text-white tracking-wider uppercase"
               >
-                Portfolio Risk Glossary
+                {resolvedTitle}
               </h2>
-              <p className="text-prm-label text-zinc-300 mt-0.5">
-                Plain-English definitions for metrics in Portfolio Risk Monitor
-              </p>
+              {resolvedSubtitle && (
+                <p className="text-xs text-zinc-300 mt-0.5 truncate">
+                  {resolvedSubtitle}
+                </p>
+              )}
             </div>
           </div>
           <button
@@ -269,14 +451,14 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close glossary"
-            className="min-h-8 min-w-8 px-2 py-1.5 rounded border border-prm-border bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="min-h-8 min-w-8 px-2 py-1.5 rounded border border-[#333] bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X size={15} />
           </button>
         </div>
 
         {/* Search bar */}
-        <div className="px-4 py-3 border-b border-prm-divider bg-[#080808] shrink-0">
+        <div className="px-4 py-3 border-b border-[#222] bg-[#080808] shrink-0">
           <div className="relative">
             <Search
               size={14}
@@ -291,8 +473,8 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
                 setHighlightedId(null);
               }}
               aria-label="Filter glossary terms"
-              placeholder="Filter terms (e.g. Beta, HHI, Leveraged ETF, Drawdown)..."
-              className="w-full min-h-8 bg-black border border-prm-border focus:border-[#ff9900] rounded pl-9 pr-8 py-1.5 text-prm-body text-white placeholder-zinc-400 focus:outline-none transition-colors"
+              placeholder="Filter terms (e.g. Free Cash Flow, ROE, Margin, Beta)..."
+              className="w-full min-h-8 bg-black border border-[#333] focus:border-[#ff9900] rounded pl-9 pr-8 py-1.5 text-xs text-white placeholder-zinc-400 focus:outline-none transition-colors"
             />
             {query && (
               <button
@@ -310,7 +492,7 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
         {/* Definitions list */}
         <div className="overflow-y-auto p-4 space-y-2.5">
           {filteredTerms.length === 0 ? (
-            <div className="text-prm-body text-zinc-300 text-center py-6">
+            <div className="text-xs text-zinc-300 text-center py-6">
               No glossary terms match &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -320,18 +502,25 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
                 return (
                   <div
                     key={entry.id}
-                    id={`prm-glossary-term-${entry.id}`}
+                    id={`terminal-glossary-term-${entry.id}`}
                     ref={(el) => {
                       itemRefs.current[entry.id] = el;
                     }}
                     className={`rounded border px-3 py-2.5 transition-colors ${
                       isHighlighted
                         ? 'bg-[#17120a] border-[#ff9900]'
-                        : 'bg-black border-prm-border'
+                        : 'bg-black border-[#222]'
                     }`}
                   >
-                    <dt className="text-prm-body font-bold text-[#ff9900]">{entry.term}</dt>
-                    <dd className="text-prm-body text-zinc-200 mt-1 leading-relaxed">
+                    <dt className="text-xs font-bold text-[#ff9900] flex items-center justify-between">
+                      <span>{entry.term}</span>
+                      {entry.category && (
+                        <span className="text-xs uppercase font-mono text-zinc-400 border border-zinc-800 px-1.5 py-0.5 rounded">
+                          {entry.category}
+                        </span>
+                      )}
+                    </dt>
+                    <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">
                       {entry.definition}
                     </dd>
                   </div>
@@ -345,4 +534,5 @@ export const PortfolioGlossaryModal: React.FC<PortfolioGlossaryModalProps> = ({
   );
 };
 
-export default PortfolioGlossaryModal;
+// Default export preserving PortfolioGlossaryModal name for existing PRM code
+export default TerminalGlossaryModal;

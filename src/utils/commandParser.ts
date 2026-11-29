@@ -22,6 +22,7 @@ export const COMMAND_DEFINITIONS: CommandDefinition[] = [
   { code: 'UA', name: 'UNUSUAL ACTIVITY', desc: 'Market momentum & vol scanner', category: 'Equities', aliases: ['UNUSUAL ACTIVITY', 'UNUSUAL', 'ACTIVITY SCANNER', 'SCANNER'] },
   { code: 'INST', name: 'INSTITUTIONAL ACTIVITY', desc: '13F Holdings & Accumulation', category: 'Equities', aliases: ['13F', 'INSTITUTIONAL', 'ACTIVITY'] },
   { code: 'CON', name: 'CONGRESSIONAL TRADING', desc: 'House member trades filter', category: 'Equities', hideInSidebar: true },
+  { code: 'FND', name: 'FUNDAMENTALS', desc: 'DES Financial Health & Cash Flow', category: 'Equities', hideInSidebar: true, aliases: ['FUNDAMENTALS'] },
   { code: 'CRNC', name: 'CURRENCIES (FX)', desc: 'Foreign Exchange Rates', category: 'Macro', aliases: ['CURRENCIES', 'FX', 'FOREX'] },
   { code: 'ECO', name: 'ECONOMIC INDICATOR', desc: 'FRED Macro & Calendar', category: 'Macro', aliases: ['ECONOMIC', 'INDICATOR', 'MACRO', 'FRED'] },
   { code: 'POLY', name: 'POLYMARKET SCREENER', desc: 'Predictive market arbitrage', category: 'Macro', aliases: ['POLYMARKET', 'PREDICTIONS', 'PREDICTION'] },
@@ -111,8 +112,8 @@ export function extractRecognizedCommandPrefix(rawInput: string): RecognizedComm
 }
 
 export type ParsedCommandResult =
-  | { type: 'SCREEN'; screen: string; ticker?: undefined; prompt?: undefined; error?: undefined; politician?: undefined; tickers?: undefined }
-  | { type: 'TICKER_SCREEN'; screen: string; ticker: string; prompt?: undefined; error?: undefined; politician?: undefined; tickers?: string[] }
+  | { type: 'SCREEN'; screen: string; subTab?: string; ticker?: undefined; prompt?: undefined; error?: undefined; politician?: undefined; tickers?: undefined }
+  | { type: 'TICKER_SCREEN'; screen: string; ticker: string; subTab?: string; prompt?: undefined; error?: undefined; politician?: undefined; tickers?: string[] }
   | { type: 'CONGRESS_SEARCH'; politician: string; screen?: undefined; ticker?: undefined; prompt?: undefined; error?: undefined; tickers?: undefined }
   | { type: 'INVALID_COMMAND'; screen: string; error: string; ticker?: undefined; prompt?: undefined; politician?: undefined; tickers?: undefined }
   | { type: 'AI_QUERY'; prompt: string; screen?: undefined; ticker?: undefined; error?: undefined; politician?: undefined; tickers?: undefined };
@@ -146,10 +147,45 @@ export function parseCommandLineInput(rawInput: string): ParsedCommandResult {
 
   // 1. Direct match for multi-word or single-word command names/aliases (e.g. "GRAPH PRICE", "PORTFOLIO RISK MONITOR", "ASK")
   if (COMMAND_ALIAS_MAP[normalized]) {
+    const matchedScreen = COMMAND_ALIAS_MAP[normalized];
+    if (normalized === 'FND' || normalized === 'FUNDAMENTALS') {
+      return {
+        type: 'SCREEN',
+        screen: 'DES',
+        subTab: 'FUNDAMENTALS',
+      };
+    }
     return {
       type: 'SCREEN',
-      screen: COMMAND_ALIAS_MAP[normalized],
+      screen: matchedScreen,
     };
+  }
+
+  // 1.2 Dedicated handler for FND (DES Fundamentals) commands:
+  // e.g. "FND AAPL" or "AAPL FND"
+  for (const fndAlias of ['FND', 'FUNDAMENTALS']) {
+    if (normalized.startsWith(fndAlias + ' ')) {
+      const remainder = normalized.slice(fndAlias.length + 1).trim();
+      if (remainder && remainder.split(' ').length === 1 && TICKER_CMD_RE.test(remainder)) {
+        return {
+          type: 'TICKER_SCREEN',
+          ticker: remainder,
+          screen: 'DES',
+          subTab: 'FUNDAMENTALS',
+        };
+      }
+    }
+    if (normalized.endsWith(' ' + fndAlias)) {
+      const remainder = normalized.slice(0, normalized.length - fndAlias.length - 1).trim();
+      if (remainder && remainder.split(' ').length === 1 && TICKER_CMD_RE.test(remainder)) {
+        return {
+          type: 'TICKER_SCREEN',
+          ticker: remainder,
+          screen: 'DES',
+          subTab: 'FUNDAMENTALS',
+        };
+      }
+    }
   }
 
   // Special match for Currencies commands: "CRNC <CURRENCY_ALIAS_OR_CODE>" or "<CURRENCY_ALIAS_OR_CODE> CRNC"

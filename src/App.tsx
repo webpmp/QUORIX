@@ -98,6 +98,7 @@ export default function App() {
   const [tickerCommandSubmissionSignal, setTickerCommandSubmissionSignal] = useState<{ id: number; screen: string; ticker: string } | null>(null);
   const [congressSubmissionSignal, setCongressSubmissionSignal] = useState<{ id: number; politician: string } | null>(null);
   const [activeInstTab, setActiveInstTab] = useState<string>('HOLDINGS');
+  const [activeDesTab, setActiveDesTab] = useState<'OVERVIEW' | 'FUNDAMENTALS'>('OVERVIEW');
   const [pendingAiQuery, setPendingAiQuery] = useState<{ id: number; text: string } | null>(null);
   const [askPrefillPrompt, setAskPrefillPrompt] = useState<{ id: number; text: string } | null>(null);
   const [corrSeedTicker, setCorrSeedTicker] = useState<{ id: number; symbol: string } | null>(null);
@@ -382,8 +383,14 @@ export default function App() {
         parsed.screen === 'ANR' ||
         parsed.screen === 'UA'
       ) {
+        if (parsed.screen === 'DES' && parsed.subTab === 'FUNDAMENTALS') {
+          setActiveDesTab('FUNDAMENTALS');
+        } else if (parsed.screen === 'DES' && !parsed.subTab) {
+          // If plain DES entered, retain current subtab or default to OVERVIEW
+        }
         const sym = (selectedTicker || '').trim().toUpperCase();
-        const cmd = sym ? `${parsed.screen} ${sym}` : parsed.screen;
+        const prefix = parsed.screen === 'DES' && (parsed.subTab === 'FUNDAMENTALS' || (parsed.screen === 'DES' && activeDesTab === 'FUNDAMENTALS' && parsed.subTab !== 'OVERVIEW')) ? 'FND' : parsed.screen;
+        const cmd = sym ? `${prefix} ${sym}` : prefix;
         lastPrefilledCommandRef.current = cmd;
         setCurrentCommand(cmd);
       } else if (parsed.screen === 'NEWS') {
@@ -440,6 +447,9 @@ export default function App() {
 
       // If ticker is already validly tracked or in tape, navigate immediately
       if (trackedTickers.includes(ticker) || TAPE_SYMBOLS.includes(ticker) || stocks[ticker]) {
+        if (targetScreen === 'DES' && parsed.subTab === 'FUNDAMENTALS') {
+          setActiveDesTab('FUNDAMENTALS');
+        }
         setSelectedTicker(ticker);
         setActiveScreen(targetScreen);
         setTickerCommandSubmissionSignal({ id: Date.now(), screen: targetScreen, ticker });
@@ -464,6 +474,9 @@ export default function App() {
 
         if (res?.accepted && res.stock) {
           const resolvedSym = res.stock.symbol || ticker;
+          if (targetScreen === 'DES' && parsed.subTab === 'FUNDAMENTALS') {
+            setActiveDesTab('FUNDAMENTALS');
+          }
           setSelectedTicker(resolvedSym);
           setActiveScreen(targetScreen);
           setTickerCommandSubmissionSignal({ id: Date.now(), screen: targetScreen, ticker: resolvedSym });
@@ -520,7 +533,7 @@ export default function App() {
       activeScreen === 'UA'
     ) {
       const sym = (selectedTicker || '').trim().toUpperCase();
-      const prefix = activeScreen;
+      const prefix = activeScreen === 'DES' && activeDesTab === 'FUNDAMENTALS' ? 'FND' : activeScreen;
       const cmd = sym ? `${prefix} ${sym}` : `${prefix} `;
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
@@ -557,7 +570,7 @@ export default function App() {
       }
       lastPrefilledCommandRef.current = null;
     }
-  }, [activeScreen, selectedTicker, selectedCurrency, selectedEcoCategory, newsHubFilterTickers, activeInstTab]);
+  }, [activeScreen, selectedTicker, selectedCurrency, selectedEcoCategory, newsHubFilterTickers, activeInstTab, activeDesTab]);
 
   const handleSelectTicker = (ticker: string) => {
     const sym = normalizeTickerSymbol(ticker);
@@ -689,6 +702,8 @@ export default function App() {
           tickerCommandSubmissionSignal={tickerCommandSubmissionSignal}
           congressSubmissionSignal={congressSubmissionSignal}
           onActiveInstTabChange={setActiveInstTab}
+          activeDesTab={activeDesTab}
+          onActiveDesTabChange={setActiveDesTab}
           onCongressPoliticianSearchChange={(query) => {
             if (activeScreen === 'INST') {
               const cmd = query.trim() ? `CON ${query.trim()}` : 'CON';
