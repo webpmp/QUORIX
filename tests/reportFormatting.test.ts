@@ -9,6 +9,7 @@ import {
   parseAnrTable,
   sanitizeHeadlineUrl,
   StructuredDesReport,
+  StructuredAnrReport,
 } from '../src/utils/reportFormatting';
 
 test('parseMetricPair parses single and pipe-separated key-value pairs', () => {
@@ -244,6 +245,29 @@ SOURCE: YAHOO FINANCE LIVE STREAM`;
   assert.match(html, /href="https:\/\/finance\.yahoo\.com\/markets\/stocks\/articles\/qualcomm-vs-sandisk-technology-stock-212002575\.html"/);
   assert.match(html, /href="https:\/\/finance\.yahoo\.com\/markets\/crypto\/articles\/apple-aapl-pushes-back-24-211147818\.html"/);
   assert.match(html, /href="https:\/\/finance\.yahoo\.com\/m\/fed0ba1a-1835-3234-b475-4ad6bcc3e25d\/chips-and-iphones-are-safe\.html"/);
+  assert.doesNotMatch(html, /SOURCE: YAHOO FINANCE LIVE STREAM/);
+});
+
+test('StructuredAnrReport: filters out "SOURCE: YAHOO FINANCE ANALYST DATA" footer line', () => {
+  const anrText = `APPLE INC. (AAPL)
+========================================================================
+RECOMMENDATION: BUY  |  ANALYST COUNT: 45
+CURRENT PRICE : $355.58  |  TARGET MEAN  : $260.00
+
+KEY FUNDAMENTAL DRIVERS
+  • Revenue Growth (YoY) : +6.1%
+  • Earnings Growth (YoY): +12.3%
+
+SOURCE: YAHOO FINANCE ANALYST DATA`;
+
+  const html = renderToStaticMarkup(
+    React.createElement(StructuredAnrReport, {
+      rawText: anrText,
+    })
+  );
+
+  assert.match(html, /KEY FUNDAMENTAL DRIVERS/);
+  assert.doesNotMatch(html, /SOURCE: YAHOO FINANCE ANALYST DATA/);
 });
 
 

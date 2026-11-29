@@ -227,7 +227,10 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
     }
 
     if (trimmed.startsWith('SOURCE:')) {
-      if (trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM') {
+      if (
+        trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM' ||
+        trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE ANALYST DATA'
+      ) {
         continue;
       }
       if (currentSection) {
@@ -512,7 +515,10 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
     }
 
     if (trimmed.startsWith('SOURCE:')) {
-      if (trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM') {
+      if (
+        trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE LIVE STREAM' ||
+        trimmed.toUpperCase() === 'SOURCE: YAHOO FINANCE ANALYST DATA'
+      ) {
         continue;
       }
       if (currentSection) {

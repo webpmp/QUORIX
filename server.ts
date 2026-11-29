@@ -1069,8 +1069,6 @@ function formatAnalystReport(sym: string, summary: any, chart: any) {
   lines.push(`  • Earnings Growth (YoY): ${fmtVal(fin.earningsGrowth)}`);
   lines.push(`  • Gross / Oper Margin  : ${fmtVal(fin.grossMargins)} / ${fmtVal(fin.operatingMargins)}`);
   lines.push(`  • Forward P/E          : ${fmtVal(summary?.summaryDetail?.forwardPE || summary?.defaultKeyStatistics?.forwardPE)}`);
-  lines.push("");
-  lines.push(`SOURCE: YAHOO FINANCE ANALYST DATA`);
 
   return {
     output: lines.join("\n"),
