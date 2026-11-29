@@ -148,7 +148,86 @@ The Analyst Recommendations screen aggregates sell-side equity research ratings 
 
 ---
 
-### 9. Institutional Activity Monitor (`INST`)
+### 9. Unusual Activity (`UA`)
+
+The Unusual Activity workspace (`UA`) is a real-time market scanner that screens US equities for intraday price breakouts, extreme volume spikes against 20-day historical baselines, rapid trade order flow, and 52-week price extremes.
+
+#### Scanner Categories
+
+The scanner categorizes market anomalies across four dedicated signal tabs:
+
+1. **PRICE MOMENTUM**:
+   - Identifies top intraday percentage gainers and losers across the market.
+   - Categorizes movements into **EXTREME BREAKOUT** (gain $\ge$ +20.0%), **SURGE GAINER** (positive mover with gain < +20.0%), **SHARP DECLINE** (negative mover with drop > -20.0%), and **EXTREME BREAKDOWN** (decline $\le$ -20.0%).
+2. **UNUSUAL VOLUME**:
+   - Evaluates real-time consolidated volume against a 20-day historical daily volume baseline calculated prior to the active session.
+   - Categorizes relative volume into **SUPER-SPIKE VOL** (> 3.0x 20D baseline), **UNUSUAL HIGH VOL** ($\ge$ 1.5x 20D baseline), **ELEVATED CONSOLIDATED** (0.8x to 1.5x 20D baseline), and **MODERATE VOL** (< 0.8x 20D baseline).
+3. **TRADE ACTIVITY**:
+   - Ranks equities by raw execution count to detect anomalous institutional or retail order velocity.
+   - Categorizes trade count intensity into **HYPER-TRADE VELOCITY** ($\ge$ 1,000,000 trades), **HEAVY ORDER FLOW** ($\ge$ 250,000 trades), and **INTENSE ORDER FLOW** (< 250,000 trades).
+4. **52W HIGHS / LOWS**:
+   - Detects securities testing or breaking boundary price milestones across a minimum 180-day trading history.
+   - Highlights **52-WEEK HIGH BREAKOUT** (price within 0.5% of 52-week ceiling) and **52-WEEK LOW BREAKDOWN** (price within 0.5% of 52-week floor).
+
+#### Data Provider & Feed Classification
+
+- **Provider**: Alpaca Market Data API (`https://data.alpaca.markets/v2`).
+- **Consolidated SIP Screener Feeds**: Screener endpoints query consolidated Securities Information Processor (SIP) market data across all US exchanges:
+  - **Movers**: Powered by consolidated SIP pricing without volume metrics.
+  - **Most Actives by Volume**: Ranked by consolidated US market volume (`CONSOLIDATED_SIP`).
+  - **Most Actives by Trade Count**: Ranked by consolidated transaction count order frequency (`tradeCountIsVolume: false`).
+  - **Historical Daily Bars**: Queried via consolidated SIP feed for 20-day baseline and 52-week extreme calculations.
+  - *Note on Data Coverage*: Screener feeds reflect consolidated SIP data available through the configured Alpaca Market Data subscription. Stock snapshots and single-quote endpoints fall back to IEX-only coverage under Alpaca's Basic free tier. Market data availability is subject to market session status, exchange operating hours, and upstream provider rate limits; real-time delivery or exhaustive universe coverage is not guaranteed. Non-common equities (warrants, rights, units, preferred shares) are automatically classified and filtered out of common stock scanner results.
+
+#### Screen Functionality & Controls
+
+- **Candidate Tables & Metrics**:
+  - Displays symbol, live price, dollar change, percentage change, trading volume, relative volume ratio (vs. 20D baseline), consolidated trade count, feed scope badge (`SIP`), and visual signal glyphs.
+  - Clicking any candidate row sets the terminal-wide active security to that ticker and enables seamless switching to chart (`GP`), bio (`DES`), or news (`NEWS`).
+- **Filtering & Search**:
+  - **Ticker Filter**: Input filter to isolate a specific symbol or prefix (e.g. `TSLA`, `NVDA`). Synchronizes with command argument when invoked as `UA <TICKER>`.
+  - **Minimum Price Filter**: Configurable floor control (defaults to `$1.00`, adjustable between `$0.00` and `$50.00+`) to exclude micro-cap penny stocks and illiquid sub-dollar issues.
+  - **Sort Controls**: Column headers support ascending and descending toggles across ticker, price, change percentage, volume, relative volume, trade count, and signal rank.
+- **Cache & Refresh Behavior**:
+  - **Client Freshness (60 Seconds)**: Screen results are cached in client memory with a 60-second freshness window (`UNUSUAL_ACTIVITY_FRESHNESS_MS = 60000`). Returning to the screen within 60 seconds displays cached results immediately without triggering redundant network calls.
+  - **Server-Side Cache (45 Seconds)**: The backend maintains an in-memory scanner cache (`SCANNER_CACHE_TTL_MS = 45000`) and deduplicates concurrent refresh requests using in-flight promise sharing.
+  - **Background Refresh & Stale Display**: When triggering a manual refresh or when cache expires, existing stale data remains fully visible on screen with an active spinner indicator until fresh data arrives, preventing UI layout jumps or empty flashing.
+
+#### Visual Signal Indicators
+
+To maintain a clean CRT terminal aesthetic without textual clutter, the Signal column renders distinct geometric glyphs:
+
+| Category | Visual Glyph | Meaning |
+|---|---|---|
+| **Price Momentum** | Double upward amber chevrons (`⯅⯅`) | Extreme Breakout ($\ge$ +20.0% gain) |
+| | Single upward emerald chevron (`⯅`) | Surge Gainer (positive gain < +20.0%) |
+| | Single downward rose chevron (`⯆`) | Sharp Decline (drop > -20.0%) |
+| | Double downward rose chevrons (`⯆⯆`) | Extreme Breakdown ($\le$ -20.0% decline) |
+| **Unusual Volume** | 4 filled amber vertical bars | Super-Spike Volume (> 3.0x 20D baseline) |
+| | 3 filled sky-blue vertical bars | Unusual High Volume ($\ge$ 1.5x 20D baseline) |
+| | 2 filled zinc vertical bars | Elevated Consolidated Volume (0.8x to 1.5x 20D) |
+| | 1 filled muted zinc bar | Moderate Volume (< 0.8x 20D baseline) |
+| **Trade Activity** | 3 purple rightward chevrons (`⟫`) with glow | Hyper-Trade Velocity ($\ge$ 1,000,000 trades) |
+| | 2 purple rightward chevrons (`»`) | Heavy Order Flow ($\ge$ 250,000 trades) |
+| | 1 zinc rightward chevron (`›`) | Intense Order Flow (< 250,000 trades) |
+| **52W Highs / Lows** | Emerald ceiling cap with upward arrow | 52-Week High Breakout (within 0.5% of ceiling) |
+| | Rose floor bar with downward arrow | 52-Week Low Breakdown (within 0.5% of floor) |
+
+Hovering or clicking the info icon (`ⓘ`) in the table header opens a contextual signal legend for the active category.
+
+#### Configuration
+
+Unusual Activity requires server-side Alpaca credentials:
+
+- `ALPACA_API_KEY`: Alpaca Market Data API key ID.
+- `ALPACA_API_SECRET`: Alpaca Market Data API secret key.
+- `ALPACA_DATA_URL`: Optional base URL override (defaults to `https://data.alpaca.markets/v2`).
+
+Credentials can be configured either through the server `.env` file or at runtime in the **System Settings** (`SETT`) workspace. Credentials remain exclusively on the server backend and are never sent to the browser or logged in error messages.
+
+---
+
+### 10. Institutional Activity Monitor (`INST`)
 
 The Institutional Activity Monitor provides visibility into institutional ownership patterns, quarterly SEC Form 13F filings, and institutional accumulation trends powered by the **3spread** API.
 
@@ -178,7 +257,7 @@ The Institutional Activity Monitor provides visibility into institutional owners
 
 ---
 
-### 10. Currencies FX (`CRNC`)
+### 11. Currencies FX (`CRNC`)
 
 The Currencies screen provides foreign exchange market intelligence, cross-rates, and central bank FX series powered by Federal Reserve Economic Data (FRED).
 
@@ -190,7 +269,7 @@ The Currencies screen provides foreign exchange market intelligence, cross-rates
 
 ---
 
-### 11. Economic Indicator (`ECO`)
+### 12. Economic Indicator (`ECO`)
 
 The Economic Indicator workspace delivers macro surveillance by connecting to the Federal Reserve Bank of St. Louis FRED database.
 
@@ -205,7 +284,7 @@ The Economic Indicator workspace delivers macro surveillance by connecting to th
 
 ---
 
-### 12. Polymarket Screener (`POLY`)
+### 13. Polymarket Screener (`POLY`)
 
 The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.
 
@@ -217,7 +296,7 @@ The Polymarket Screener surfaces live predictive market odds, trading volume, li
 
 ---
 
-### 13. System Settings (`SETT`)
+### 14. System Settings (`SETT`)
 
 System Settings provides security-focused management of API integrations, connection diagnostics, and session credentials.
 
@@ -229,6 +308,6 @@ System Settings provides security-focused management of API integrations, connec
 
 ---
 
-### 14. User Manual (`HELP`)
+### 15. User Manual (`HELP`)
 
 The User Manual provides terminal syntax rules, keyboard navigation reference, screen alias dictionaries, and CLI command formatting guidelines.
