@@ -71,6 +71,16 @@ function getSafeExternalUrl(raw?: string | null): string | null {
   return null;
 }
 
+export function getMemberBioUrl(bioguideId?: string | null): string | null {
+  if (!bioguideId || typeof bioguideId !== 'string') return null;
+  const trimmed = bioguideId.trim().toUpperCase();
+  // Standard Congressional Bioguide ID format: 1 letter followed by 6 digits
+  if (/^[A-Z][0-9]{6}$/.test(trimmed)) {
+    return `https://clerk.house.gov/members/${trimmed}`;
+  }
+  return null;
+}
+
 export function getPartyBadgeClass(party: CongressParty): string {
   switch (party) {
     case 'Democrat':
@@ -765,6 +775,7 @@ const CongressionalTradingPanel = forwardRef<CongressionalTradingPanelRef, Congr
             ) : (
               trades.map((t) => {
                 const filingUrl = getSafeExternalUrl(t.filingUrl);
+                const memberBioUrl = getMemberBioUrl(t.bioguideId);
                 const hasDetails = Boolean(t.description || t.comment || t.subholding || t.location);
                 const isExpanded = expandedRowId === t.id;
                 return (
@@ -820,7 +831,21 @@ const CongressionalTradingPanel = forwardRef<CongressionalTradingPanelRef, Congr
                       {/* Politician */}
                       <td className="py-2 px-3">
                         <div className="flex flex-col">
-                          <span className="text-zinc-100 font-bold text-xs">{t.politicianName}</span>
+                          {memberBioUrl ? (
+                            <a
+                              href={memberBioUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-zinc-100 font-bold text-xs inline-flex items-center gap-1 hover:text-white hover:underline focus:outline-none focus:ring-1 focus:ring-[#ff9900]"
+                              title={`Official Member Bio: ${t.politicianName}`}
+                              aria-label={`Official member bio for ${t.politicianName}`}
+                            >
+                              <span>{t.politicianName}</span>
+                              <ExternalLink size={10} className="shrink-0 text-zinc-400 group-hover:text-zinc-300" aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <span className="text-zinc-100 font-bold text-xs">{t.politicianName}</span>
+                          )}
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span
                               className={`px-1.5 py-0.2 rounded border text-xs font-bold uppercase ${getPartyBadgeClass(

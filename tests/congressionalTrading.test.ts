@@ -12,7 +12,7 @@ import {
 import { XMLParser } from 'fast-xml-parser';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import CongressionalTradingPanel from '../src/components/CongressionalTradingPanel';
+import CongressionalTradingPanel, { getMemberBioUrl } from '../src/components/CongressionalTradingPanel';
 
 // 1. Legislator matching tests
 test('matchLegislator matches House members accurately by state, district, and last name', () => {
@@ -462,4 +462,77 @@ test('runIngestionBackfill respects rate-limiting and returns appropriate check 
   const status = getCongressTradingStatus();
   assert.ok(status.lastIndexCheck, 'lastIndexCheck timestamp must be present');
   assert.equal(status.cooldownActive, true, 'cooldownActive must be reflected in status endpoint');
+});
+
+// 15. Official Member Bio Link Resolution & UI Rendering
+test('getMemberBioUrl validates Bioguide ID and returns official Clerk bio URL', () => {
+  // Harriet M. Hageman
+  assert.equal(getMemberBioUrl('H001096'), 'https://clerk.house.gov/members/H001096');
+  // Lowercase normalized
+  assert.equal(getMemberBioUrl('h001096'), 'https://clerk.house.gov/members/H001096');
+  // Trimming
+  assert.equal(getMemberBioUrl('  H001096  '), 'https://clerk.house.gov/members/H001096');
+
+  // Invalid / Unresolved IDs
+  assert.equal(getMemberBioUrl(undefined), null);
+  assert.equal(getMemberBioUrl(null), null);
+  assert.equal(getMemberBioUrl(''), null);
+  assert.equal(getMemberBioUrl('INVALID'), null);
+  assert.equal(getMemberBioUrl('12345'), null);
+  assert.equal(getMemberBioUrl('H0010967'), null); // too long
+});
+
+test('CongressionalTradingPanel renders official member bio link with external-link icon when bioguideId is present', () => {
+  const sampleTrades = queryCongressTrades({ pageSize: 5 }).trades;
+  const hagemanTrade = {
+    ...sampleTrades[0],
+    id: 'test-hageman-1',
+    politicianName: 'Harriet M. Hageman',
+    bioguideId: 'H001096',
+    party: 'Republican' as const,
+    stateDistrict: 'WY00',
+  };
+  const unlinkedTrade = {
+    ...sampleTrades[0],
+    id: 'test-unresolved-2',
+    politicianName: 'Unresolved Member',
+    bioguideId: undefined,
+    party: 'Unknown' as const,
+    stateDistrict: 'XX00',
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(CongressionalTradingPanel, {
+      selectedTicker: 'AAPL',
+      initialTrades: [hagemanTrade, unlinkedTrade],
+    })
+  );
+
+  // 1. Harriet M. Hageman links to clerk.house.gov/members/H001096
+  assert.ok(
+    html.includes('href="https://clerk.house.gov/members/H001096"'),
+    'Harriet M. Hageman must link to https://clerk.house.gov/members/H001096'
+  );
+  assert.ok(
+    html.includes('target="_blank"'),
+    'Member bio link must have target="_blank"'
+  );
+  assert.ok(
+    html.includes('rel="noopener noreferrer"'),
+    'Member bio link must have rel="noopener noreferrer"'
+  );
+  assert.ok(
+    html.includes('title="Official Member Bio: Harriet M. Hageman"'),
+    'Member bio link must provide descriptive accessible title'
+  );
+
+  // 2. Unresolved member renders as ordinary text, without link or icon
+  assert.ok(
+    html.includes('<span class="text-zinc-100 font-bold text-xs">Unresolved Member</span>'),
+    'Unresolved member must render as plain text'
+  );
+  assert.ok(
+    !html.includes('Official Member Bio: Unresolved Member'),
+    'Unresolved member must not have a bio link or title'
+  );
 });
