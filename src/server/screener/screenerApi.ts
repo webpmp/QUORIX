@@ -10,7 +10,15 @@ export const ALLOWED_MIN_MARKET_CAPS = [0, 500000000, 2000000000, 10000000000] a
 export type AllowedMinMarketCap = typeof ALLOWED_MIN_MARKET_CAPS[number];
 
 export interface ScreenerApiRow {
+  /**
+   * Sequential 1-based rank in the returned result set after applying
+   * completeness filtering, optional search (q), and market capitalization filtering.
+   */
   rank: number;
+  /**
+   * Original ranking in the snapshot for the selected completeness population
+   * (rank_all_qualified or rank_strict) BEFORE any market-cap filtering or search.
+   */
   snapshot_rank: number;
   ticker: string;
   company: string;
@@ -45,11 +53,18 @@ export interface ScreenerApiResponse {
     universeSize: number;
     eligibleCount: number;
     strictCount: number;
+    percentileUniverse: {
+      fcf_margin: number;
+      revenue_growth_yoy: number;
+      roic: number;
+      altman_z_book: number;
+    };
   };
   enrichment: {
     status: 'OK' | 'PARTIAL' | 'UNAVAILABLE';
     batches: number;
     symbolsRequested: number;
+    nullMarketCapCount: number;
     message?: string;
   };
   rows: ScreenerApiRow[];
@@ -148,6 +163,7 @@ export async function handleQualityGrowthScreenerRequest(
           status: 'UNAVAILABLE',
           batches: 0,
           symbolsRequested: 0,
+          nullMarketCapCount: 0,
           message: 'Screener snapshot is generating. Service temporarily warming up.',
         },
         rows: [],
@@ -235,6 +251,7 @@ export async function handleQualityGrowthScreenerRequest(
 
     const eligibleCount = snapshot.metadata.universe_counts.eligible_all_qualified;
     const strictCount = snapshot.metadata.universe_counts.eligible_strict;
+    const nullMarketCapCount = rows.filter((r) => r.marketCap === null).length;
 
     const responseBody: ScreenerApiResponse = {
       status: state,
@@ -244,11 +261,18 @@ export async function handleQualityGrowthScreenerRequest(
         universeSize: snapshot.metadata.universe_counts.total_ciks_retrieved,
         eligibleCount,
         strictCount,
+        percentileUniverse: {
+          fcf_margin: snapshot.metadata.percentile_population_sizes.fcf_margin,
+          revenue_growth_yoy: snapshot.metadata.percentile_population_sizes.revenue_growth_yoy,
+          roic: snapshot.metadata.percentile_population_sizes.roic,
+          altman_z_book: snapshot.metadata.percentile_population_sizes.altman_z_book,
+        },
       },
       enrichment: {
         status: enrichmentResult.providerStatus,
         batches: enrichmentResult.batchesCount,
         symbolsRequested: enrichmentResult.symbolsRequestedCount,
+        nullMarketCapCount,
         ...(isYahooUnavailable
           ? { message: 'Market capitalization enrichment unavailable. Market cap filter bypassed.' }
           : {}),

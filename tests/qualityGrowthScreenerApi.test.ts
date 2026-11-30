@@ -700,6 +700,13 @@ async function runTests() {
     assert.strictEqual(getStatusCode(), 200);
     assert.strictEqual(getBody().status, 'READY');
     assert.strictEqual(getBody().rows.length, 1);
+    assert.deepStrictEqual(getBody().snapshot.percentileUniverse, {
+      fcf_margin: 1,
+      revenue_growth_yoy: 1,
+      roic: 1,
+      altman_z_book: 1,
+    });
+    assert.strictEqual(getBody().enrichment.nullMarketCapCount, 0);
   }
   console.log('✓ Test 27 passed: READY response verified.');
 

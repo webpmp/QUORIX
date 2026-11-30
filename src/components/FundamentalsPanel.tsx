@@ -3,6 +3,7 @@ import { BookOpen, RefreshCw, AlertCircle } from 'lucide-react';
 import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
 import ExpandableChartCard from './ExpandableChartCard';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
+import TerminalGlossaryButton from './TerminalGlossaryButton';
 
 interface FundamentalsPanelProps {
   symbol: string;
@@ -241,14 +242,7 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
 
         {/* Right Tools: Refresh & Glossary */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setGlossaryOpen(true)}
-            className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-zinc-300 hover:text-white font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
-          >
-            <BookOpen size={12} />
-            <span>GLOSSARY</span>
-          </button>
+          <TerminalGlossaryButton onClick={() => setGlossaryOpen(true)} />
 
           <button
             type="button"

@@ -53,6 +53,7 @@ import {
 import { PortfolioManagerPanel, type PortfolioManagerTab } from './PortfolioManagerPanel';
 import TerminalSelect from './TerminalSelect';
 import PortfolioGlossaryModal, { type PrmGlossaryTermId } from './PortfolioGlossaryModal';
+import TerminalGlossaryButton from './TerminalGlossaryButton';
 import {
   IndustryAllocationPieChart,
   getIndustryColorMap,
@@ -689,14 +690,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <SlidersHorizontal size={12} />
                 <span>THRESHOLDS</span>
               </button>
-              <button
-                type="button"
-                onClick={() => openGlossary('risk-assessment')}
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-zinc-300 hover:text-white font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
-              >
-                <BookOpen size={12} />
-                <span>GLOSSARY</span>
-              </button>
+              <TerminalGlossaryButton onClick={() => openGlossary('risk-assessment')} />
               <button
                 type="button"
                 onClick={() => void refreshPortfolioMarketData(true)}

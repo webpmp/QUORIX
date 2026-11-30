@@ -42,7 +42,18 @@ export type TerminalGlossaryTermId =
   | 'cash-and-equivalents'
   | 'total-debt'
   | 'current-ratio'
-  | 'debt-to-equity';
+  | 'debt-to-equity'
+  // Screener terms
+  | 'scr-quality-growth-score'
+  | 'scr-fcf-margin'
+  | 'scr-revenue-growth'
+  | 'scr-roic'
+  | 'scr-altman-z'
+  | 'scr-percentile'
+  | 'scr-factors-present'
+  | 'scr-profitability-source'
+  | 'scr-anomaly-flags'
+  | 'scr-period-end';
 
 // Backward compatibility alias for PRM
 export type PrmGlossaryTermId = TerminalGlossaryTermId;
@@ -51,12 +62,84 @@ export interface TerminalGlossaryEntry {
   id: TerminalGlossaryTermId;
   term: string;
   definition: string;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS';
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
 }
 
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
 
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  // --- SCREENER TERMS ---
+  {
+    id: 'scr-quality-growth-score',
+    term: 'Quality Growth Score',
+    definition:
+      'Equally weighted average (0-100) of four fundamental factor percentiles: Free Cash Flow Margin, YoY Revenue Growth, Return on Invested Capital (ROIC), and Altman Z-Score. Missing non-FCF factors receive a neutral imputation of 50.0.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-fcf-margin',
+    term: 'FCF Margin',
+    definition:
+      'Free Cash Flow (Operating Cash Flow minus Capital Expenditures) divided by Total Revenue for the trailing fiscal year. Mandatory screening factor reflecting cash generation per dollar of revenue.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-revenue-growth',
+    term: 'Revenue Growth (YoY)',
+    definition:
+      'Year-over-year percentage change in total recognized revenues compared to the prior fiscal year, measuring top-line expansion trajectory.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-roic',
+    term: 'ROIC (Return on Invested Capital)',
+    definition:
+      'Operating income (or NOPAT proxy) divided by invested capital (Total Equity plus Long-Term Debt minus Cash), measuring capital deployment efficiency.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-altman-z',
+    term: 'Altman Z-Score',
+    definition:
+      'Credit-strength metric assessing financial health and insolvency distance calculated using book-value equity. Capped at 4.0 during composite percentile scoring to prevent extreme values from distorting rankings.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-percentile',
+    term: 'Factor Percentile',
+    definition:
+      'Rank-order position of a company on a 0.0 to 100.0 scale for a specific factor. For example, a percentile of 98th means the company scored better than about 98% of the companies the screener ranks.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-factors-present',
+    term: 'Factors Present (Completeness)',
+    definition:
+      'Indicates whether the company possesses all 4 scored factors ("4/4 Strict") or 3 factors with neutral 50th percentile imputation for one missing non-FCF metric ("3/4 Qualified").',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-profitability-source',
+    term: 'Profitability Source',
+    definition:
+      'Indicates whether the operating profitability gate was verified via Reported Operating Margin (> 0) or the controlled Net Margin fallback (> 0) when operating margin was omitted by the provider.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-anomaly-flags',
+    term: 'Anomaly Flags',
+    definition:
+      'Contextual badges highlighting unusual conditions: "EXTREME GROWTH" (YoY revenue growth >= 100%) and "TURNAROUND" (operating margin turnaround from negative in the prior year to positive in the current year).',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-period-end',
+    term: 'Period End / Filing Recency',
+    definition:
+      'The balance sheet / fiscal period end date of the annual 10-K filing used for scoring. Statements older than 12 months display a warning indicator reflecting potential filing staleness.',
+    category: 'SCREENER',
+  },
+
   // --- FUNDAMENTALS TERMS ---
   {
     id: 'revenue',
@@ -343,7 +426,7 @@ export interface TerminalGlossaryModalProps {
   initialTermId?: TerminalGlossaryTermId | null;
   title?: string;
   subtitle?: string;
-  categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS';
+  categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
 }
 
 export type PortfolioGlossaryModalProps = TerminalGlossaryModalProps;

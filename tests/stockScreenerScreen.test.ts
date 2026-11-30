@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { StockScreenerScreen } from '../src/components/StockScreenerScreen';
+import { TERMINAL_GLOSSARY_TERMS, TerminalGlossaryModal } from '../src/components/PortfolioGlossaryModal';
+
+console.log('--- RUNNING STOCK SCREENER SCREEN COMPONENT & GLOSSARY TEST SUITE ---');
+
+// 1. Verify Glossary contains all 10 required SCREENER terms
+console.log('Test 1: Verify all 10 required SCREENER glossary definitions exist');
+const screenerTerms = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'SCREENER');
+assert.strictEqual(screenerTerms.length, 10, 'Expected exactly 10 SCREENER glossary definitions');
+
+const termIds = screenerTerms.map((t) => t.id);
+const expectedTermIds = [
+  'scr-quality-growth-score',
+  'scr-fcf-margin',
+  'scr-revenue-growth',
+  'scr-roic',
+  'scr-altman-z',
+  'scr-percentile',
+  'scr-factors-present',
+  'scr-profitability-source',
+  'scr-anomaly-flags',
+  'scr-period-end',
+];
+
+for (const exp of expectedTermIds) {
+  assert.ok(termIds.includes(exp as any), `Missing expected glossary term: ${exp}`);
+}
+
+// Verify Factor Percentile plain-English definition
+const percentileTerm = screenerTerms.find((t) => t.id === 'scr-percentile');
+assert.ok(
+  percentileTerm?.definition.includes('scored better than about 98% of the companies the screener ranks'),
+  'Factor percentile must explain that 98th means scored better than about 98% of companies'
+);
+assert.ok(
+  !percentileTerm?.definition.includes('1,257') && !percentileTerm?.definition.includes('eligible operating company population with valid data'),
+  'Factor percentile must NOT include specific factor population counts'
+);
+console.log('✓ Test 1 passed: All 10 SCREENER glossary entries verified with plain-English Factor Percentile definition.');
+
+// 2. Test Glossary Modal Presentation (SCR vs PRM)
+console.log('Test 2: Verify SCR vs PRM Glossary Modal titles and subtitles');
+{
+  // SCR Glossary Modal
+  const scrModalHtml = renderToStaticMarkup(
+    React.createElement(TerminalGlossaryModal, {
+      isOpen: true,
+      onClose: () => {},
+      title: 'Stock Screener Glossary',
+      categoryFilter: 'SCREENER',
+    })
+  );
+  assert.ok(scrModalHtml.includes('Stock Screener Glossary'), 'Expected modal title "Stock Screener Glossary"');
+  assert.ok(
+    !scrModalHtml.includes('Definitions and methodology for Quality Growth factor scoring'),
+    'SCR glossary description line must be removed'
+  );
+
+  // PRM Glossary Modal
+  const prmModalHtml = renderToStaticMarkup(
+    React.createElement(TerminalGlossaryModal, {
+      isOpen: true,
+      onClose: () => {},
+      categoryFilter: 'PORTFOLIO',
+    })
+  );
+  assert.ok(prmModalHtml.includes('Portfolio Risk Glossary'), 'PRM glossary modal must retain "Portfolio Risk Glossary" title');
+  assert.ok(
+    prmModalHtml.includes('Plain-English definitions for metrics in Portfolio Risk Monitor'),
+    'PRM glossary modal must retain its subtitle'
+  );
+}
+console.log('✓ Test 2 passed: SCR glossary modal title/subtitle and PRM subtitle preserved.');
+
+// 3. Test initial render markup of StockScreenerScreen
+console.log('Test 3: Render StockScreenerScreen markup');
+{
+  const html = renderToStaticMarkup(
+    React.createElement(StockScreenerScreen, {
+      trackedTickers: ['NVDA', 'AAPL'],
+    })
+  );
+
+  // Row 1: STOCK SCREENER title alone on left, reload button on right
+  assert.ok(html.includes('STOCK SCREENER'), 'Expected STOCK SCREENER title in Row 1');
+  assert.ok(!html.includes('QUALITY GROWTH PRESET'), 'Subtitle QUALITY GROWTH PRESET must NOT be in title row');
+  assert.ok(html.includes('Reload screener data'), 'Expected accessible title on reload button in Row 1');
+
+  // Row 2: Controls Toolbar
+  assert.ok(html.includes('ALL QUALIFIED'), 'Expected ALL QUALIFIED completeness selector');
+  assert.ok(html.includes('STRICT 4/4'), 'Expected STRICT 4/4 completeness selector');
+  assert.ok(html.includes('ALL'), 'Expected ALL market cap button');
+  assert.ok(html.includes('OVER $500M'), 'Expected OVER $500M button');
+  assert.ok(html.includes('OVER $2B'), 'Expected OVER $2B button');
+  assert.ok(html.includes('OVER $10B'), 'Expected OVER $10B button');
+  assert.ok(html.includes('SEARCH TICKER OR COMPANY...'), 'Expected search input placeholder');
+  assert.ok(html.includes('GLOSSARY'), 'Expected GLOSSARY modal trigger button');
+
+  // Old status line completely removed
+  assert.ok(!html.includes('SNAPSHOT:'), 'Old status line SNAPSHOT: must be completely removed');
+  assert.ok(!html.includes('AGE:'), 'Old status line AGE: must be completely removed');
+  assert.ok(!html.includes('Percentile among eligible operating companies'), 'Percentile universe text must be removed');
+
+  // Table Container with QUALITY GROWTH Table Title
+  assert.ok(html.includes('border border-[#333] rounded'), 'Table container must have visible border');
+  assert.ok(html.includes('QUALITY GROWTH'), 'QUALITY GROWTH must appear as table title immediately above column headers');
+
+  // Table Headers (12 columns)
+  assert.ok(html.includes('RANK'), 'Expected RANK column');
+  assert.ok(html.includes('TICKER'), 'Expected TICKER column');
+  assert.ok(html.includes('COMPANY'), 'Expected COMPANY column');
+  assert.ok(html.includes('SCORE'), 'Expected SCORE column');
+  assert.ok(html.includes('FCF MARGIN'), 'Expected FCF MARGIN column');
+  assert.ok(html.includes('REV GROWTH'), 'Expected REV GROWTH column');
+  assert.ok(html.includes('ROIC'), 'Expected ROIC column');
+  assert.ok(html.includes('ALTMAN Z'), 'Expected ALTMAN Z column');
+  assert.ok(html.includes('MKT CAP'), 'Expected MKT CAP column');
+  assert.ok(html.includes('PERIOD'), 'Expected PERIOD column');
+  assert.ok(html.includes('FLAGS'), 'Expected FLAGS column');
+  assert.ok(html.includes('ACTIONS'), 'Expected ACTIONS column');
+
+  // PERIOD column constraints: min-w-[8rem] and whitespace-nowrap
+  assert.ok(html.includes('min-w-[8rem]'), 'PERIOD column must have min-w-[8rem]');
+
+  // No divide-y and w-26 eliminated
+  assert.ok(!html.includes('divide-y'), 'divide-y must be removed to avoid doubled borders');
+  assert.ok(!html.includes('w-26'), 'Invalid width class w-26 must be removed');
+}
+console.log('✓ Test 3 passed: StockScreenerScreen rendered 2-row header, bordered container, and table title.');
+
+console.log('\n================================================================');
+console.log('ALL SCREEN COMPONENT TESTS PASSED CLEANLY!');
+console.log('================================================================');

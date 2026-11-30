@@ -43,12 +43,14 @@ import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './C
 import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
 import FundamentalsPanel from './FundamentalsPanel';
+import StockScreenerScreen from './StockScreenerScreen';
 
 interface WorkspaceProps {
   activeScreen: string;
   selectedTicker: string;
   stocks: Record<string, StockData>;
   trackedTickers?: string[];
+  onToggleTrackTicker?: (ticker: string) => void;
   corrSeedTicker?: { id: number; symbol: string } | null;
   currencies: CurrencyPair[];
   selectedCurrency?: string | null;
@@ -293,6 +295,7 @@ export default function Workspace({
   selectedTicker,
   stocks,
   trackedTickers = [],
+  onToggleTrackTicker,
   corrSeedTicker = null,
   currencies,
   selectedCurrency,
@@ -1351,7 +1354,7 @@ export default function Workspace({
 
   return (
     <div className={`flex-1 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
-      activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES'
+      activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES' || activeScreen === 'SCR'
         ? 'flex flex-col overflow-hidden min-h-0'
         : activeScreen === 'POLY'
         ? 'flex flex-col overflow-y-auto lg:overflow-hidden min-h-0'
@@ -2927,6 +2930,11 @@ export default function Workspace({
                     description: 'Opens Institutional Activity Monitor (CONGRESS tab) filtered by politician name (e.g. CON PELOSI)',
                   },
                   {
+                    command: 'SCR',
+                    module: 'Stock Screener',
+                    description: 'Quality Growth stock screener rankings, factor percentiles, and market capitalization filter',
+                  },
+                  {
                     command: 'SETT',
                     module: 'System Settings',
                     description: 'Configure API keys at runtime',
@@ -3017,6 +3025,16 @@ export default function Workspace({
           </div>
           </div>
         </div>
+      )}
+
+      {/* 11. SCR: STOCK SCREENER */}
+      {activeScreen === 'SCR' && (
+        <StockScreenerScreen
+          trackedTickers={trackedTickers}
+          onToggleTrackTicker={onToggleTrackTicker}
+          onNavigateDes={(sym) => onExecuteCommand(`DES ${sym}`)}
+          onNavigateFnd={(sym) => onExecuteCommand(`FND ${sym}`)}
+        />
       )}
     </div>
   );
