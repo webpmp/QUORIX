@@ -3064,19 +3064,16 @@ export default function ChartWidget({
                       </div>
                       <div className="space-y-1.5 text-xs text-zinc-300">
                         <p>
-                          <span className="text-[#00ff00] font-bold">▲ Green Triangle:</span> Bullish reversal or continuation signal placed below candle low.
+                          <span className="text-[#e879f9] font-bold">▲</span> Bullish bias (below candle)
                         </p>
                         <p>
-                          <span className="text-[#ff4444] font-bold">▼ Red Triangle:</span> Bearish reversal or continuation signal placed above candle high.
+                          <span className="text-[#e879f9] font-bold">▼</span> Bearish bias (above candle)
                         </p>
                         <p>
-                          <span className="text-[#eab308] font-bold">● Amber Dot:</span> Neutral or indecision pattern (Doji) at candle body level.
-                        </p>
-                        <p>
-                          <span className="text-zinc-200 font-bold">--- Dashed Underline:</span> Spans multi-candle formations (Engulfing, Stars, Soldiers/Crows).
+                          <span className="text-[#e879f9] font-bold">---</span> Dashed underline (spans multi-candle patterns)
                         </p>
                         <p className="text-xs text-zinc-400 pt-1 border-t border-[#333]">
-                          Evaluated strictly on completed, closed bars. For informational analysis only; not financial advice.
+                          Bias comes from the candle's shape and the trend before it, not from the candle's color. Closed bars only. Informational, not financial advice.
                         </p>
                       </div>
                     </div>
@@ -3084,15 +3081,7 @@ export default function ChartWidget({
                 </div>
               )}
               {showPatterns && chartType === 'candle' && hoveredPattern && (
-                <span
-                  className={`px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 ${
-                    hoveredPattern.pattern.sentiment === 'bullish'
-                      ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
-                      : hoveredPattern.pattern.sentiment === 'bearish'
-                      ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
-                      : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
-                  }`}
-                >
+                <span className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-fuchsia-950/40 text-[#e879f9] border border-[#e879f9]/40">
                   {formatPatternBadgeText(hoveredPattern.pattern)}
                 </span>
               )}

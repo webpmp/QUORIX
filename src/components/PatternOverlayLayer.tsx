@@ -345,7 +345,9 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
         const isBearish = pattern.sentiment === 'bearish';
         const isNeutral = pattern.sentiment === 'neutral';
 
-        const color = isBullish ? '#00ff00' : isBearish ? '#ff4444' : '#eab308';
+        // Stage 1.11: Candlestick pattern markers, labels, and underlines use the PATTERNS study color (#e879f9).
+        // Sentiment is conveyed by direction (bullish = triangle below, bearish = triangle above).
+        const color = '#e879f9';
         const placement = labelPlacements.get(pattern.id);
 
         // Fallback default marker calculation if not in map
