@@ -1375,6 +1375,9 @@ export default function ChartWidget({
     let maxTopDeficitPx = 0;
     let maxBottomDeficitPx = 0;
 
+    // Allow a 1px buffer to account for sub-pixel floating point rounding
+    const targetHeadroomPx = stackHeightPx + 1;
+
     for (const item of mappedPatterns) {
       const targetBar = history[item.displayEndIndex];
       if (!targetBar) continue;
@@ -1414,14 +1417,14 @@ export default function ChartWidget({
       const sentiment = item.pattern.sentiment;
       if (sentiment === 'bearish') {
         const peakY = getInitialY(envelopeHighPrice);
-        const neededTopY = peakY - stackHeightPx;
+        const neededTopY = peakY - targetHeadroomPx;
         const deficit = pricePaddingTop - neededTopY;
         if (deficit > 0) {
           maxTopDeficitPx = Math.max(maxTopDeficitPx, deficit);
         }
       } else if (sentiment === 'bullish') {
         const troughY = getInitialY(envelopeLowPrice);
-        const neededBottomY = troughY + stackHeightPx;
+        const neededBottomY = troughY + targetHeadroomPx;
         const deficit = neededBottomY - (pricePaddingTop + basePlotHeight);
         if (deficit > 0) {
           maxBottomDeficitPx = Math.max(maxBottomDeficitPx, deficit);
@@ -1430,11 +1433,15 @@ export default function ChartWidget({
     }
 
     if (maxTopDeficitPx > 0) {
-      const addedTopPrice = (maxTopDeficitPx / basePlotHeight) * initialPriceRange;
+      // Exact headroom so peak candle distance from plotTop expands to targetHeadroomPx:
+      // delta = (deficit / (basePlotHeight - targetHeadroomPx)) * initialPriceRange
+      const safeDenominator = Math.max(10, basePlotHeight - targetHeadroomPx);
+      const addedTopPrice = (maxTopDeficitPx / safeDenominator) * initialPriceRange;
       patternHeadroomMaxPrice += addedTopPrice;
     }
     if (maxBottomDeficitPx > 0) {
-      const addedBottomPrice = (maxBottomDeficitPx / basePlotHeight) * initialPriceRange;
+      const safeDenominator = Math.max(10, basePlotHeight - targetHeadroomPx);
+      const addedBottomPrice = (maxBottomDeficitPx / safeDenominator) * initialPriceRange;
       patternHeadroomMinPrice = Math.max(0, patternHeadroomMinPrice - addedBottomPrice);
     }
   }
