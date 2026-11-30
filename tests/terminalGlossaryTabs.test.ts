@@ -185,8 +185,8 @@ const scrEntries = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'SCREENE
 
 assert.strictEqual(prmEntries.length, 24, 'Expected 24 PORTFOLIO entries');
 assert.strictEqual(desEntries.length, 15, 'Expected 15 FUNDAMENTALS entries');
-assert.strictEqual(scrEntries.length, 11, 'Expected 11 SCREENER entries');
-console.log('✓ Test 8 passed: All 50 glossary definitions remain exactly preserved.');
+assert.strictEqual(scrEntries.length, 13, 'Expected 13 SCREENER entries');
+console.log('✓ Test 8 passed: All 52 glossary definitions remain exactly preserved.');
 
 // 9. Standardized Header across all tabs
 console.log('Test 9: Verify QUORIX GLOSSARY header is identical across PRM, DES, and SCR tabs');

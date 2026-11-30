@@ -45,6 +45,8 @@ export type TerminalGlossaryTermId =
   | 'debt-to-equity'
   // Screener terms
   | 'scr-quality-growth-score'
+  | 'scr-all-qualified'
+  | 'scr-strict'
   | 'scr-fcf-margin'
   | 'scr-revenue-growth'
   | 'scr-roic'
@@ -77,6 +79,20 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     term: 'Quality Growth Score',
     definition:
       'Equally weighted average (0-100) of four fundamental factor percentiles: Free Cash Flow Margin, YoY Revenue Growth, Return on Invested Capital (ROIC), and Altman Z-Score. Missing non-FCF factors receive a neutral imputation of 50.0.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-all-qualified',
+    term: 'ALL QUALIFIED',
+    definition:
+      'Shows companies that pass the profitability qualification and have enough available data to receive a valid score. Companies may have either 3/4 or 4/4 scoring factors present.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-strict',
+    term: 'STRICT 4/4',
+    definition:
+      'Shows only companies with all four scoring factors available: FCF Margin, Revenue Growth, ROIC, and Altman Z. No factor is missing or assigned a neutral percentile.',
     category: 'SCREENER',
   },
   {

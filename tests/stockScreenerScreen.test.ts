@@ -6,14 +6,16 @@ import { TERMINAL_GLOSSARY_TERMS, TerminalGlossaryModal } from '../src/component
 
 console.log('--- RUNNING STOCK SCREENER SCREEN COMPONENT & GLOSSARY TEST SUITE ---');
 
-// 1. Verify Glossary contains all 11 required SCREENER terms
-console.log('Test 1: Verify all 11 required SCREENER glossary definitions exist');
+// 1. Verify Glossary contains all 13 required SCREENER terms
+console.log('Test 1: Verify all 13 required SCREENER glossary definitions exist');
 const screenerTerms = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'SCREENER');
-assert.strictEqual(screenerTerms.length, 11, 'Expected exactly 11 SCREENER glossary definitions');
+assert.strictEqual(screenerTerms.length, 13, 'Expected exactly 13 SCREENER glossary definitions');
 
 const termIds = screenerTerms.map((t) => t.id);
 const expectedTermIds = [
   'scr-quality-growth-score',
+  'scr-all-qualified',
+  'scr-strict',
   'scr-fcf-margin',
   'scr-revenue-growth',
   'scr-roic',
@@ -29,6 +31,28 @@ const expectedTermIds = [
 for (const exp of expectedTermIds) {
   assert.ok(termIds.includes(exp as any), `Missing expected glossary term: ${exp}`);
 }
+
+// Verify ALL QUALIFIED glossary definition
+const allQualifiedTerm = screenerTerms.find((t) => t.id === 'scr-all-qualified');
+assert.ok(
+  allQualifiedTerm?.definition.includes('Shows companies that pass the profitability qualification and have enough available data to receive a valid score'),
+  'ALL QUALIFIED definition must match spec'
+);
+assert.ok(
+  allQualifiedTerm?.definition.includes('Companies may have either 3/4 or 4/4 scoring factors present'),
+  'ALL QUALIFIED definition must mention 3/4 or 4/4'
+);
+
+// Verify STRICT 4/4 glossary definition
+const strictTerm = screenerTerms.find((t) => t.id === 'scr-strict');
+assert.ok(
+  strictTerm?.definition.includes('Shows only companies with all four scoring factors available: FCF Margin, Revenue Growth, ROIC, and Altman Z'),
+  'STRICT 4/4 definition must list the four factors'
+);
+assert.ok(
+  strictTerm?.definition.includes('No factor is missing or assigned a neutral percentile'),
+  'STRICT 4/4 definition must explain no factor is missing'
+);
 
 // Verify Factor Percentile plain-English definition
 const percentileTerm = screenerTerms.find((t) => t.id === 'scr-percentile');
@@ -73,7 +97,7 @@ assert.ok(
   !factorsPresentTerm?.definition.toLowerCase().includes('flag'),
   'Factors Present must NOT describe 3/4 as a flag'
 );
-console.log('✓ Test 1 passed: All 11 SCREENER glossary entries verified with plain-English Factor Percentile and anomaly flags definitions.');
+console.log('✓ Test 1 passed: All 13 SCREENER glossary entries verified with completeness, Factor Percentile, and anomaly flags definitions.');
 
 // 2. Test Glossary Modal Presentation (SCR vs PRM)
 console.log('Test 2: Verify SCR vs PRM Glossary Modal titles and subtitles');
@@ -136,6 +160,16 @@ console.log('Test 3: Render StockScreenerScreen markup');
   assert.ok(html.includes('OVER $10B'), 'Expected OVER $10B button');
   assert.ok(html.includes('SEARCH TICKER OR COMPANY...'), 'Expected search input placeholder');
   assert.ok(html.includes('GLOSSARY'), 'Expected GLOSSARY modal trigger button');
+
+  // Verify completeness tooltips are present on controls
+  assert.ok(
+    html.includes('Shows companies that pass the profitability qualification and have enough available data to receive a valid score. Companies may have either 3/4 or 4/4 scoring factors present.'),
+    'Expected ALL QUALIFIED tooltip content on completeness control'
+  );
+  assert.ok(
+    html.includes('Shows only companies with all four scoring factors available: FCF Margin, Revenue Growth, ROIC, and Altman Z. No factor is missing or assigned a neutral percentile.'),
+    'Expected STRICT 4/4 tooltip content on completeness control'
+  );
 
   // Old status line completely removed
   assert.ok(!html.includes('SNAPSHOT:'), 'Old status line SNAPSHOT: must be completely removed');

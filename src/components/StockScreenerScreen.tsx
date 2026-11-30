@@ -231,28 +231,40 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           {/* Completeness Selector */}
           <div className="flex items-center rounded border border-[#3a3a3a] bg-black p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setCompleteness('all_qualified')}
-              className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
-                completeness === 'all_qualified'
-                  ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
-                  : 'text-zinc-400 hover:text-white border border-transparent'
-              }`}
+            <TerminalTooltip
+              title="ALL QUALIFIED"
+              content="Shows companies that pass the profitability qualification and have enough available data to receive a valid score. Companies may have either 3/4 or 4/4 scoring factors present."
+              maxWidth={300}
             >
-              ALL QUALIFIED
-            </button>
-            <button
-              type="button"
-              onClick={() => setCompleteness('strict')}
-              className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
-                completeness === 'strict'
-                  ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
-                  : 'text-zinc-400 hover:text-white border border-transparent'
-              }`}
+              <button
+                type="button"
+                onClick={() => setCompleteness('all_qualified')}
+                className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
+                  completeness === 'all_qualified'
+                    ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
+                    : 'text-zinc-400 hover:text-white border border-transparent'
+                }`}
+              >
+                ALL QUALIFIED
+              </button>
+            </TerminalTooltip>
+            <TerminalTooltip
+              title="STRICT 4/4"
+              content="Shows only companies with all four scoring factors available: FCF Margin, Revenue Growth, ROIC, and Altman Z. No factor is missing or assigned a neutral percentile."
+              maxWidth={300}
             >
-              STRICT 4/4
-            </button>
+              <button
+                type="button"
+                onClick={() => setCompleteness('strict')}
+                className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
+                  completeness === 'strict'
+                    ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
+                    : 'text-zinc-400 hover:text-white border border-transparent'
+                }`}
+              >
+                STRICT 4/4
+              </button>
+            </TerminalTooltip>
           </div>
 
           {/* Market Cap Filter Selector */}
@@ -540,17 +552,22 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                     <div className="font-extrabold text-white">{row.score.toFixed(1)}</div>
                     {row.factors_present === '3/4' ? (
                       <TerminalTooltip
-                        content="3 of 4 factors present. The missing factor is counted as a neutral 50th percentile in the score."
-                        title="PARTIAL FACTORS"
+                        content="Three of four scoring factors are available. The missing factor receives a neutral 50th-percentile value in the composite score."
+                        title="FACTORS PRESENT (3/4)"
                       >
                         <div className="text-xs text-amber-400 font-normal cursor-help">
                           3/4
                         </div>
                       </TerminalTooltip>
                     ) : (
-                      <div className="text-xs text-zinc-400 font-normal">
-                        4/4
-                      </div>
+                      <TerminalTooltip
+                        content="All four scoring factors are available and included in the composite score."
+                        title="FACTORS PRESENT (4/4)"
+                      >
+                        <div className="text-xs text-zinc-400 font-normal cursor-help">
+                          4/4
+                        </div>
+                      </TerminalTooltip>
                     )}
                   </td>
 
