@@ -35,6 +35,25 @@ export const SHORT_PATTERN_NAMES: Record<string, string> = {
   doji: 'DOJI',
 };
 
+/**
+ * Pattern rarity ranking: higher number = rarer / higher priority for on-chart text labels.
+ * Ensures rare patterns (stars, soldiers/crows, hammers, shooting star, hanging man) take precedence
+ * over frequent patterns (engulfing, doji) so common patterns cannot crowd out the 6 label slots.
+ */
+export const PATTERN_RARITY_PRIORITY: Record<string, number> = {
+  morning_star: 5,
+  evening_star: 5,
+  three_white_soldiers: 5,
+  three_black_crows: 5,
+  hammer: 4,
+  hanging_man: 4,
+  shooting_star: 4,
+  inverted_hammer: 4,
+  bullish_engulfing: 3,
+  bearish_engulfing: 3,
+  doji: 1,
+};
+
 export interface LabelPlacement {
   text: string;
   x: number;
@@ -148,8 +167,13 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     return null;
   }
 
-  // Label cap: prioritize higher confidence and more recent patterns (max 6 text labels)
+  // Label cap: prioritize rarity first, then confidence, then recency (max 6 text labels)
   const sortedForLabels = [...mappedPatterns].sort((a, b) => {
+    const rarityA = PATTERN_RARITY_PRIORITY[a.pattern.key] ?? 2;
+    const rarityB = PATTERN_RARITY_PRIORITY[b.pattern.key] ?? 2;
+    if (rarityB !== rarityA) {
+      return rarityB - rarityA;
+    }
     if (b.pattern.confidence !== a.pattern.confidence) {
       return b.pattern.confidence - a.pattern.confidence;
     }

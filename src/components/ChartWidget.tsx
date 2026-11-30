@@ -4,7 +4,7 @@ import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { PatternOverlayLayer, type DisplayMappedPattern } from './PatternOverlayLayer';
 import { useDetectionBars } from '../hooks/useDetectionBars';
-import { detectPatterns, type DetectedPattern } from '../utils/patternDetection';
+import { detectPatterns, DEFAULT_CANDLESTICK_CONFIG, type DetectedPattern } from '../utils/patternDetection';
 import { mapDetectionBarToDisplayIndex } from '../utils/detectionSeries';
 import {
   DEFAULT_STUDY_IDS,
@@ -569,6 +569,11 @@ export default function ChartWidget({
     const mapped: DisplayMappedPattern[] = [];
 
     for (const pat of detectedPatterns) {
+      // Minimum confidence cutoff: patterns below cutoff are not drawn on chart
+      if (pat.confidence < DEFAULT_CANDLESTICK_CONFIG.minConfidenceDisplayCutoff) {
+        continue;
+      }
+
       const startBar = detectionBars[pat.startIndex];
       const endBar = detectionBars[pat.endIndex];
       if (!startBar || !endBar) continue;

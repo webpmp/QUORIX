@@ -7,7 +7,7 @@ import {
   computePriorATR,
   type CandlestickConfig,
 } from '../src/utils/patternDetection';
-import { computePatternLabelPlacement } from '../src/components/PatternOverlayLayer';
+import { computePatternLabelPlacement, PATTERN_RARITY_PRIORITY } from '../src/components/PatternOverlayLayer';
 import type { DetectionBar } from '../src/utils/detectionSeries';
 
 function makeBar(
@@ -115,23 +115,37 @@ test('Warmup requirement: returns sideways when fewer than ATR / lookback bars a
   assert.equal(getPrecedingTrend(shortBars, 3, 5), 'sideways');
 });
 
-test('Doji detector: triggers on tiny body and fails on wide body or flat noise', () => {
-  // Baseline bars with healthy body (open 100, close 101.5 -> body 1.5, range 2.0 -> body/range = 0.75)
+test('Doji detector: triggers on tiny body and fails on wide body, sideways context, or flat noise', () => {
+  // Baseline bars with an uptrend so preceding trend is not sideways:
+  // 15 bars climbing upward
   const baselineBars: DetectionBar[] = [];
-  for (let i = 0; i < 15; i++) {
-    baselineBars.push(makeBar((i + 1) * 100, 100, 101.5, 99.5, 101.2));
+  for (let i = 0; i < 20; i++) {
+    baselineBars.push(makeBar((i + 1) * 100, 100 + i * 2, 102.5 + i * 2, 99.5 + i * 2, 102.0 + i * 2));
   }
 
-  // Positive: body is 0.2 across a 10 range (body/range = 0.02 <= 0.08)
-  const positiveDoji = [...baselineBars, makeBar(3000, 100.0, 105.0, 95.0, 100.2)];
+  // Positive: body is 0.2 across a 10 range (body/range = 0.02 <= 0.08) in uptrend context
+  const positiveDoji = [...baselineBars, makeBar(3000, 140.0, 145.0, 135.0, 140.2)];
   const resPos = detectCandlestickPatterns(positiveDoji);
   const dojiAtEnd = resPos.find((p) => p.endIndex === positiveDoji.length - 1);
   assert.equal(dojiAtEnd?.key, 'doji');
   assert.equal(dojiAtEnd?.sentiment, 'neutral');
-  assert.equal(dojiAtEnd?.confidence, 0.45);
+  assert.ok(dojiAtEnd!.confidence >= 0.35 && dojiAtEnd!.confidence <= 0.48);
+
+  // Sideways context rejection: flat baseline
+  const flatBars: DetectionBar[] = [];
+  for (let i = 0; i < 20; i++) {
+    flatBars.push(makeBar((i + 1) * 100, 100, 102, 98, 100));
+  }
+  const sidewaysDoji = [...flatBars, makeBar(3000, 100.0, 105.0, 95.0, 100.1)];
+  const resSideways = detectCandlestickPatterns(sidewaysDoji);
+  assert.equal(
+    resSideways.some((p) => p.key === 'doji' && p.endIndex === sidewaysDoji.length - 1),
+    false,
+    'Doji must be rejected in sideways context'
+  );
 
   // Near-miss: body is 1.5 across a 10 range (ratio = 0.15 > 0.08) -> MUST NOT trigger at end
-  const nearMissDoji = [...baselineBars, makeBar(3000, 100.0, 105.0, 95.0, 101.5)];
+  const nearMissDoji = [...baselineBars, makeBar(3000, 140.0, 145.0, 135.0, 141.5)];
   const resNearMiss = detectCandlestickPatterns(nearMissDoji);
   assert.equal(
     resNearMiss.some((p) => p.key === 'doji' && p.endIndex === nearMissDoji.length - 1),
@@ -453,4 +467,32 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
     existingLabels: [existingBox],
   });
   assert.equal(collidingPlacement.renderLabel, false);
+});
+
+test('Label Priority & Rarity: rare patterns and higher confidence take precedence over doji and engulfing', () => {
+  // Check rarity map ordering:
+  // morning_star (5) > hammer (4) > bullish_engulfing (3) > doji (1)
+  const patterns = [
+    { key: 'doji', confidence: 0.45, displayEndIndex: 10 },
+    { key: 'bullish_engulfing', confidence: 0.85, displayEndIndex: 9 },
+    { key: 'hammer', confidence: 0.75, displayEndIndex: 8 },
+    { key: 'morning_star', confidence: 0.80, displayEndIndex: 7 },
+  ];
+
+  const sorted = [...patterns].sort((a, b) => {
+    const rarityA = PATTERN_RARITY_PRIORITY[a.key] ?? 2;
+    const rarityB = PATTERN_RARITY_PRIORITY[b.key] ?? 2;
+    if (rarityB !== rarityA) {
+      return rarityB - rarityA;
+    }
+    if (b.confidence !== a.confidence) {
+      return b.confidence - a.confidence;
+    }
+    return b.displayEndIndex - a.displayEndIndex;
+  });
+
+  assert.equal(sorted[0].key, 'morning_star');
+  assert.equal(sorted[1].key, 'hammer');
+  assert.equal(sorted[2].key, 'bullish_engulfing');
+  assert.equal(sorted[3].key, 'doji');
 });

@@ -46,6 +46,8 @@ export interface CandlestickConfig {
   starMiddleMaxBodyRatio: number;
   /** Minimum body-to-ATR ratio for Three White Soldiers and Three Black Crows candles (default: 0.35) */
   soldiersMinBodyAtrRatio: number;
+  /** Minimum confidence threshold required to display a pattern on the chart (default: 0.50) */
+  minConfidenceDisplayCutoff: number;
 }
 
 export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
@@ -64,6 +66,7 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   starMinBodyAtrRatio: 0.50,
   starMiddleMaxBodyRatio: 0.45,
   soldiersMinBodyAtrRatio: 0.35,
+  minConfidenceDisplayCutoff: 0.50,
 };
 
 /**
@@ -101,6 +104,55 @@ export function computePriorATR(
   return trSum / period;
 }
 
+export interface PrecedingTrendInfo {
+  direction: 'uptrend' | 'downtrend' | 'sideways';
+  netChange: number;
+  atr: number;
+  trendStrength: number; // |netChange| / atr (0 if atr is 0 or unavailable)
+}
+
+/**
+ * Detailed trend context calculation returning direction, netChange, prior ATR, and trendStrength.
+ */
+export function getPrecedingTrendInfo(
+  bars: DetectionBar[],
+  atIndex: number,
+  lookback = DEFAULT_CANDLESTICK_CONFIG.trendLookback,
+  atrMultiplier = DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier,
+  atrPeriod = DEFAULT_CANDLESTICK_CONFIG.atrPeriod
+): PrecedingTrendInfo {
+  const defaultRes: PrecedingTrendInfo = {
+    direction: 'sideways',
+    netChange: 0,
+    atr: 0,
+    trendStrength: 0,
+  };
+
+  const requiredBars = Math.max(atrPeriod, lookback);
+  if (atIndex < requiredBars || atIndex <= 0) return defaultRes;
+
+  const atr = computePriorATR(bars, atIndex, atrPeriod);
+  if (atr === null || atr <= 0) return defaultRes;
+
+  const startIdx = atIndex - 1 - lookback;
+  if (startIdx < 0) return defaultRes;
+
+  const startClose = bars[startIdx].close;
+  const endClose = bars[atIndex - 1].close;
+  const netChange = endClose - startClose;
+  const threshold = atr * atrMultiplier;
+  const trendStrength = Math.abs(netChange) / atr;
+
+  let direction: 'uptrend' | 'downtrend' | 'sideways' = 'sideways';
+  if (netChange >= threshold) {
+    direction = 'uptrend';
+  } else if (-netChange >= threshold) {
+    direction = 'downtrend';
+  }
+
+  return { direction, netChange, atr, trendStrength };
+}
+
 /**
  * Determines trend direction across a preceding lookback slice strictly before `atIndex`.
  * Volatility-relative rule:
@@ -116,28 +168,7 @@ export function getPrecedingTrend(
   atrMultiplier = DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier,
   atrPeriod = DEFAULT_CANDLESTICK_CONFIG.atrPeriod
 ): 'uptrend' | 'downtrend' | 'sideways' {
-  // Required warmup: at least atrPeriod + lookback bars
-  const requiredBars = Math.max(atrPeriod, lookback);
-  if (atIndex < requiredBars || atIndex <= 0) return 'sideways';
-
-  const atr = computePriorATR(bars, atIndex, atrPeriod);
-  if (atr === null || atr <= 0) return 'sideways';
-
-  const startIdx = atIndex - 1 - lookback;
-  if (startIdx < 0) return 'sideways';
-
-  const startClose = bars[startIdx].close;
-  const endClose = bars[atIndex - 1].close;
-  const netChange = endClose - startClose;
-  const threshold = atr * atrMultiplier;
-
-  if (netChange >= threshold) {
-    return 'uptrend';
-  }
-  if (-netChange >= threshold) {
-    return 'downtrend';
-  }
-  return 'sideways';
+  return getPrecedingTrendInfo(bars, atIndex, lookback, atrMultiplier, atrPeriod).direction;
 }
 
 /**
@@ -181,30 +212,40 @@ export function detectCandlestickPatterns(
 
     const avgRange = getRecentAvgRange(bars, i, 10);
     const passesSizeFilter = avgRange <= 0 || range >= avgRange * config.minRangeRatio;
-    const preTrend = getPrecedingTrend(
+    const trendInfo = getPrecedingTrendInfo(
       bars,
       i,
       config.trendLookback,
       config.trendAtrMultiplier,
       config.atrPeriod
     );
+    const preTrend = trendInfo.direction;
+    const trendStrength = trendInfo.trendStrength;
 
     // -------------------------------------------------------------
     // 1. DOJI (Neutral / Weak Reversal, low confidence)
+    // Requires trend context (passes only when not sideways) and confidence reflects trend strength
+    // Capped lower than other patterns.
     // -------------------------------------------------------------
     if (body / range <= config.dojiMaxBodyRatio && passesSizeFilter) {
-      patterns.push({
-        id: `doji-${bar.timestamp}`,
-        key: 'doji',
-        name: 'Doji',
-        family: 'candlestick',
-        sentiment: 'neutral',
-        startIndex: i,
-        endIndex: i,
-        confirmedAtIndex: i,
-        confidence: 0.45,
-        keyPoints: [{ index: i, price: (bar.open + bar.close) / 2, label: 'Doji' }],
-      });
+      if (preTrend !== 'sideways') {
+        const dojiConfidence = Math.min(
+          0.48,
+          Math.max(0.35, 0.35 + Math.min(0.13, (trendStrength - 1.0) * 0.05))
+        );
+        patterns.push({
+          id: `doji-${bar.timestamp}`,
+          key: 'doji',
+          name: 'Doji',
+          family: 'candlestick',
+          sentiment: 'neutral',
+          startIndex: i,
+          endIndex: i,
+          confirmedAtIndex: i,
+          confidence: Number(dojiConfidence.toFixed(2)),
+          keyPoints: [{ index: i, price: (bar.open + bar.close) / 2, label: 'Doji' }],
+        });
+      }
     }
 
     // -------------------------------------------------------------
@@ -218,7 +259,11 @@ export function detectCandlestickPatterns(
       passesSizeFilter;
 
     if (isHammerShape) {
+      const wickBonus = Math.min(0.10, ((lowerWick / range) - config.hammerMinWickRatio) * 0.3);
+      const trendBonus = Math.min(0.10, Math.max(0, trendStrength - 1.0) * 0.05);
+
       if (preTrend === 'downtrend') {
+        const hammerConf = Math.min(0.95, Math.max(0.65, 0.75 + wickBonus + trendBonus));
         patterns.push({
           id: `hammer-${bar.timestamp}`,
           key: 'hammer',
@@ -228,10 +273,11 @@ export function detectCandlestickPatterns(
           startIndex: i,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.75,
+          confidence: Number(hammerConf.toFixed(2)),
           keyPoints: [{ index: i, price: bar.low, label: 'Hammer Low' }],
         });
       } else if (preTrend === 'uptrend') {
+        const hangConf = Math.min(0.92, Math.max(0.65, 0.70 + wickBonus + trendBonus));
         patterns.push({
           id: `hanging_man-${bar.timestamp}`,
           key: 'hanging_man',
@@ -241,7 +287,7 @@ export function detectCandlestickPatterns(
           startIndex: i,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.70,
+          confidence: Number(hangConf.toFixed(2)),
           keyPoints: [{ index: i, price: bar.low, label: 'Hanging Man Low' }],
         });
       }
@@ -258,7 +304,11 @@ export function detectCandlestickPatterns(
       passesSizeFilter;
 
     if (isInvertedHammerShape) {
+      const wickBonus = Math.min(0.10, ((upperWick / range) - config.hammerMinWickRatio) * 0.3);
+      const trendBonus = Math.min(0.10, Math.max(0, trendStrength - 1.0) * 0.05);
+
       if (preTrend === 'downtrend') {
+        const invConf = Math.min(0.92, Math.max(0.65, 0.70 + wickBonus + trendBonus));
         patterns.push({
           id: `inverted_hammer-${bar.timestamp}`,
           key: 'inverted_hammer',
@@ -268,10 +318,11 @@ export function detectCandlestickPatterns(
           startIndex: i,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.70,
+          confidence: Number(invConf.toFixed(2)),
           keyPoints: [{ index: i, price: bar.high, label: 'Inv Hammer High' }],
         });
       } else if (preTrend === 'uptrend') {
+        const starConf = Math.min(0.95, Math.max(0.68, 0.78 + wickBonus + trendBonus));
         patterns.push({
           id: `shooting_star-${bar.timestamp}`,
           key: 'shooting_star',
@@ -281,7 +332,7 @@ export function detectCandlestickPatterns(
           startIndex: i,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.78,
+          confidence: Number(starConf.toFixed(2)),
           keyPoints: [{ index: i, price: bar.high, label: 'Star Peak' }],
         });
       }
@@ -292,8 +343,9 @@ export function detectCandlestickPatterns(
     // -------------------------------------------------------------
     if (i >= 1) {
       const prev = bars[i - 1];
-      const prevTrend = getPrecedingTrend(bars, i - 1, config.trendLookback);
-      const priorAtr = computePriorATR(bars, i - 1, config.atrPeriod);
+      const prevTrendInfo = getPrecedingTrendInfo(bars, i - 1, config.trendLookback);
+      const prevTrend = prevTrendInfo.direction;
+      const priorAtr = prevTrendInfo.atr || computePriorATR(bars, i - 1, config.atrPeriod);
 
       const prevBody = Math.abs(prev.close - prev.open);
       const currBody = body; // curr candle body
@@ -304,9 +356,21 @@ export function detectCandlestickPatterns(
       // - Engulfing (curr) body >= 0.5 x ATR(14)
       const passesEngulfingSize =
         priorAtr !== null &&
+        priorAtr > 0 &&
         prevBody >= priorAtr * config.engulfedMinBodyAtrRatio &&
         currBody >= prevBody * config.engulfingMinBodyMultiplier &&
         currBody >= priorAtr * config.engulfingMinBodyAtrRatio;
+
+      const sizeRatio = prevBody > 0 ? currBody / prevBody : 1.15;
+      const engulfingConfidence = Math.min(
+        0.95,
+        Math.max(
+          0.65,
+          0.70 +
+            Math.min(0.15, (sizeRatio - config.engulfingMinBodyMultiplier) * 0.15) +
+            Math.min(0.10, Math.max(0, prevTrendInfo.trendStrength - 1.0) * 0.05)
+        )
+      );
 
       // Bullish Engulfing: requires preceding downtrend; prev is red, curr is green, curr body engulfs prev body
       const isPrevRed = prev.close < prev.open;
@@ -329,7 +393,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 1,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.82,
+          confidence: Number(engulfingConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 1, price: prev.low, label: 'Prev Low' },
             { index: i, price: bar.high, label: 'Engulfing High' },
@@ -358,7 +422,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 1,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.82,
+          confidence: Number(engulfingConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 1, price: prev.high, label: 'Prev High' },
             { index: i, price: bar.low, label: 'Engulfing Low' },
@@ -374,7 +438,8 @@ export function detectCandlestickPatterns(
       const b1 = bars[i - 2];
       const b2 = bars[i - 1]; // Middle star
       const b3 = bar; // Confirmation bar
-      const starPriorAtr = computePriorATR(bars, i - 2, config.atrPeriod);
+      const starPriorTrend = getPrecedingTrendInfo(bars, i - 2, config.trendLookback);
+      const starPriorAtr = starPriorTrend.atr || computePriorATR(bars, i - 2, config.atrPeriod);
 
       const b1Range = b1.high - b1.low;
       const b2Range = b2.high - b2.low;
@@ -391,9 +456,15 @@ export function detectCandlestickPatterns(
       // b1Body >= 0.5 * ATR(14), b3Body >= 0.5 * ATR(14), b2 middle body <= starMiddleMaxBodyRatio (0.45)
       const passesStarSize =
         starPriorAtr !== null &&
+        starPriorAtr > 0 &&
         b1Body >= starPriorAtr * config.starMinBodyAtrRatio &&
         b3Body >= starPriorAtr * config.starMinBodyAtrRatio &&
         b2Body / Math.max(b2Range, 0.001) <= config.starMiddleMaxBodyRatio;
+
+      const starConfidence = Math.min(
+        0.95,
+        Math.max(0.75, 0.82 + Math.min(0.12, Math.max(0, starPriorTrend.trendStrength - 1.0) * 0.05))
+      );
 
       // Morning Star: b1 long red, b2 small body gapping down, b3 green closing > 50% into b1
       if (
@@ -413,7 +484,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 2,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.85,
+          confidence: Number(starConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 2, price: b1.high, label: 'B1 High' },
             { index: i - 1, price: b2.low, label: 'Star Low' },
@@ -440,7 +511,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 2,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.85,
+          confidence: Number(starConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 2, price: b1.low, label: 'B1 Low' },
             { index: i - 1, price: b2.high, label: 'Star High' },
@@ -457,7 +528,8 @@ export function detectCandlestickPatterns(
       const c1 = bars[i - 2];
       const c2 = bars[i - 1];
       const c3 = bar;
-      const soldiersPriorAtr = computePriorATR(bars, i - 2, config.atrPeriod);
+      const soldiersPriorTrend = getPrecedingTrendInfo(bars, i - 2, config.trendLookback);
+      const soldiersPriorAtr = soldiersPriorTrend.atr || computePriorATR(bars, i - 2, config.atrPeriod);
 
       const c1Body = Math.abs(c1.close - c1.open);
       const c2Body = Math.abs(c2.close - c2.open);
@@ -466,9 +538,15 @@ export function detectCandlestickPatterns(
       // Analogous minimum body check: each soldier/crow body >= 0.35 * ATR(14)
       const passesSoldiersSize =
         soldiersPriorAtr !== null &&
+        soldiersPriorAtr > 0 &&
         c1Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio &&
         c2Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio &&
         c3Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio;
+
+      const soldiersConfidence = Math.min(
+        0.95,
+        Math.max(0.78, 0.85 + Math.min(0.10, Math.max(0, soldiersPriorTrend.trendStrength - 1.0) * 0.05))
+      );
 
       // Three White Soldiers: 3 consecutive long green candles with higher opens and closes
       const allGreen = c1.close > c1.open && c2.close > c2.open && c3.close > c3.open;
@@ -490,7 +568,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 2,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.88,
+          confidence: Number(soldiersConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 2, price: c1.open, label: 'Base Open' },
             { index: i, price: c3.close, label: 'Soldier Close' },
@@ -518,7 +596,7 @@ export function detectCandlestickPatterns(
           startIndex: i - 2,
           endIndex: i,
           confirmedAtIndex: i,
-          confidence: 0.88,
+          confidence: Number(soldiersConfidence.toFixed(2)),
           keyPoints: [
             { index: i - 2, price: c1.open, label: 'Top Open' },
             { index: i, price: c3.close, label: 'Crow Close' },
