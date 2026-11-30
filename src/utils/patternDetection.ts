@@ -34,6 +34,18 @@ export interface CandlestickConfig {
   atrPeriod: number;
   /** Star pattern gap ratio */
   starMinGapRatio: number;
+  /** Minimum body-to-ATR ratio for the engulfed (previous) candle (default: 0.25) */
+  engulfedMinBodyAtrRatio: number;
+  /** Minimum multiplier of engulfing body vs engulfed body (default: 1.15) */
+  engulfingMinBodyMultiplier: number;
+  /** Minimum body-to-ATR ratio for the engulfing candle (default: 0.50) */
+  engulfingMinBodyAtrRatio: number;
+  /** Minimum body-to-ATR ratio for Morning/Evening star outer candles (default: 0.50) */
+  starMinBodyAtrRatio: number;
+  /** Maximum body-to-range ratio for Morning/Evening star middle candle (default: 0.45) */
+  starMiddleMaxBodyRatio: number;
+  /** Minimum body-to-ATR ratio for Three White Soldiers and Three Black Crows candles (default: 0.35) */
+  soldiersMinBodyAtrRatio: number;
 }
 
 export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
@@ -46,6 +58,12 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   trendAtrMultiplier: 1.0,
   atrPeriod: 14,
   starMinGapRatio: 0.05,
+  engulfedMinBodyAtrRatio: 0.25,
+  engulfingMinBodyMultiplier: 1.15,
+  engulfingMinBodyAtrRatio: 0.50,
+  starMinBodyAtrRatio: 0.50,
+  starMiddleMaxBodyRatio: 0.45,
+  soldiersMinBodyAtrRatio: 0.35,
 };
 
 /**
@@ -275,11 +293,26 @@ export function detectCandlestickPatterns(
     if (i >= 1) {
       const prev = bars[i - 1];
       const prevTrend = getPrecedingTrend(bars, i - 1, config.trendLookback);
+      const priorAtr = computePriorATR(bars, i - 1, config.atrPeriod);
+
+      const prevBody = Math.abs(prev.close - prev.open);
+      const currBody = body; // curr candle body
+
+      // Size checks:
+      // - Engulfed (prev) candle body >= 0.25 x ATR(14)
+      // - Engulfing (curr) body >= 1.15 x engulfed body
+      // - Engulfing (curr) body >= 0.5 x ATR(14)
+      const passesEngulfingSize =
+        priorAtr !== null &&
+        prevBody >= priorAtr * config.engulfedMinBodyAtrRatio &&
+        currBody >= prevBody * config.engulfingMinBodyMultiplier &&
+        currBody >= priorAtr * config.engulfingMinBodyAtrRatio;
 
       // Bullish Engulfing: requires preceding downtrend; prev is red, curr is green, curr body engulfs prev body
       const isPrevRed = prev.close < prev.open;
       const isCurrGreen = bar.close > bar.open;
       if (
+        passesEngulfingSize &&
         prevTrend === 'downtrend' &&
         isPrevRed &&
         isCurrGreen &&
@@ -308,6 +341,7 @@ export function detectCandlestickPatterns(
       const isPrevGreen = prev.close > prev.open;
       const isCurrRed = bar.close < bar.open;
       if (
+        passesEngulfingSize &&
         prevTrend === 'uptrend' &&
         isPrevGreen &&
         isCurrRed &&
@@ -340,6 +374,7 @@ export function detectCandlestickPatterns(
       const b1 = bars[i - 2];
       const b2 = bars[i - 1]; // Middle star
       const b3 = bar; // Confirmation bar
+      const starPriorAtr = computePriorATR(bars, i - 2, config.atrPeriod);
 
       const b1Range = b1.high - b1.low;
       const b2Range = b2.high - b2.low;
@@ -352,11 +387,19 @@ export function detectCandlestickPatterns(
       const b2BodyTop = Math.max(b2.open, b2.close);
       const b2BodyBottom = Math.min(b2.open, b2.close);
 
+      // Analogous minimum body checks:
+      // b1Body >= 0.5 * ATR(14), b3Body >= 0.5 * ATR(14), b2 middle body <= starMiddleMaxBodyRatio (0.45)
+      const passesStarSize =
+        starPriorAtr !== null &&
+        b1Body >= starPriorAtr * config.starMinBodyAtrRatio &&
+        b3Body >= starPriorAtr * config.starMinBodyAtrRatio &&
+        b2Body / Math.max(b2Range, 0.001) <= config.starMiddleMaxBodyRatio;
+
       // Morning Star: b1 long red, b2 small body gapping down, b3 green closing > 50% into b1
       if (
+        passesStarSize &&
         b1.close < b1.open &&
         b1Body / Math.max(b1Range, 0.001) >= 0.5 &&
-        b2Body / Math.max(b2Range, 0.001) <= 0.45 &&
         b2BodyTop < b1.close &&
         b3.close > b3.open &&
         b3.close >= b1.close + b1Body * 0.5
@@ -381,9 +424,9 @@ export function detectCandlestickPatterns(
 
       // Evening Star: b1 long green, b2 small body gapping up, b3 red closing > 50% down into b1
       if (
+        passesStarSize &&
         b1.close > b1.open &&
         b1Body / Math.max(b1Range, 0.001) >= 0.5 &&
-        b2Body / Math.max(b2Range, 0.001) <= 0.45 &&
         b2BodyBottom > b1.close &&
         b3.close < b3.open &&
         b3.close <= b1.close - b1Body * 0.5
@@ -414,6 +457,18 @@ export function detectCandlestickPatterns(
       const c1 = bars[i - 2];
       const c2 = bars[i - 1];
       const c3 = bar;
+      const soldiersPriorAtr = computePriorATR(bars, i - 2, config.atrPeriod);
+
+      const c1Body = Math.abs(c1.close - c1.open);
+      const c2Body = Math.abs(c2.close - c2.open);
+      const c3Body = Math.abs(c3.close - c3.open);
+
+      // Analogous minimum body check: each soldier/crow body >= 0.35 * ATR(14)
+      const passesSoldiersSize =
+        soldiersPriorAtr !== null &&
+        c1Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio &&
+        c2Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio &&
+        c3Body >= soldiersPriorAtr * config.soldiersMinBodyAtrRatio;
 
       // Three White Soldiers: 3 consecutive long green candles with higher opens and closes
       const allGreen = c1.close > c1.open && c2.close > c2.open && c3.close > c3.open;
@@ -425,7 +480,7 @@ export function detectCandlestickPatterns(
         c2.high - c2.close <= (c2.close - c2.open) * 0.35 &&
         c3.high - c3.close <= (c3.close - c3.open) * 0.35;
 
-      if (allGreen && progressiveHighs && opensWithinPreviousBody && shortUpperWicks) {
+      if (passesSoldiersSize && allGreen && progressiveHighs && opensWithinPreviousBody && shortUpperWicks) {
         patterns.push({
           id: `three_white_soldiers-${c3.timestamp}`,
           key: 'three_white_soldiers',
@@ -453,7 +508,7 @@ export function detectCandlestickPatterns(
         c2.close - c2.low <= (c2.open - c2.close) * 0.35 &&
         c3.close - c3.low <= (c3.open - c3.close) * 0.35;
 
-      if (allRed && progressiveLows && opensWithinPreviousRedBody && shortLowerWicks) {
+      if (passesSoldiersSize && allRed && progressiveLows && opensWithinPreviousRedBody && shortLowerWicks) {
         patterns.push({
           id: `three_black_crows-${c3.timestamp}`,
           key: 'three_black_crows',

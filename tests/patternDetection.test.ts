@@ -253,6 +253,46 @@ test('Bullish and Bearish Engulfing: 2-bar body containment and near-miss valida
     makeBar(3100, 101, 102, 92.5, 93),
   ];
   assert.equal(detectCandlestickPatterns(bearInDowntrend).some((p) => p.key === 'bearish_engulfing'), false);
+
+  // Size Filter Rejection: tiny engulfed body (< 0.25 * ATR)
+  // makeDowntrend(120, 2) has ATR ~2.5. If engulfed body is 0.1 (100 -> 99.9), body = 0.1 < 0.25 * 2.5 = 0.625
+  const tinyEngulfedSeries = [
+    ...makeDowntrend(120, 2),
+    makeBar(3000, 100, 100.5, 99.0, 99.9),
+    makeBar(3100, 99.5, 103, 99.0, 102),
+  ];
+  assert.equal(
+    detectCandlestickPatterns(tinyEngulfedSeries).some((p) => p.key === 'bullish_engulfing'),
+    false,
+    'tiny engulfed body (< 0.25 ATR) must reject'
+  );
+
+  // Size Filter Rejection: barely-larger body (< 1.15x engulfed body)
+  // b1 body = 2.0 (100 -> 98). b2 body = 2.1 (97.9 -> 100.0) -> ratio = 2.1 / 2.0 = 1.05 < 1.15
+  const barelyLargerSeries = [
+    ...makeDowntrend(120, 2),
+    makeBar(3000, 100, 100.5, 97.5, 98),
+    makeBar(3100, 97.9, 100.5, 97.5, 100.0),
+  ];
+  assert.equal(
+    detectCandlestickPatterns(barelyLargerSeries).some((p) => p.key === 'bullish_engulfing'),
+    false,
+    'barely-larger body (< 1.15x) must reject'
+  );
+
+  // Size Filter Rejection: engulfing body < 0.5 * ATR
+  // With custom config where engulfedMinBodyAtrRatio=0.1, but engulfingMinBodyAtrRatio=0.5
+  // b1 body = 0.3, b2 body = 0.4 (> 1.15x b1, but < 0.5 * 2.5 = 1.25 ATR)
+  const smallEngulfingSeries = [
+    ...makeDowntrend(120, 2),
+    makeBar(3000, 100, 100.5, 99.0, 99.7),
+    makeBar(3100, 99.6, 100.5, 99.5, 100.1),
+  ];
+  assert.equal(
+    detectCandlestickPatterns(smallEngulfingSeries).some((p) => p.key === 'bullish_engulfing'),
+    false,
+    'engulfing body < 0.5 ATR must reject'
+  );
 });
 
 test('Morning Star and Evening Star: 3-bar star reversal and gap/penetration validation', () => {
