@@ -5,6 +5,17 @@ export type HistoryBar = StockData['history'][number];
 export interface MarketHistoryCacheEntry {
   bars: HistoryBar[];
   fetchedAt: number;
+  dataQuality?: 'complete' | 'recovered' | 'incomplete' | 'stale';
+  dataNotice?: string | null;
+  splits?: Array<{
+    date: number;
+    isoDate: string;
+    numerator: number;
+    denominator: number;
+    splitRatio: string;
+    multiplier: number;
+  }>;
+  provider?: string | null;
 }
 
 export const HISTORY_CACHE_FRESH_MS = 30_000;
@@ -36,10 +47,30 @@ export function setCachedMarketHistory(
   symbol: string,
   interval: string,
   bars: HistoryBar[],
-  fetchedAt = Date.now()
+  fetchedAt = Date.now(),
+  meta?: {
+    dataQuality?: 'complete' | 'recovered' | 'incomplete' | 'stale';
+    dataNotice?: string | null;
+    splits?: Array<{
+      date: number;
+      isoDate: string;
+      numerator: number;
+      denominator: number;
+      splitRatio: string;
+      multiplier: number;
+    }>;
+    provider?: string | null;
+  }
 ): MarketHistoryCacheEntry {
   const key = getHistoryCacheKey(symbol, interval);
-  const entry: MarketHistoryCacheEntry = { bars, fetchedAt };
+  const entry: MarketHistoryCacheEntry = {
+    bars,
+    fetchedAt,
+    dataQuality: meta?.dataQuality || 'complete',
+    dataNotice: meta?.dataNotice || null,
+    splits: meta?.splits || [],
+    provider: meta?.provider || null,
+  };
   if (bars.length > 0) {
     historyCache.set(key, entry);
   } else {

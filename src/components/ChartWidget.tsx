@@ -16,6 +16,7 @@ import {
   isCachedHistoryFresh,
   setCachedMarketHistory,
 } from '../utils/marketHistoryCache';
+import { getHistoricalBarEasternIsoDate } from '../utils/historicalPricing';
 import {
   ATR_PADDING_BOTTOM,
   ATR_PADDING_TOP,
@@ -117,6 +118,17 @@ export default function ChartWidget({
   const [historyState, setHistoryState] = useState<{
     key: string;
     bars: HistoryBar[];
+    dataQuality?: 'complete' | 'recovered' | 'incomplete' | 'stale';
+    dataNotice?: string | null;
+    splits?: Array<{
+      date: number;
+      isoDate: string;
+      numerator: number;
+      denominator: number;
+      splitRatio: string;
+      multiplier: number;
+    }>;
+    provider?: string | null;
   } | null>(null);
   const [resolvedEmptyKey, setResolvedEmptyKey] = useState<string | null>(initialResolvedEmptyKey);
   const [historyLoadingKey, setHistoryLoadingKey] = useState<string | null>(null);
@@ -356,7 +368,14 @@ export default function ChartWidget({
 
     const existingCached = getCachedMarketHistory(sym, activeInt);
     if (existingCached) {
-      setHistoryState({ key, bars: existingCached.bars });
+      setHistoryState({
+        key,
+        bars: existingCached.bars,
+        dataQuality: existingCached.dataQuality,
+        dataNotice: existingCached.dataNotice,
+        splits: existingCached.splits,
+        provider: existingCached.provider,
+      });
       setResolvedEmptyKey(null);
       if (isCachedHistoryFresh(existingCached)) {
         setHistoryLoadingKey((prev) => (prev === key ? null : prev));
@@ -378,8 +397,20 @@ export default function ChartWidget({
           const bars: HistoryBar[] =
             data.success && Array.isArray(data.history) ? data.history : [];
           if (bars.length > 0) {
-            setCachedMarketHistory(sym, activeInt, bars);
-            setHistoryState({ key, bars });
+            setCachedMarketHistory(sym, activeInt, bars, Date.now(), {
+              dataQuality: data.dataQuality,
+              dataNotice: data.dataNotice,
+              splits: data.splits,
+              provider: data.provider,
+            });
+            setHistoryState({
+              key,
+              bars,
+              dataQuality: data.dataQuality,
+              dataNotice: data.dataNotice,
+              splits: data.splits,
+              provider: data.provider,
+            });
             setResolvedEmptyKey(null);
           } else if (!existingCached) {
             setCachedMarketHistory(sym, activeInt, []);
@@ -414,6 +445,11 @@ export default function ChartWidget({
     historyState && historyState.key === currentKey
       ? historyState.bars
       : cachedEntry?.bars || [];
+
+  const activeSplits =
+    historyState && historyState.key === currentKey
+      ? historyState.splits
+      : cachedEntry?.splits || [];
 
   const hasUsableBars = activeBars.length > 0;
   const hasResolvedHistoryAttempt =
@@ -1326,6 +1362,7 @@ export default function ChartWidget({
         )
       : 0;
   const priceHeight = BASE_PRICE_HEIGHT + (Number.isFinite(priceExtraHeight) ? priceExtraHeight : 0);
+  const priceSvgHeight = priceHeight + 4;
   const priceAdjHeight = priceHeight - pricePaddingTop - pricePaddingBottom;
 
   scaleContextRef.current = {
@@ -1942,6 +1979,22 @@ export default function ChartWidget({
             <span className="text-white text-xs sm:text-sm font-bold uppercase tracking-wider">
               PRICE CHART
             </span>
+            {historyState?.dataQuality === 'incomplete' && (
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/40"
+                title={historyState.dataNotice || 'Recent historical trading sessions are unpopulated by primary provider.'}
+              >
+                INCOMPLETE
+              </span>
+            )}
+            {historyState?.dataQuality === 'stale' && (
+              <span
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/40"
+                title={historyState.dataNotice || 'Latest historical candle is materially older than current market session.'}
+              >
+                STALE
+              </span>
+            )}
           </div>
 
           {/* Controls Group: Timeframe, chart type, STUDIES (single horizontal row, overflow-x-auto on narrow viewports) */}
@@ -2037,8 +2090,8 @@ export default function ChartWidget({
             <>
               <svg
                 width={width}
-                height={priceHeight}
-                viewBox={`0 0 ${width} ${priceHeight}`}
+                height={priceSvgHeight}
+                viewBox={`0 0 ${width} ${priceSvgHeight}`}
                 className="block w-full overflow-visible"
                 onMouseLeave={() => setHoverIndex(null)}
               >
@@ -2485,6 +2538,166 @@ export default function ChartWidget({
                 </circle>
               </g>
             )}
+
+            {/* Corporate Actions: Stock Split Annotations on Price Chart */}
+            {Array.isArray(activeSplits) &&
+              activeSplits.map((split, sIdx) => {
+                if (!history.length) return null;
+
+                const firstBar = history[0];
+                const lastBar = history[lastIdx];
+                const firstTs = typeof firstBar.timestamp === 'number' ? firstBar.timestamp : null;
+                const lastTs = typeof lastBar.timestamp === 'number' ? lastBar.timestamp : null;
+
+                let splitX: number | null = null;
+
+                if (typeof split.date === 'number' && firstTs !== null && lastTs !== null) {
+                  const eventTs = split.date;
+
+                  if (eventTs < firstTs) {
+                    // Check if event is on the same calendar day as first candle or within window boundary margin
+                    const firstIso = getHistoricalBarEasternIsoDate(firstBar);
+                    if (firstIso === split.isoDate || (firstTs - eventTs) <= 86400) {
+                      // Position marker at the visible left chart boundary
+                      splitX = plotLeft;
+                    } else {
+                      // Event is prior to visible chart window and not part of the opening session
+                      return null;
+                    }
+                  } else if (eventTs > lastTs) {
+                    // Split occurred after the last displayed candle
+                    return null;
+                  } else if (firstTs === lastTs) {
+                    splitX = getPriceVolX(0);
+                  } else {
+                    // Event falls within visible history: locate surrounding bars and interpolate time
+                    let lowerIdx = 0;
+                    for (let i = 0; i <= lastIdx; i++) {
+                      const bTs = history[i].timestamp;
+                      if (typeof bTs === 'number' && bTs <= eventTs) {
+                        lowerIdx = i;
+                      } else {
+                        break;
+                      }
+                    }
+
+                    if (lowerIdx === lastIdx) {
+                      splitX = getPriceVolX(lastIdx);
+                    } else {
+                      const t0 = history[lowerIdx].timestamp ?? eventTs;
+                      const t1 = history[lowerIdx + 1].timestamp ?? eventTs;
+                      const span = t1 - t0;
+                      const frac = span > 0 ? (eventTs - t0) / span : 0;
+                      splitX = getPriceVolX(lowerIdx) + frac * (getPriceVolX(lowerIdx + 1) - getPriceVolX(lowerIdx));
+                    }
+                  }
+                } else {
+                  // Fallback: match by Eastern ISO date when exact timestamps are unavailable
+                  const targetIdx = history.findIndex((h) => getHistoricalBarEasternIsoDate(h) === split.isoDate);
+                  if (targetIdx === -1) return null;
+                  splitX = getPriceVolX(targetIdx);
+                }
+
+                if (splitX === null || !Number.isFinite(splitX)) return null;
+
+                const [nStr, dStr] = split.splitRatio.split(':');
+                const ratioDisplay =
+                  nStr && dStr ? `${nStr}-for-${dStr}` : split.splitRatio;
+
+                // Format effective date and time for tooltip
+                let effectiveDateDisplay = '';
+                if (typeof split.date === 'number' && split.date > 0) {
+                  const dateObj = new Date(split.date * 1000);
+                  const dateStr = dateObj.toLocaleDateString('en-US', {
+                    timeZone: 'America/New_York',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  });
+                  const hours = dateObj.getUTCHours();
+                  const minutes = dateObj.getUTCMinutes();
+                  const seconds = dateObj.getUTCSeconds();
+                  const hasSpecificTime = !(hours === 0 && minutes === 0 && seconds === 0);
+
+                  if (hasSpecificTime) {
+                    const timeStr = dateObj.toLocaleTimeString('en-US', {
+                      timeZone: 'America/New_York',
+                      hour: 'numeric',
+                      minute: '2-digit',
+                      timeZoneName: 'short',
+                    });
+                    effectiveDateDisplay = `${dateStr}, ${timeStr}`;
+                  } else {
+                    effectiveDateDisplay = dateStr;
+                  }
+                } else {
+                  const [y, m, d] = split.isoDate.split('-').map(Number);
+                  const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+                  effectiveDateDisplay = dateObj.toLocaleDateString('en-US', {
+                    timeZone: 'UTC',
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  });
+                }
+
+                const tooltipText = `Stock split: ${ratioDisplay} | Effective ${effectiveDateDisplay}`;
+
+                const labelText = `${split.splitRatio} SPLIT`;
+                const labelWidth = Math.max(76, labelText.length * 7 + 14);
+                const labelHeight = 15;
+                // Standardized fixed SVG Y-coordinate across all timeframes (positioned directly below PRICE HISTORY)
+                const SPLIT_LABEL_FIXED_Y = 22;
+                const labelY = SPLIT_LABEL_FIXED_Y;
+                // Horizontally centered over split marker, clamped to chart plot boundaries so label remains fully visible without a gap
+                const labelX = Math.max(
+                  plotLeft,
+                  Math.min(width - paddingRight - labelWidth, splitX - labelWidth / 2)
+                );
+
+                return (
+                  <g
+                    key={`split-${split.isoDate}-${sIdx}`}
+                    data-split-annotation={split.isoDate}
+                    className="cursor-pointer"
+                  >
+                    <title>{tooltipText}</title>
+                    {/* Subtle dashed vertical marker spanning the price chart plot area */}
+                    <line
+                      x1={splitX}
+                      y1={pricePaddingTop}
+                      x2={splitX}
+                      y2={pricePaddingTop + priceAdjHeight}
+                      stroke="#9b59b6"
+                      strokeWidth="1.2"
+                      strokeDasharray="3,3"
+                      opacity="0.75"
+                    />
+                    {/* Compact badge positioned near top of chart */}
+                    <rect
+                      x={labelX}
+                      y={labelY}
+                      width={labelWidth}
+                      height={labelHeight}
+                      rx="2"
+                      fill="rgba(25, 10, 35, 0.92)"
+                      stroke="#9b59b6"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x={labelX + labelWidth / 2}
+                      y={labelY + 11.5}
+                      textAnchor="middle"
+                      fill="#d2b4de"
+                      fontSize="11"
+                      fontFamily="monospace"
+                      fontWeight="bold"
+                    >
+                      {labelText}
+                    </text>
+                  </g>
+                );
+              })}
             </g>
 
             {/* Vertical Time Axis ticks */}
@@ -2498,14 +2711,14 @@ export default function ChartWidget({
                   <g key={`text-${i}`}>
                     <line
                       x1={getPriceVolX(i)}
-                      y1={pricePaddingTop + priceAdjHeight}
+                      y1={pricePaddingTop + priceAdjHeight + 4}
                       x2={getPriceVolX(i)}
-                      y2={pricePaddingTop + priceAdjHeight + 3}
+                      y2={pricePaddingTop + priceAdjHeight + 7}
                       stroke="#444"
                     />
                     <text
                       x={getPriceVolX(i)}
-                      y={pricePaddingTop + priceAdjHeight + 13}
+                      y={pricePaddingTop + priceAdjHeight + 17}
                       textAnchor="middle"
                       fill="#e4e4e7"
                       fontSize="12"

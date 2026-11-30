@@ -18,10 +18,16 @@ import {
 import {
   countDistinctTradingDays,
   deduplicateAndSortHistoricalBars,
+  extractYahooSplits,
   formatHistoricalHourlyTimestamp,
   isClosingPriceSnapshotBar,
+  isHistoricalDataStale,
+  mergeDailyBarsWithReconstructed,
   parseAlphaVantageEarningsDates,
   parseAlphaVantageIntradayBars,
+  reconstructDailyBarsFromHourly,
+  resolveHistoricalWindowAnchorTimestamp,
+  type CorporateActionSplit,
   type HistoricalPriceBar,
 } from "./src/utils/historicalPricing";
 import {
@@ -1656,7 +1662,7 @@ function formatYahooTimestamp(tsSeconds: number, interval: string): string {
   });
 }
 
-function extractYahooBars(
+export function extractYahooBars(
   result: any,
   interval: string,
   maxBarsOrOpts:
@@ -1667,6 +1673,7 @@ function extractYahooBars(
         todayOnly?: boolean;
         evenlySample?: boolean;
         preserveAll?: boolean;
+        supplementalBars?: any[];
       } = 24
 ) {
   const opts =
@@ -1753,25 +1760,45 @@ function extractYahooBars(
 
   let bars = Array.from(byTimestamp.values());
 
+  const tz = result?.meta?.exchangeTimezoneName || 'America/New_York';
+
+  // Merge supplemental reconstructed bars (if provided) before computing technical indicators
+  if (Array.isArray(opts.supplementalBars) && opts.supplementalBars.length > 0) {
+    const { bars: mergedBars } = mergeDailyBarsWithReconstructed(bars, opts.supplementalBars, tz);
+    bars = mergedBars;
+  }
+
   // Sort strictly chronologically (oldest first)
   bars.sort((a, b) => a.timestamp - b.timestamp);
 
   // Compute all technical studies over full continuous warmup series BEFORE window slicing
-  const tz = result?.meta?.exchangeTimezoneName || 'America/New_York';
   if (bars.length > 0 && !opts.preserveAll) {
     enrichBarsWithStudies(bars, tz);
   }
 
   if (bars.length > 0 && !opts.preserveAll) {
-    const latestTs = bars[bars.length - 1].timestamp;
+    const marketAnchorTs = resolveHistoricalWindowAnchorTimestamp(result, Math.floor(Date.now() / 1000));
+    const effectiveAnchorTs =
+      typeof marketAnchorTs === 'number' && Number.isFinite(marketAnchorTs) && marketAnchorTs > 0
+        ? marketAnchorTs
+        : bars[bars.length - 1].timestamp;
+
     if (opts.todayOnly) {
-      const latestDay = new Date(latestTs * 1000).toLocaleDateString('en-US', { timeZone: tz });
-      bars = bars.filter(
+      const latestDay = new Date(effectiveAnchorTs * 1000).toLocaleDateString('en-US', { timeZone: tz });
+      const sameDayBars = bars.filter(
         (b) => new Date(b.timestamp * 1000).toLocaleDateString('en-US', { timeZone: tz }) === latestDay
       );
+      if (sameDayBars.length > 0) {
+        bars = sameDayBars;
+      } else {
+        const lastBarDay = new Date(bars[bars.length - 1].timestamp * 1000).toLocaleDateString('en-US', { timeZone: tz });
+        bars = bars.filter(
+          (b) => new Date(b.timestamp * 1000).toLocaleDateString('en-US', { timeZone: tz }) === lastBarDay
+        );
+      }
     }
     if (typeof opts.windowSeconds === 'number' && opts.windowSeconds > 0) {
-      const cutoff = latestTs - opts.windowSeconds;
+      const cutoff = effectiveAnchorTs - opts.windowSeconds;
       const windowed = bars.filter((b) => b.timestamp >= cutoff);
       if (windowed.length > 0) {
         bars = windowed;
@@ -3259,10 +3286,10 @@ app.get("/api/market/history", async (req, res) => {
 
     const cfg = intervalMap[interval] || intervalMap["1h"];
     const fetchChartForSymbol = async (targetYfSymbol: string) => {
-      const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetYfSymbol)}?interval=${cfg.yfInterval}&range=${cfg.yfRange}`;
+      const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetYfSymbol)}?interval=${cfg.yfInterval}&range=${cfg.yfRange}&events=splits`;
       return fetch(yfUrl, {
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+          'User-Agent': YAHOO_UA
         }
       });
     };
@@ -3304,13 +3331,119 @@ app.get("/api/market/history", async (req, res) => {
       return res.json({ success: false, error: "No historical data returned.", history: [] });
     }
 
+    const tz = result?.meta?.exchangeTimezoneName || "America/New_York";
+    const splits = extractYahooSplits(result, tz);
+
+    let supplementalBars: any[] | undefined;
+    let dataQuality: 'complete' | 'recovered' | 'incomplete' | 'stale' = 'complete';
+    let dataNotice: string | null = null;
+    let recoveredCount = 0;
+
+    if (interval === "1M") {
+      // Check if primary daily bars are incomplete/missing near regularMarketTime
+      const rawTimestamps: number[] = Array.isArray(result.timestamp) ? result.timestamp : [];
+      const quote = result.indicators?.quote?.[0] || {};
+      const closes: any[] = Array.isArray(quote.close) ? quote.close : [];
+
+      let hasTrailingNulls = false;
+      const tailLen = Math.min(rawTimestamps.length, 10);
+      for (let i = rawTimestamps.length - tailLen; i < rawTimestamps.length; i++) {
+        if (closes[i] === null || closes[i] === undefined || !Number.isFinite(closes[i])) {
+          hasTrailingNulls = true;
+          break;
+        }
+      }
+
+      const marketAnchorTs = resolveHistoricalWindowAnchorTimestamp(result, Math.floor(Date.now() / 1000));
+      const validDailyTimestamps: number[] = [];
+      for (let i = 0; i < rawTimestamps.length; i++) {
+        if (
+          typeof rawTimestamps[i] === 'number' &&
+          typeof quote.open?.[i] === 'number' &&
+          typeof quote.close?.[i] === 'number' &&
+          Number.isFinite(quote.close[i])
+        ) {
+          validDailyTimestamps.push(rawTimestamps[i]);
+        }
+      }
+      const latestValidDailyTs = validDailyTimestamps.length > 0
+        ? validDailyTimestamps[validDailyTimestamps.length - 1]
+        : 0;
+
+      const isStaleBeforeRecovery = marketAnchorTs
+        ? isHistoricalDataStale(latestValidDailyTs, marketAnchorTs, tz)
+        : false;
+
+      if (hasTrailingNulls || isStaleBeforeRecovery) {
+        // Attempt fallback recovery via Yahoo Finance hourly historical bars
+        // Use range=3mo to guarantee full coverage of the entire 1M (31-day) window
+        try {
+          const hourlyUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+            yfSymbol
+          )}?interval=1h&range=3mo&events=splits`;
+          const hourlyResp = await fetch(hourlyUrl, {
+            headers: {
+              'User-Agent': YAHOO_UA,
+            },
+            signal: AbortSignal.timeout(10_000),
+          });
+          if (hourlyResp.ok) {
+            const hourlyData = await hourlyResp.json();
+            const hourlyResult = hourlyData?.chart?.result?.[0];
+            if (hourlyResult) {
+              const reconstructed = reconstructDailyBarsFromHourly(hourlyResult, '1M', tz);
+              if (reconstructed.length > 0) {
+                supplementalBars = reconstructed;
+                recoveredCount = reconstructed.length;
+                dataQuality = 'recovered';
+                dataNotice = 'Historical sessions recovered from verified regular-session hourly observations.';
+              }
+            }
+          }
+        } catch {
+          // If hourly fallback fails or times out, proceed to evaluate remaining coverage
+        }
+
+        if (!supplementalBars || supplementalBars.length === 0) {
+          dataQuality = isStaleBeforeRecovery ? 'stale' : 'incomplete';
+          dataNotice = 'Recent historical trading sessions are unpopulated by primary provider.';
+        }
+      }
+    }
+
     const history = extractYahooBars(result, interval, {
       windowSeconds: cfg.windowSeconds,
       todayOnly: cfg.todayOnly,
       maxBars: cfg.maxBars,
       evenlySample: true,
+      supplementalBars,
     });
-    return res.json({ success: true, symbol, interval, history });
+
+    // Check final staleness against the latest surviving bar returned
+    if (history.length > 0 && interval === "1M" && dataQuality !== 'recovered') {
+      const latestBarTs = history[0].timestamp; // newest is at index 0
+      const anchorTs = resolveHistoricalWindowAnchorTimestamp(result, Math.floor(Date.now() / 1000));
+      if (anchorTs && isHistoricalDataStale(latestBarTs, anchorTs, tz)) {
+        dataQuality = 'stale';
+        dataNotice = `Historical price series ends on ${new Date(latestBarTs * 1000).toLocaleDateString('en-US', {
+          timeZone: tz,
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        })}.`;
+      }
+    }
+
+    return res.json({
+      success: true,
+      symbol,
+      interval,
+      history,
+      dataQuality,
+      dataNotice,
+      splits,
+      provider: dataQuality === 'recovered' ? 'Yahoo Finance (Aggregated Hourly Fallback)' : 'Yahoo Finance',
+    });
   } catch (err: any) {
     const safeMsg = redactErrorMessage(err, "Unable to fetch market history.");
     console.log("History endpoint handled gracefully:", safeMsg);

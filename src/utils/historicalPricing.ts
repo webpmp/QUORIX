@@ -456,3 +456,433 @@ export function matchEarningsDatesToBars(
   return matched;
 }
 
+export interface CorporateActionSplit {
+  date: number; // timestamp in seconds
+  isoDate: string; // YYYY-MM-DD
+  numerator: number;
+  denominator: number;
+  splitRatio: string;
+  multiplier: number; // numerator / denominator (e.g. 8 for 8:1 forward split; 0.1 for 1:10 reverse)
+}
+
+/**
+ * Extracts and normalizes stock split events from Yahoo Finance chart result metadata.
+ *
+ * Rules:
+ * - Reads `result.events.splits`.
+ * - Validates finite positive numbers for numerator and denominator.
+ * - Parses and formats effective ISO date in market exchange timezone.
+ * - Deduplicates events by effective date.
+ * - Sorts chronologically ascending.
+ */
+export function extractYahooSplits(
+  result: any,
+  tz = 'America/New_York'
+): CorporateActionSplit[] {
+  const rawSplits = result?.events?.splits;
+  if (!rawSplits || typeof rawSplits !== 'object') {
+    return [];
+  }
+
+  const byDate = new Map<string, CorporateActionSplit>();
+
+  for (const key of Object.keys(rawSplits)) {
+    const entry = rawSplits[key];
+    if (!entry || typeof entry !== 'object') continue;
+
+    const rawDate = typeof entry.date === 'number' ? entry.date : Number(key);
+    const num = Number(entry.numerator);
+    const den = Number(entry.denominator);
+
+    if (
+      Number.isFinite(rawDate) &&
+      rawDate > 0 &&
+      Number.isFinite(num) &&
+      num > 0 &&
+      Number.isFinite(den) &&
+      den > 0
+    ) {
+      const dt = new Date(rawDate * 1000);
+      const isoDate = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(dt);
+
+      const splitRatio =
+        typeof entry.splitRatio === 'string' && entry.splitRatio.trim()
+          ? entry.splitRatio.trim()
+          : `${num}:${den}`;
+
+      if (!byDate.has(isoDate)) {
+        byDate.set(isoDate, {
+          date: Math.floor(rawDate),
+          isoDate,
+          numerator: num,
+          denominator: den,
+          splitRatio,
+          multiplier: num / den,
+        });
+      }
+    }
+  }
+
+  const splits = Array.from(byDate.values());
+  splits.sort((a, b) => a.date - b.date);
+  return splits;
+}
+
+/**
+ * Resolves a reliable market-time anchor timestamp (in seconds) for lookback window calculations.
+ *
+ * Prevents missing or invalid trailing OHLC bars (e.g. unpopulated provider sessions) from
+ * dragging the entire lookback window backwards into older calendar dates.
+ *
+ * Precedence:
+ * 1. meta.regularMarketTime: if finite number > 0.
+ * 2. meta.currentTradingPeriod.regular.end: if finite number > 0.
+ * 3. Latest finite raw timestamp from the provider's un-filtered result.timestamp array.
+ * 4. Fallback anchor (e.g. fallbackNowSeconds or Date.now() / 1000): if finite number > 0.
+ */
+export function resolveHistoricalWindowAnchorTimestamp(
+  result: any,
+  fallbackNowSeconds?: number
+): number | null {
+  const meta = result?.meta;
+
+  const rmt = meta?.regularMarketTime;
+  if (typeof rmt === 'number' && Number.isFinite(rmt) && rmt > 0) {
+    return Math.floor(rmt);
+  }
+
+  const regEnd = meta?.currentTradingPeriod?.regular?.end;
+  if (typeof regEnd === 'number' && Number.isFinite(regEnd) && regEnd > 0) {
+    return Math.floor(regEnd);
+  }
+
+  const rawTimestamps: any[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
+  for (let i = rawTimestamps.length - 1; i >= 0; i--) {
+    const ts = rawTimestamps[i];
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+      return Math.floor(ts);
+    }
+  }
+
+  if (typeof fallbackNowSeconds === 'number' && Number.isFinite(fallbackNowSeconds) && fallbackNowSeconds > 0) {
+    return Math.floor(fallbackNowSeconds);
+  }
+
+  return null;
+}
+
+export interface ReconstructedDailyBar {
+  date: string;
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  isMarketCloseSnapshot?: boolean;
+  isRecovered?: boolean;
+}
+
+interface HourlyObservation {
+  ts: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  hour: number;
+  minute: number;
+}
+
+/**
+ * Validates whether a set of hourly observations constitutes a complete trading session.
+ *
+ * Rules:
+ * - A standard US trading session runs 09:30 to 16:00 ET (6.5 hours).
+ * - A scheduled early-close session (e.g. day after Thanksgiving, Christmas Eve) ends at 13:00 ET.
+ * - To accept a reconstructed session:
+ *   - The opening interval (09:30 ET) MUST be present.
+ *   - The closing interval (15:00-16:00 for standard, or 12:30-13:00 for early close) MUST be present.
+ *   - At least 5 hourly intervals for a standard session, or at least 3 intervals for an early close.
+ */
+export function isSessionCoverageComplete(
+  obsList: HourlyObservation[],
+  isEarlyClose = false
+): boolean {
+  if (!obsList || obsList.length === 0) return false;
+
+  const minutesList = obsList.map((o) => o.hour * 60 + o.minute);
+  const minMin = Math.min(...minutesList);
+  const maxMin = Math.max(...minutesList);
+
+  // Must observe market open at 09:30 ET
+  if (minMin > 9 * 60 + 35) {
+    return false;
+  }
+
+  if (isEarlyClose) {
+    // Early close ends at 13:00 (780 min); must have observations through at least 12:30 (750 min)
+    if (maxMin < 12 * 60 + 30) return false;
+    return obsList.length >= 3;
+  }
+
+  // Standard session ends at 16:00 (960 min); must have observations through at least 15:30 (930 min)
+  if (maxMin < 15 * 60 + 30) return false;
+  return obsList.length >= 5;
+}
+
+/**
+ * Checks whether a given trading date was a scheduled early close in the US equity markets.
+ * Includes known early-close schedule rules (e.g., Friday after Thanksgiving, Christmas Eve, July 3rd).
+ */
+export function isUsMarketEarlyCloseDate(isoDate: string): boolean {
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  const d = parseInt(dStr, 10);
+
+  // Day after Thanksgiving: 4th Thursday + 1 day in November
+  if (m === 11) {
+    // Determine 4th Thursday in November
+    const nov1 = new Date(Date.UTC(y, 10, 1));
+    const dayOfWeek = nov1.getUTCDay(); // 0 = Sun, 4 = Thu
+    const firstThu = 1 + ((4 - dayOfWeek + 7) % 7);
+    const fourthThu = firstThu + 21;
+    const dayAfter = fourthThu + 1;
+    if (d === dayAfter) return true;
+  }
+
+  // Christmas Eve (Dec 24) when not on a weekend
+  if (m === 12 && d === 24) return true;
+
+  // July 3rd when July 4th falls on a weekday
+  if (m === 7 && d === 3) return true;
+
+  return false;
+}
+
+/**
+ * Reconstructs daily OHLCV bars from verified regular-session hourly observations.
+ *
+ * Excludes pre-market (< 09:30 ET) and after-hours (> 16:00 ET).
+ * Validates strict session coverage before accepting any reconstructed candle.
+ */
+export function reconstructDailyBarsFromHourly(
+  hourlyResult: any,
+  intervalForDateLabel = '1M',
+  tz = 'America/New_York'
+): ReconstructedDailyBar[] {
+  const timestamps: number[] = Array.isArray(hourlyResult?.timestamp) ? hourlyResult.timestamp : [];
+  const quote = hourlyResult?.indicators?.quote?.[0] || {};
+  const opens: any[] = Array.isArray(quote.open) ? quote.open : [];
+  const highs: any[] = Array.isArray(quote.high) ? quote.high : [];
+  const lows: any[] = Array.isArray(quote.low) ? quote.low : [];
+  const closes: any[] = Array.isArray(quote.close) ? quote.close : [];
+  const volumes: any[] = Array.isArray(quote.volume) ? quote.volume : [];
+
+  const byDate = new Map<string, HourlyObservation[]>();
+
+  for (let i = 0; i < timestamps.length; i++) {
+    const ts = timestamps[i];
+    const o = opens[i];
+    const h = highs[i];
+    const l = lows[i];
+    const c = closes[i];
+    const v = volumes[i];
+
+    if (
+      typeof ts === 'number' &&
+      typeof o === 'number' &&
+      typeof h === 'number' &&
+      typeof l === 'number' &&
+      typeof c === 'number' &&
+      Number.isFinite(ts) &&
+      Number.isFinite(o) &&
+      Number.isFinite(h) &&
+      Number.isFinite(l) &&
+      Number.isFinite(c)
+    ) {
+      const dt = new Date(ts * 1000);
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).formatToParts(dt);
+
+      const year = parts.find((p) => p.type === 'year')?.value;
+      const month = parts.find((p) => p.type === 'month')?.value;
+      const day = parts.find((p) => p.type === 'day')?.value;
+      const hour = parseInt(parts.find((p) => p.type === 'hour')?.value || '0', 10);
+      const minute = parseInt(parts.find((p) => p.type === 'minute')?.value || '0', 10);
+
+      if (year && month && day) {
+        const dateKey = `${year}-${month}-${day}`;
+        const totalMinutes = hour * 60 + minute;
+        // Strictly regular trading session: 09:30 to 16:00 ET
+        if (totalMinutes >= 9 * 60 + 30 && totalMinutes <= 16 * 60) {
+          if (!byDate.has(dateKey)) {
+            byDate.set(dateKey, []);
+          }
+          byDate.get(dateKey)!.push({
+            ts,
+            open: o,
+            high: h,
+            low: l,
+            close: c,
+            volume: typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0,
+            hour,
+            minute,
+          });
+        }
+      }
+    }
+  }
+
+  const reconstructed: ReconstructedDailyBar[] = [];
+
+  for (const [dateKey, obsList] of byDate.entries()) {
+    obsList.sort((a, b) => a.ts - b.ts);
+
+    const isEarlyClose = isUsMarketEarlyCloseDate(dateKey);
+    if (!isSessionCoverageComplete(obsList, isEarlyClose)) {
+      continue;
+    }
+
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const firstObs = obsList[0];
+    const dtFirst = new Date(firstObs.ts * 1000);
+    const tzOffset = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'shortOffset',
+    })
+      .formatToParts(dtFirst)
+      .find((p) => p.type === 'timeZoneName')?.value;
+    let offsetHours = 5;
+    if (tzOffset && tzOffset.includes('-04')) {
+      offsetHours = 4;
+    }
+    const canonicalSessionTs = Math.floor(Date.UTC(y, m - 1, d, 9 + offsetHours, 30, 0) / 1000);
+
+    const open = parseFloat(obsList[0].open.toFixed(3));
+    const high = parseFloat(Math.max(...obsList.map((o) => o.high)).toFixed(3));
+    const low = parseFloat(Math.min(...obsList.map((o) => o.low)).toFixed(3));
+    const close = parseFloat(obsList[obsList.length - 1].close.toFixed(3));
+    const volume = obsList.reduce((sum, o) => sum + o.volume, 0);
+
+    const formattedDate =
+      intervalForDateLabel === '1M'
+        ? new Date(canonicalSessionTs * 1000).toLocaleDateString('en-US', {
+            timeZone: tz,
+            month: 'short',
+            year: 'numeric',
+          })
+        : new Date(canonicalSessionTs * 1000).toLocaleDateString('en-US', {
+            timeZone: tz,
+            month: 'short',
+            day: 'numeric',
+          });
+
+    reconstructed.push({
+      date: formattedDate,
+      timestamp: canonicalSessionTs,
+      open,
+      high,
+      low,
+      close,
+      volume,
+      isMarketCloseSnapshot: false,
+      isRecovered: true,
+    });
+  }
+
+  reconstructed.sort((a, b) => a.timestamp - b.timestamp);
+  return reconstructed;
+}
+
+/**
+ * Merges primary daily bars with reconstructed daily bars.
+ * If a date exists in primary daily bars with valid finite OHLC, it is kept.
+ * Missing/unpopulated dates are filled from reconstructed bars.
+ * Result is sorted chronologically ascending.
+ */
+export function mergeDailyBarsWithReconstructed(
+  primaryBars: any[],
+  reconstructedBars: ReconstructedDailyBar[],
+  tz = 'America/New_York'
+): { bars: any[]; recoveredCount: number } {
+  const getDayKey = (ts: number) =>
+    new Date(ts * 1000).toLocaleDateString('en-US', { timeZone: tz });
+
+  const byDay = new Map<string, any>();
+  for (const bar of primaryBars) {
+    if (typeof bar.timestamp === 'number') {
+      byDay.set(getDayKey(bar.timestamp), bar);
+    }
+  }
+
+  let recoveredCount = 0;
+  for (const rec of reconstructedBars) {
+    const dayKey = getDayKey(rec.timestamp);
+    if (!byDay.has(dayKey)) {
+      byDay.set(dayKey, rec);
+      recoveredCount++;
+    }
+  }
+
+  const merged = Array.from(byDay.values());
+  merged.sort((a, b) => a.timestamp - b.timestamp);
+  return { bars: merged, recoveredCount };
+}
+
+/**
+ * Evaluates whether a historical bar series is stale, accounting for weekends and non-trading days.
+ *
+ * Rules:
+ * - Compares the latest available bar timestamp against the expected latest market session anchor.
+ * - Does not flag Friday close as stale when inspected on Saturday or Sunday.
+ * - Flags as stale only when more than 3 business days (or > 4 calendar days) have elapsed since
+ *   the latest available bar without an intervening weekend justification.
+ */
+export function isHistoricalDataStale(
+  latestBarTs: number,
+  marketAnchorTs: number,
+  tz = 'America/New_York'
+): boolean {
+  if (!latestBarTs || !marketAnchorTs || latestBarTs >= marketAnchorTs) {
+    return false;
+  }
+
+  const barDate = new Date(latestBarTs * 1000);
+  const anchorDate = new Date(marketAnchorTs * 1000);
+
+  const barDayStr = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(barDate);
+  const anchorDayStr = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(anchorDate);
+
+  if (barDayStr === anchorDayStr) {
+    return false;
+  }
+
+  // Calculate day difference in calendar days
+  const diffDays = Math.floor((anchorDate.getTime() - barDate.getTime()) / (24 * 3600 * 1000));
+
+  // If difference is <= 3 days, check if the anchor is weekend (Sat/Sun) following a Friday bar
+  if (diffDays <= 3) {
+    const barDayOfWeek = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(barDate);
+    const anchorDayOfWeek = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short' }).format(anchorDate);
+    if (barDayOfWeek === 'Fri' && (anchorDayOfWeek === 'Sat' || anchorDayOfWeek === 'Sun')) {
+      return false;
+    }
+  }
+
+  return diffDays > 3;
+}
+
