@@ -2257,11 +2257,6 @@ export default function ChartWidget({
               </button>
             </div>
 
-            <TerminalGlossaryButton
-              onClick={() => setIsGlossaryModalOpen(true)}
-              className="shrink-0"
-            />
-
             <button
               type="button"
               onClick={() => setIsStudiesModalOpen(true)}
@@ -2270,6 +2265,11 @@ export default function ChartWidget({
             >
               STUDIES ({activeStudies.length})
             </button>
+
+            <TerminalGlossaryButton
+              onClick={() => setIsGlossaryModalOpen(true)}
+              className="shrink-0"
+            />
           </div>
         </div>
 
