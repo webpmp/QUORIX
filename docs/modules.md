@@ -51,6 +51,7 @@ Click **STUDIES** in the Graph Price (`GP`) toolbar to toggle technical indicato
 - **BB (20,2)**: *Bollinger Bands (20, 2σ)* (`OVERLAY`): 20-bar SMA envelope with ±2 standard deviation upper and lower volatility bands.
 - **PSAR**: *Parabolic SAR (0.02, 0.2)* (`OVERLAY`): Trailing stop-and-reverse dots above/below candles indicating trend shifts.
 - **HI/LO/PC**: *Window High / Low & Prev Close* (`OVERLAY`): Horizontal reference lines for visible high, low, and previous close.
+- **PATTERNS**: *Chart Pattern Recognition* (`OVERLAY`): Automated detection of classic candlestick formations (Doji, Hammer, Inverted Hammer, Shooting Star, Hanging Man, Bullish/Bearish Engulfing, Morning/Evening Star, Three White Soldiers/Black Crows) evaluated strictly on completed closed bars using contiguous detection series.
 
 ##### Volume & Volatility
 - **VOLUME**: *Volume Histogram* (`SUB-PANEL`): Bar-by-bar share volume colored green on up closes and red on down closes.

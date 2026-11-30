@@ -7,6 +7,7 @@ export type StudyId =
   | 'bb'
   | 'psar'
   | 'levels'
+  | 'patterns'
   | 'volume'
   | 'volMa'
   | 'atr'
@@ -124,6 +125,17 @@ export const STUDY_CATALOG: StudyDefinition[] = [
     bgClass: 'bg-[#94a3b8]',
     textClass: 'text-[#94a3b8]',
     description: 'Horizontal reference lines for visible high, low, and previous close.',
+  },
+  {
+    id: 'patterns',
+    code: 'PATTERNS',
+    name: 'Chart Pattern Recognition',
+    category: 'overlay',
+    placement: 'OVERLAY',
+    color: '#e879f9',
+    bgClass: 'bg-[#e879f9]',
+    textClass: 'text-[#e879f9]',
+    description: 'Classical candlestick formations and structural patterns on closed candles.',
   },
 
   // Volume & Volatility Studies

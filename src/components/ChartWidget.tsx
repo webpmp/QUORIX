@@ -1,7 +1,11 @@
-import { useState, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import { PatternOverlayLayer, type DisplayMappedPattern } from './PatternOverlayLayer';
+import { useDetectionBars } from '../hooks/useDetectionBars';
+import { detectPatterns, type DetectedPattern } from '../utils/patternDetection';
+import { mapDetectionBarToDisplayIndex } from '../utils/detectionSeries';
 import {
   DEFAULT_STUDY_IDS,
   STUDIES_STORAGE_KEY,
@@ -503,6 +507,7 @@ export default function ChartWidget({
   const showBb = hasStudy('bb');
   const showPsar = hasStudy('psar');
   const showLevels = hasStudy('levels');
+  const showPatterns = hasStudy('patterns');
 
   const showVolumeStudy = hasStudy('volume');
   const showVolMaStudy = hasStudy('volMa') && showVolumeStudy;
@@ -548,6 +553,51 @@ export default function ChartWidget({
   const formattedHoveredDate = hoveredData ? formatBarLabel(hoveredData, true) : '';
 
   const isChartReady = Boolean(stock && chartDataPhase === 'ready' && activeBars.length > 0 && hoveredData);
+
+  // Stage 0/1: Hook to retrieve contiguous detection series when PATTERNS study is active
+  const { bars: detectionBars } = useDetectionBars(sym, interval, showPatterns);
+
+  // Compute detected patterns strictly over the contiguous detection series (memoized)
+  const detectedPatterns = useMemo<DetectedPattern[]>(() => {
+    if (!showPatterns || detectionBars.length === 0) return [];
+    return detectPatterns(detectionBars);
+  }, [showPatterns, detectionBars]);
+
+  // Map detected patterns from detection series indices to displayed history indices (memoized)
+  const mappedPatterns = useMemo<DisplayMappedPattern[]>(() => {
+    if (!showPatterns || detectedPatterns.length === 0 || history.length === 0) return [];
+    const mapped: DisplayMappedPattern[] = [];
+
+    for (const pat of detectedPatterns) {
+      const startBar = detectionBars[pat.startIndex];
+      const endBar = detectionBars[pat.endIndex];
+      if (!startBar || !endBar) continue;
+
+      const displayStartIndex = mapDetectionBarToDisplayIndex(startBar.timestamp, history, interval);
+      const displayEndIndex = mapDetectionBarToDisplayIndex(endBar.timestamp, history, interval);
+
+      // Only draw patterns whose signal/end bar falls inside the visible chart window
+      if (displayEndIndex !== null) {
+        mapped.push({
+          pattern: pat,
+          displayStartIndex: displayStartIndex !== null ? displayStartIndex : displayEndIndex,
+          displayEndIndex,
+        });
+      }
+    }
+
+    return mapped;
+  }, [showPatterns, detectedPatterns, detectionBars, history, interval]);
+
+  // Pattern under hover index for dynamic PRICE HISTORY header readout
+  const hoveredPattern = useMemo(() => {
+    if (!showPatterns || activeIndex < 0 || mappedPatterns.length === 0) return null;
+    return (
+      mappedPatterns.find(
+        (m) => activeIndex >= m.displayStartIndex && activeIndex <= m.displayEndIndex
+      ) || null
+    );
+  }, [showPatterns, activeIndex, mappedPatterns]);
 
   useEffect(() => {
     onTickTimeChange?.(isChartReady ? formattedHoveredDate : '');
@@ -2698,6 +2748,18 @@ export default function ChartWidget({
                   </g>
                 );
               })}
+
+              {/* Automatic Chart Pattern Recognition Overlay (Rendered in CANDLES mode) */}
+              {showPatterns && chartType === 'candle' && (
+                <PatternOverlayLayer
+                  mappedPatterns={mappedPatterns}
+                  displayBars={history}
+                  detectionBars={detectionBars}
+                  getX={getPriceVolX}
+                  getY={getY}
+                  candleWidth={candleWidth}
+                />
+              )}
             </g>
 
             {/* Vertical Time Axis ticks */}
@@ -2827,6 +2889,61 @@ export default function ChartWidget({
                   {item.label}: {typeof item.val === 'number' ? item.val.toFixed(2) : '--'}
                 </span>
               ))}
+              {showPatterns && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[#e879f9] font-bold tabular-nums">
+                    PATTERNS ({mappedPatterns.length})
+                  </span>
+                  {hoveredPattern && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-xs font-bold ${
+                        hoveredPattern.pattern.sentiment === 'bullish'
+                          ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
+                          : hoveredPattern.pattern.sentiment === 'bearish'
+                          ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
+                          : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
+                      }`}
+                    >
+                      {hoveredPattern.pattern.name.toUpperCase()} (
+                      {hoveredPattern.pattern.sentiment.toUpperCase()})
+                    </span>
+                  )}
+                  <div className="relative group/pat-tip pointer-events-auto inline-flex items-center">
+                    <button
+                      type="button"
+                      aria-label="Chart pattern detection legend"
+                      className="text-zinc-300 hover:text-[#e879f9] focus:text-[#e879f9] focus:outline-none cursor-help p-0.5 inline-flex items-center justify-center"
+                    >
+                      <Info size={12} />
+                    </button>
+                    <div
+                      role="tooltip"
+                      className="hidden group-hover/pat-tip:block group-focus-within/pat-tip:block absolute left-0 bottom-full mb-1.5 w-[300px] sm:w-[380px] max-w-[calc(100vw-6rem)] z-50 bg-[#0a0a0a] border border-[#444] rounded p-3 shadow-2xl shadow-black/95 normal-case tracking-normal font-mono font-normal text-xs leading-relaxed text-zinc-300 text-left select-text"
+                    >
+                      <div className="text-xs font-bold uppercase tracking-wider text-[#e879f9] border-b border-[#3a3a3a] pb-1 mb-2">
+                        Pattern Recognition Legend
+                      </div>
+                      <div className="space-y-1.5 text-xs text-zinc-300">
+                        <p>
+                          <span className="text-[#00ff00] font-bold">▲ Green Triangle:</span> Bullish reversal or continuation signal placed below candle low.
+                        </p>
+                        <p>
+                          <span className="text-[#ff4444] font-bold">▼ Red Triangle:</span> Bearish reversal or continuation signal placed above candle high.
+                        </p>
+                        <p>
+                          <span className="text-[#eab308] font-bold">● Amber Dot:</span> Neutral or indecision pattern (Doji) at candle body level.
+                        </p>
+                        <p>
+                          <span className="text-zinc-200 font-bold">--- Dashed Underline:</span> Spans multi-candle formations (Engulfing, Stars, Soldiers/Crows).
+                        </p>
+                        <p className="text-xs text-zinc-400 pt-1 border-t border-[#333]">
+                          Evaluated strictly on completed, closed bars. For informational analysis only; not financial advice.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
             {shouldShowYScaleIndicator(yZoomFactor) && (
               <div className="flex items-center gap-2 shrink-0">
