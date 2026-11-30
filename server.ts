@@ -31,6 +31,13 @@ import {
   type HistoricalPriceBar,
 } from "./src/utils/historicalPricing";
 import {
+  aggregateBarsIntoInterval,
+  filterClosedDetectionBars,
+  filterPreSplitBars,
+  INTERVAL_SECONDS,
+  type DetectionBar,
+} from "./src/utils/detectionSeries";
+import {
   CENTRAL_BANK_DIRECTORY,
   deriveCentralBankPolicySummary,
   normalizeObservations as normalizeFxObservations,
@@ -2848,6 +2855,7 @@ app.get("/api/market/history", async (req, res) => {
     const symbol = ((req.query.symbol as string) || "").toUpperCase().trim();
     const interval = ((req.query.interval as string) || "1h").trim();
     const force = req.query.force === "true";
+    const isDetection = req.query.detect === "1" || req.query.detect === "true";
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Symbol is required" });
     }
@@ -3288,7 +3296,24 @@ app.get("/api/market/history", async (req, res) => {
       "1M": { yfInterval: "1d", yfRange: "6mo", windowSeconds: 31 * 24 * 60 * 60, todayOnly: false, maxBars: 35 },
     };
 
-    const cfg = intervalMap[interval] || intervalMap["1h"];
+    // Detection series configurations: un-sampled contiguous bars at interval granularity (120-200 bars)
+    const detectionIntervalMap: Record<
+      string,
+      { yfInterval: string; yfRange: string; bucketSec: number; targetBars: number }
+    > = {
+      "5m": { yfInterval: "5m", yfRange: "1mo", bucketSec: 5 * 60, targetBars: 180 },
+      "15m": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
+      "30m": { yfInterval: "30m", yfRange: "1mo", bucketSec: 30 * 60, targetBars: 180 },
+      "1h": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
+      "1D": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
+      "1W": { yfInterval: "1wk", yfRange: "2y", bucketSec: 7 * 24 * 60 * 60, targetBars: 104 },
+      "1M": { yfInterval: "1mo", yfRange: "10y", bucketSec: 31 * 24 * 60 * 60, targetBars: 120 },
+    };
+
+    const cfg = isDetection
+      ? detectionIntervalMap[interval] || detectionIntervalMap["1h"]
+      : intervalMap[interval] || intervalMap["1h"];
+
     const fetchChartForSymbol = async (targetYfSymbol: string) => {
       const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetYfSymbol)}?interval=${cfg.yfInterval}&range=${cfg.yfRange}&events=splits`;
       return fetch(yfUrl, {
@@ -3415,10 +3440,45 @@ app.get("/api/market/history", async (req, res) => {
       }
     }
 
+    if (isDetection) {
+      // 1. Extract raw continuous bars (extractYahooBars returns newest first)
+      const rawDetectionBars = extractYahooBars(result, interval, {
+        preserveAll: true,
+      });
+
+      // 2. Sort strictly chronologically (oldest first)
+      const chronBars = [...rawDetectionBars].reverse();
+
+      // 3. Drop pre-split bars so detection never encounters artificial split gaps
+      const postSplitBars = filterPreSplitBars(chronBars, splits);
+
+      // 4. Exclude isMarketCloseSnapshot and the unclosed/forming final bar
+      const closedBars = filterClosedDetectionBars(postSplitBars, result.meta, interval);
+
+      // 5. Cap at targetBars (taking the most recent 120-200 contiguous bars)
+      const targetCount = (cfg as any).targetBars || 180;
+      const slicedBars =
+        closedBars.length > targetCount
+          ? closedBars.slice(closedBars.length - targetCount)
+          : closedBars;
+
+      return res.json({
+        success: true,
+        symbol,
+        interval,
+        isDetection: true,
+        history: slicedBars,
+        dataQuality: 'complete',
+        dataNotice: null,
+        splits,
+        provider: 'Yahoo Finance (Contiguous Detection)',
+      });
+    }
+
     const history = extractYahooBars(result, interval, {
-      windowSeconds: cfg.windowSeconds,
-      todayOnly: cfg.todayOnly,
-      maxBars: cfg.maxBars,
+      windowSeconds: (cfg as any).windowSeconds,
+      todayOnly: (cfg as any).todayOnly,
+      maxBars: (cfg as any).maxBars,
       evenlySample: true,
       supplementalBars,
     });
