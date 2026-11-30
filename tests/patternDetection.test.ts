@@ -7,6 +7,7 @@ import {
   computePriorATR,
   filterVisiblePatterns,
   findHoveredPattern,
+  formatPatternBadgeText,
   type CandlestickConfig,
   type DetectedPattern,
 } from '../src/utils/patternDetection';
@@ -673,4 +674,40 @@ test('Stage 1.8 Mode-Aware Pattern Filtering & Hover Lookup', () => {
   const droppedMarkerList = [{ pattern: dummyCandlePattern, displayStartIndex: 5, displayEndIndex: 5 }];
   const hoveredDropped = findHoveredPattern(droppedMarkerList, 5);
   assert.equal(hoveredDropped?.pattern.key, 'hammer');
+});
+
+test('Stage 1.9 Badge Text Formatter: returns complete unabridged string for longest names', () => {
+  const cases = [
+    {
+      input: { name: 'Three White Soldiers', sentiment: 'bullish' },
+      expected: 'THREE WHITE SOLDIERS (BULLISH)',
+    },
+    {
+      input: { name: 'Bullish Engulfing', sentiment: 'bullish' },
+      expected: 'BULLISH ENGULFING (BULLISH)',
+    },
+    {
+      input: { name: 'Bearish Engulfing', sentiment: 'bearish' },
+      expected: 'BEARISH ENGULFING (BEARISH)',
+    },
+    {
+      input: { name: 'Inverted Hammer', sentiment: 'bullish' },
+      expected: 'INVERTED HAMMER (BULLISH)',
+    },
+    {
+      input: { name: 'Three Black Crows', sentiment: 'bearish' },
+      expected: 'THREE BLACK CROWS (BEARISH)',
+    },
+    {
+      input: { name: 'Doji', sentiment: 'neutral' },
+      expected: 'DOJI (NEUTRAL)',
+    },
+  ];
+
+  for (const { input, expected } of cases) {
+    const formatted = formatPatternBadgeText(input);
+    assert.equal(formatted, expected);
+    assert.equal(formatted.includes('...'), false);
+    assert.equal(formatted.includes('…'), false);
+  }
 });

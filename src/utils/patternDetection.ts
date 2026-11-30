@@ -652,6 +652,14 @@ export function findHoveredPattern<T extends { pattern: DetectedPattern; display
 }
 
 /**
+ * Formats the full display text for a pattern badge in the header, e.g. "THREE WHITE SOLDIERS (BULLISH)".
+ * Never truncates or shortens the name or sentiment.
+ */
+export function formatPatternBadgeText(pattern: { name: string; sentiment: string }): string {
+  return `${pattern.name.toUpperCase()} (${pattern.sentiment.toUpperCase()})`;
+}
+
+/**
  * Single entry point for all pattern detection families.
  * Currently returns candlestick patterns; structural patterns will plug in here in future stages.
  */

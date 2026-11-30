@@ -8,6 +8,7 @@ import {
   detectPatterns,
   filterVisiblePatterns,
   findHoveredPattern,
+  formatPatternBadgeText,
   DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
   type ChartType,
@@ -3080,21 +3081,20 @@ export default function ChartWidget({
                       </div>
                     </div>
                   </div>
-                  {chartType === 'candle' && hoveredPattern && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded text-xs font-bold whitespace-nowrap truncate max-w-[200px] ${
-                        hoveredPattern.pattern.sentiment === 'bullish'
-                          ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
-                          : hoveredPattern.pattern.sentiment === 'bearish'
-                          ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
-                          : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
-                      }`}
-                    >
-                      {hoveredPattern.pattern.name.toUpperCase()} (
-                      {hoveredPattern.pattern.sentiment.toUpperCase()})
-                    </span>
-                  )}
                 </div>
+              )}
+              {showPatterns && chartType === 'candle' && hoveredPattern && (
+                <span
+                  className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap shrink-0 ${
+                    hoveredPattern.pattern.sentiment === 'bullish'
+                      ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
+                      : hoveredPattern.pattern.sentiment === 'bearish'
+                      ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
+                      : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
+                  }`}
+                >
+                  {formatPatternBadgeText(hoveredPattern.pattern)}
+                </span>
               )}
             </div>
             {shouldShowYScaleIndicator(yZoomFactor) && (
