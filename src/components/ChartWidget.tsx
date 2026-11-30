@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEven
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import TerminalGlossaryModal from './PortfolioGlossaryModal';
+import TerminalGlossaryButton from './TerminalGlossaryButton';
 import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
 import { useDetectionBars } from '../hooks/useDetectionBars';
 import {
@@ -125,6 +127,7 @@ export default function ChartWidget({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [activeStudies, setActiveStudies] = useState<StudyId[]>(loadSavedStudies);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState<boolean>(false);
+  const [isGlossaryModalOpen, setIsGlossaryModalOpen] = useState<boolean>(false);
   const [interval, setInterval] = useState<IntervalType>('1h');
   const [historyState, setHistoryState] = useState<{
     key: string;
@@ -2253,6 +2256,11 @@ export default function ChartWidget({
                 AREA
               </button>
             </div>
+
+            <TerminalGlossaryButton
+              onClick={() => setIsGlossaryModalOpen(true)}
+              className="shrink-0"
+            />
 
             <button
               type="button"
@@ -4745,6 +4753,12 @@ export default function ChartWidget({
         onToggleStudy={toggleStudy}
         onResetDefaults={handleResetStudies}
         onClearAll={handleClearStudies}
+      />
+
+      <TerminalGlossaryModal
+        isOpen={isGlossaryModalOpen}
+        onClose={() => setIsGlossaryModalOpen(false)}
+        initialCode="GP"
       />
       </div>
     </>

@@ -34,9 +34,10 @@ The News Hub provides a consolidated, real-time stream of financial and market n
 
 ### 3. Graph Price (`GP`)
 
-Graph Price is the primary technical analysis and chart workspace in QUORIX. It includes interactive charting, technical indicators, company logo header display, and SEC insider ownership disclosures.
+Graph Price is the primary technical analysis and chart workspace in QUORIX. It includes interactive charting, technical indicators, automated chart pattern recognition, a dedicated terminal glossary modal, company logo header display, and SEC insider ownership disclosures.
 
 - **Company Logo Header**: Real-time equity logo rendered alongside ticker symbol, corporate name, and exchange.
+- **Terminal Glossary (`GLOSSARY`)**: Opens the unified QUORIX Terminal Glossary pre-filtered to the `GP` tab, defining classic candlestick formations (Hammer, Engulfing, Stars, Soldiers/Crows) and key technical concepts (Bullish/Bearish Bias, Preceding Trend, Closed Bars Only, Confirmation, ATR, Pattern Markers) with real-time text and definition search.
 
 #### Technical Studies & Indicators
 

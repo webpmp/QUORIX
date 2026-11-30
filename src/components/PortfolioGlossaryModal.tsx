@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
+import { GP_GLOSSARY_TERMS } from '../utils/patternGlossary';
 
 export type TerminalGlossaryTermId =
   // Portfolio Risk Monitor terms
@@ -58,7 +59,25 @@ export type TerminalGlossaryTermId =
   | 'scr-flag-spike'
   | 'scr-flag-turn'
   | 'scr-flag-net'
-  | 'scr-period-end';
+  | 'scr-period-end'
+  // Graph Price (GP) terms
+  | 'gp-hammer'
+  | 'gp-inverted-hammer'
+  | 'gp-hanging-man'
+  | 'gp-shooting-star'
+  | 'gp-bullish-engulfing'
+  | 'gp-bearish-engulfing'
+  | 'gp-morning-star'
+  | 'gp-evening-star'
+  | 'gp-three-white-soldiers'
+  | 'gp-three-black-crows'
+  | 'gp-bias'
+  | 'gp-preceding-trend'
+  | 'gp-closed-bars-only'
+  | 'gp-confirmation'
+  | 'gp-atr'
+  | 'gp-pattern-markers'
+  | string;
 
 // Backward compatibility alias for PRM
 export type PrmGlossaryTermId = TerminalGlossaryTermId;
@@ -67,12 +86,18 @@ export interface TerminalGlossaryEntry {
   id: TerminalGlossaryTermId;
   term: string;
   definition: string;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'CONCEPT';
+  screen?: 'PRM' | 'DES' | 'SCR' | 'GP';
 }
 
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
 
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  // --- GRAPH PRICE (GP) TERMS ---
+  ...GP_GLOSSARY_TERMS.map((t) => ({
+    ...t,
+    screen: 'GP' as const,
+  })),
   // --- SCREENER TERMS ---
   {
     id: 'scr-quality-growth-score',
@@ -446,17 +471,18 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
 
 export const PRM_GLOSSARY_TERMS = TERMINAL_GLOSSARY_TERMS;
 
-export type TerminalGlossaryCode = 'PRM' | 'DES' | 'SCR';
+export type TerminalGlossaryCode = 'PRM' | 'DES' | 'SCR' | 'GP';
 
 export interface TerminalGlossaryTabConfig {
   code: TerminalGlossaryCode;
-  category: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'GP';
 }
 
 export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = [
   { code: 'PRM', category: 'PORTFOLIO' },
   { code: 'DES', category: 'FUNDAMENTALS' },
   { code: 'SCR', category: 'SCREENER' },
+  { code: 'GP', category: 'GP' },
 ];
 
 export interface TerminalGlossaryModalProps {
@@ -466,7 +492,7 @@ export interface TerminalGlossaryModalProps {
   initialCode?: TerminalGlossaryCode;
   title?: string;
   subtitle?: string;
-  categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
+  categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'GP';
 }
 
 export type PortfolioGlossaryModalProps = TerminalGlossaryModalProps;
@@ -482,15 +508,19 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
 }) => {
   // Determine initial selected tab:
   // 1. Explicit initialCode prop if provided
-  // 2. Derive from categoryFilter if provided ('PORTFOLIO' -> 'PRM', 'FUNDAMENTALS' -> 'DES', 'SCREENER' -> 'SCR')
+  // 2. Derive from categoryFilter if provided ('PORTFOLIO' -> 'PRM', 'FUNDAMENTALS' -> 'DES', 'SCREENER' -> 'SCR', 'GP' -> 'GP')
   // 3. Derive from initialTermId if provided
   // 4. Fallback to 'PRM'
   const determineInitialCode = (): TerminalGlossaryCode => {
     if (initialCode) return initialCode;
     if (categoryFilter === 'FUNDAMENTALS') return 'DES';
     if (categoryFilter === 'SCREENER') return 'SCR';
+    if (categoryFilter === 'GP') return 'GP';
     if (initialTermId) {
       const termEntry = TERMINAL_GLOSSARY_TERMS.find((t) => t.id === initialTermId);
+      if (termEntry?.screen) {
+        return termEntry.screen;
+      }
       if (termEntry?.category) {
         const matchingTab = TERMINAL_GLOSSARY_TABS.find((tab) => tab.category === termEntry.category);
         if (matchingTab) return matchingTab.code;
@@ -521,7 +551,9 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
     if (initialTermId) {
       // If an initial term was provided, ensure the tab containing that term is active
       const termEntry = TERMINAL_GLOSSARY_TERMS.find((t) => t.id === initialTermId);
-      if (termEntry?.category) {
+      if (termEntry?.screen) {
+        setActiveCode(termEntry.screen);
+      } else if (termEntry?.category) {
         const matchingTab = TERMINAL_GLOSSARY_TABS.find((tab) => tab.category === termEntry.category);
         if (matchingTab) {
           setActiveCode(matchingTab.code);
@@ -564,18 +596,23 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
     setHighlightedId(null);
   };
 
-  // Resolve active category based on activeCode
+  // Resolve active category or screen based on activeCode
   const activeTabConfig = TERMINAL_GLOSSARY_TABS.find((tab) => tab.code === activeCode) || TERMINAL_GLOSSARY_TABS[0];
 
   const filteredTerms = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const base = TERMINAL_GLOSSARY_TERMS.filter((entry) => entry.category === activeTabConfig.category);
+    const base = TERMINAL_GLOSSARY_TERMS.filter((entry) => {
+      if (activeTabConfig.code === 'GP') {
+        return entry.screen === 'GP';
+      }
+      return entry.category === activeTabConfig.category;
+    });
     if (!q) return base;
     return base.filter(
       (entry) =>
         entry.term.toLowerCase().includes(q) || entry.definition.toLowerCase().includes(q)
     );
-  }, [query, activeTabConfig.category]);
+  }, [query, activeTabConfig]);
 
   const resolvedTitle = title || 'QUORIX GLOSSARY';
   const resolvedSubtitle = subtitle !== undefined ? subtitle : undefined;
@@ -670,7 +707,11 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                 setHighlightedId(null);
               }}
               aria-label="Filter glossary terms"
-              placeholder="Filter terms (e.g. Free Cash Flow, ROE, Margin, Beta)..."
+              placeholder={
+                activeCode === 'GP'
+                  ? 'Filter terms (e.g. Hammer, Engulfing, Bullish, ATR)...'
+                  : 'Filter terms (e.g. Free Cash Flow, ROE, Margin, Beta)...'
+              }
               className="w-full min-h-8 bg-black border border-[#333] focus:border-[#ff9900] rounded pl-9 pr-8 py-1.5 text-xs text-white placeholder-zinc-400 focus:outline-none transition-colors"
             />
             {query && (
