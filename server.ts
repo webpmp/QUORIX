@@ -33,6 +33,12 @@ import {
 } from "./src/utils/fxAnalytics";
 import { COMMAND_DEFINITIONS } from "./src/utils/commandParser";
 import {
+  screenerScheduler,
+} from "./src/server/screener/scheduler";
+import {
+  handleQualityGrowthScreenerRequest,
+} from "./src/server/screener/screenerApi";
+import {
   ThreeSpreadError,
   clearThreeSpreadCache,
   getAvailableReportingPeriods,
@@ -5428,6 +5434,21 @@ app.get("/api/financials/fundamentals", async (req, res) => {
   }
 });
 
+// Quality Growth Screener Status Endpoint
+app.get("/api/screener/status", (req, res) => {
+  try {
+    const status = screenerScheduler.getStatus();
+    return res.json({ success: true, ...status });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message || "Failed to get screener status" });
+  }
+});
+
+// Quality Growth Screener Results Endpoint
+app.get("/api/screener/quality-growth", async (req, res) => {
+  return handleQualityGrowthScreenerRequest(req, res);
+});
+
 // Congressional Trading Routes
 app.get("/api/congress/status", async (req, res) => {
   try {
@@ -5551,9 +5572,14 @@ async function startServer() {
     console.log(`QUORIX server running on http://localhost:${PORT}`);
     // Initialize background congressional trading ingest
     initializeCongressionalTradingService();
+    // Initialize Quality Growth Screener snapshot scheduler
+    screenerScheduler.start().catch((err) => {
+      console.error("[Screener Scheduler] Failed to initialize:", err);
+    });
   });
 
   const shutdown = () => {
+    screenerScheduler.stop();
     httpServer.close(() => {
       if (vite) {
         vite.close().finally(() => process.exit(0));

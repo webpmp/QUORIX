@@ -23,6 +23,7 @@ export const COMMAND_DEFINITIONS: CommandDefinition[] = [
   { code: 'INST', name: 'INSTITUTIONAL ACTIVITY', desc: '13F Holdings & Accumulation', category: 'Equities', aliases: ['13F', 'INSTITUTIONAL', 'ACTIVITY'] },
   { code: 'CON', name: 'CONGRESSIONAL TRADING', desc: 'House member trades filter', category: 'Equities', hideInSidebar: true },
   { code: 'FND', name: 'FUNDAMENTALS', desc: 'DES Financial Health & Cash Flow', category: 'Equities', hideInSidebar: true, aliases: ['FUNDAMENTALS'] },
+  { code: 'SCR', name: 'STOCK SCREENER', desc: 'Quality Growth stock screener rankings', category: 'Equities', aliases: ['SCREENER'] },
   { code: 'CRNC', name: 'CURRENCIES (FX)', desc: 'Foreign Exchange Rates', category: 'Macro', aliases: ['CURRENCIES', 'FX', 'FOREX'] },
   { code: 'ECO', name: 'ECONOMIC INDICATOR', desc: 'FRED Macro & Calendar', category: 'Macro', aliases: ['ECONOMIC', 'INDICATOR', 'MACRO', 'FRED'] },
   { code: 'POLY', name: 'POLYMARKET SCREENER', desc: 'Predictive market arbitrage', category: 'Macro', aliases: ['POLYMARKET', 'PREDICTIONS', 'PREDICTION'] },

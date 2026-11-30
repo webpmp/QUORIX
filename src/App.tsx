@@ -647,6 +647,14 @@ export default function App() {
           selectedTicker={selectedTicker}
           stocks={stocks}
           trackedTickers={trackedTickers}
+          onToggleTrackTicker={(sym) => {
+            const normalized = sym.toUpperCase().trim();
+            if (trackedTickers.includes(normalized)) {
+              handleRemoveTicker(normalized);
+            } else {
+              searchAndAddTrackedEquity(normalized);
+            }
+          }}
           corrSeedTicker={corrSeedTicker}
           currencies={currencies}
           selectedCurrency={selectedCurrency}

@@ -111,7 +111,7 @@ export default function CommandPanel({
                 <button
                   key={cmd.code}
                   onClick={() => onSelectScreen(cmd.code)}
-                  title={`${cmd.name}: ${cmd.desc}`}
+                  title={`${cmd.code} - ${cmd.name}: ${cmd.desc}`}
                   className={`w-full text-left min-h-8 px-2 py-1.5 rounded transition-all flex items-center space-x-2.5 ${
                     isSelected
                       ? 'bg-[#1a1a1a] border border-[#ff9900] text-white'
