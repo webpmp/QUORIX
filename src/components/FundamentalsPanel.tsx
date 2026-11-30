@@ -399,8 +399,7 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
       <TerminalGlossaryModal
         isOpen={glossaryOpen}
         onClose={() => setGlossaryOpen(false)}
-        title="DES Fundamentals Financial Glossary"
-        categoryFilter="FUNDAMENTALS"
+        initialCode="DES"
       />
     </div>
   );

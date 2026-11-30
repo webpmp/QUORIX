@@ -465,7 +465,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                   </div>
                 </th>
 
-                <th scope="col" className="py-2.5 px-3 font-bold w-36 border-r border-[#2e2e2e]">
+                <th scope="col" className="py-2.5 px-3 font-bold w-40 min-w-[10rem] border-r border-[#2e2e2e]">
                   FLAGS
                 </th>
 
@@ -536,8 +536,22 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                   </td>
 
                   {/* 4. SCORE */}
-                  <td className="py-2 px-3 text-right text-xs font-extrabold text-white border-r border-[#2e2e2e]">
-                    {row.score.toFixed(1)}
+                  <td className="py-2 px-3 text-right text-xs border-r border-[#2e2e2e]">
+                    <div className="font-extrabold text-white">{row.score.toFixed(1)}</div>
+                    {row.factors_present === '3/4' ? (
+                      <TerminalTooltip
+                        content="3 of 4 factors present. The missing factor is counted as a neutral 50th percentile in the score."
+                        title="PARTIAL FACTORS"
+                      >
+                        <div className="text-xs text-amber-400 font-normal cursor-help">
+                          3/4
+                        </div>
+                      </TerminalTooltip>
+                    ) : (
+                      <div className="text-xs text-zinc-400 font-normal">
+                        4/4
+                      </div>
+                    )}
                   </td>
 
                   {/* 5. FCF MARGIN + PERCENTILE */}
@@ -597,48 +611,52 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                   </td>
 
                   {/* 11. FLAGS */}
-                  <td className="py-2 px-3 text-xs border-r border-[#2e2e2e]">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {row.factors_present === '3/4' && (
-                        <TerminalTooltip
-                          content="3 of 4 factors present. One missing non-FCF metric imputed at neutral 50th percentile."
-                          title="PARTIAL FACTORS"
-                        >
-                          <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-amber-300 border border-amber-600/40 text-xs font-bold cursor-help">
-                            3/4
-                          </span>
-                        </TerminalTooltip>
-                      )}
-
-                      {row.profitability_source === 'net_margin' && (
-                        <TerminalTooltip
-                          content="Operating margin omitted in provider report; profitability gate verified via positive net margin fallback."
-                          title="NET MARGIN FALLBACK"
-                        >
-                          <span className="px-1.5 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-600/40 text-xs font-bold cursor-help">
-                            NET MARGIN
-                          </span>
-                        </TerminalTooltip>
-                      )}
-
+                  <td className="py-2 px-3 text-xs w-40 min-w-[10rem] border-r border-[#2e2e2e]">
+                    <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap overflow-hidden">
                       {row.anomalies?.extreme_growth && (
                         <TerminalTooltip
-                          content="YoY revenue growth exceeds 100%. Check historical statements for acquisition or baseline distortion."
-                          title="EXTREME GROWTH"
+                          content="Revenue grew more than 500% year over year. This often comes from a very small starting point or a one-time payment, so check the financial statements before relying on the growth rate."
+                          title="REVENUE GROWTH SPIKE"
                         >
-                          <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-600/40 text-xs font-bold cursor-help">
-                            EXTREME GROWTH
+                          <span
+                            tabIndex={0}
+                            role="button"
+                            aria-label="Revenue spike anomaly flag"
+                            className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-600/40 text-xs font-bold cursor-help whitespace-nowrap focus:outline-none focus:ring-1 focus:ring-amber-400"
+                          >
+                            SPIKE
                           </span>
                         </TerminalTooltip>
                       )}
 
                       {row.anomalies?.margin_turnaround && (
                         <TerminalTooltip
-                          content="Operating margin turned positive in the current period from negative in the prior year."
+                          content="Turned profitable: operating margin was negative in the prior fiscal year and positive in this one, so growth and margin figures may look stronger than the company's longer record."
                           title="MARGIN TURNAROUND"
                         >
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-600/40 text-xs font-bold cursor-help">
-                            TURNAROUND
+                          <span
+                            tabIndex={0}
+                            role="button"
+                            aria-label="Margin turnaround anomaly flag"
+                            className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-600/40 text-xs font-bold cursor-help whitespace-nowrap focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                          >
+                            TURN
+                          </span>
+                        </TerminalTooltip>
+                      )}
+
+                      {row.profitability_source === 'net_margin' && (
+                        <TerminalTooltip
+                          content="Operating margin is not reported for this company, so profitability was confirmed using net margin instead."
+                          title="NET MARGIN FALLBACK"
+                        >
+                          <span
+                            tabIndex={0}
+                            role="button"
+                            aria-label="Net margin profitability fallback flag"
+                            className="px-1.5 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-600/40 text-xs font-bold cursor-help whitespace-nowrap focus:outline-none focus:ring-1 focus:ring-blue-400"
+                          >
+                            NET
                           </span>
                         </TerminalTooltip>
                       )}
@@ -715,8 +733,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
       <TerminalGlossaryModal
         isOpen={glossaryOpen}
         onClose={() => setGlossaryOpen(false)}
-        title="Stock Screener Glossary"
-        categoryFilter="SCREENER"
+        initialCode="SCR"
       />
     </div>
   </div>

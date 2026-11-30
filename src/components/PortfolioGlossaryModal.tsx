@@ -53,6 +53,9 @@ export type TerminalGlossaryTermId =
   | 'scr-factors-present'
   | 'scr-profitability-source'
   | 'scr-anomaly-flags'
+  | 'scr-flag-spike'
+  | 'scr-flag-turn'
+  | 'scr-flag-net'
   | 'scr-period-end';
 
 // Backward compatibility alias for PRM
@@ -113,23 +116,30 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
   },
   {
     id: 'scr-factors-present',
-    term: 'Factors Present (Completeness)',
+    term: 'Factors Present',
     definition:
-      'Indicates whether the company possesses all 4 scored factors ("4/4 Strict") or 3 factors with neutral 50th percentile imputation for one missing non-FCF metric ("3/4 Qualified").',
+      'Shows how many of the 4 screening factors are available for the company. Companies with all 4 factors show "4/4". Companies with 3 factors show "3/4", where the single missing factor is counted as a neutral 50th percentile in the composite score.',
     category: 'SCREENER',
   },
   {
-    id: 'scr-profitability-source',
-    term: 'Profitability Source',
+    id: 'scr-flag-spike',
+    term: 'SPIKE (Revenue Spike)',
     definition:
-      'Indicates whether the operating profitability gate was verified via Reported Operating Margin (> 0) or the controlled Net Margin fallback (> 0) when operating margin was omitted by the provider.',
+      'Revenue grew more than 500% year over year. This often comes from a very small starting point or a one-time payment, so check the financial statements before relying on the growth rate.',
     category: 'SCREENER',
   },
   {
-    id: 'scr-anomaly-flags',
-    term: 'Anomaly Flags',
+    id: 'scr-flag-turn',
+    term: 'TURN (Turned Profitable)',
     definition:
-      'Contextual badges highlighting unusual conditions: "EXTREME GROWTH" (YoY revenue growth >= 100%) and "TURNAROUND" (operating margin turnaround from negative in the prior year to positive in the current year).',
+      'Turned profitable: operating margin was negative in the prior fiscal year and positive in this one, so growth and margin figures may look stronger than the company\'s longer record.',
+    category: 'SCREENER',
+  },
+  {
+    id: 'scr-flag-net',
+    term: 'NET (Net Margin Fallback)',
+    definition:
+      'Operating margin is not reported for this company, so profitability was confirmed using net margin instead.',
     category: 'SCREENER',
   },
   {
@@ -420,10 +430,24 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
 
 export const PRM_GLOSSARY_TERMS = TERMINAL_GLOSSARY_TERMS;
 
+export type TerminalGlossaryCode = 'PRM' | 'DES' | 'SCR';
+
+export interface TerminalGlossaryTabConfig {
+  code: TerminalGlossaryCode;
+  category: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
+}
+
+export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = [
+  { code: 'PRM', category: 'PORTFOLIO' },
+  { code: 'DES', category: 'FUNDAMENTALS' },
+  { code: 'SCR', category: 'SCREENER' },
+];
+
 export interface TerminalGlossaryModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTermId?: TerminalGlossaryTermId | null;
+  initialCode?: TerminalGlossaryCode;
   title?: string;
   subtitle?: string;
   categoryFilter?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER';
@@ -435,18 +459,37 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
   isOpen,
   onClose,
   initialTermId = null,
+  initialCode,
   title,
   subtitle,
   categoryFilter,
 }) => {
-  const isPrm = categoryFilter === 'PORTFOLIO' || (!categoryFilter && !title);
-  const resolvedTitle = title || (isPrm ? 'Portfolio Risk Glossary' : 'Terminal Financial Glossary');
-  const resolvedSubtitle = subtitle !== undefined ? subtitle : (isPrm ? 'Plain-English definitions for metrics in Portfolio Risk Monitor' : undefined);
+  // Determine initial selected tab:
+  // 1. Explicit initialCode prop if provided
+  // 2. Derive from categoryFilter if provided ('PORTFOLIO' -> 'PRM', 'FUNDAMENTALS' -> 'DES', 'SCREENER' -> 'SCR')
+  // 3. Derive from initialTermId if provided
+  // 4. Fallback to 'PRM'
+  const determineInitialCode = (): TerminalGlossaryCode => {
+    if (initialCode) return initialCode;
+    if (categoryFilter === 'FUNDAMENTALS') return 'DES';
+    if (categoryFilter === 'SCREENER') return 'SCR';
+    if (initialTermId) {
+      const termEntry = TERMINAL_GLOSSARY_TERMS.find((t) => t.id === initialTermId);
+      if (termEntry?.category) {
+        const matchingTab = TERMINAL_GLOSSARY_TABS.find((tab) => tab.category === termEntry.category);
+        if (matchingTab) return matchingTab.code;
+      }
+    }
+    return 'PRM';
+  };
+
+  const [activeCode, setActiveCode] = useState<TerminalGlossaryCode>(determineInitialCode);
   const [query, setQuery] = useState<string>('');
   const [highlightedId, setHighlightedId] = useState<TerminalGlossaryTermId | null>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  // When modal opens or initial props change, sync active tab and clear query/highlight
   useEffect(() => {
     if (!isOpen) {
       setQuery('');
@@ -454,7 +497,21 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
       return;
     }
 
+    // Set initial tab based on caller context
+    const code = determineInitialCode();
+    setActiveCode(code);
+    setQuery('');
+
     if (initialTermId) {
+      // If an initial term was provided, ensure the tab containing that term is active
+      const termEntry = TERMINAL_GLOSSARY_TERMS.find((t) => t.id === initialTermId);
+      if (termEntry?.category) {
+        const matchingTab = TERMINAL_GLOSSARY_TABS.find((tab) => tab.category === termEntry.category);
+        if (matchingTab) {
+          setActiveCode(matchingTab.code);
+        }
+      }
+
       setHighlightedId(initialTermId);
       const timer = setTimeout(() => {
         const el = itemRefs.current[initialTermId];
@@ -470,7 +527,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [isOpen, initialTermId]);
+  }, [isOpen, initialTermId, initialCode, categoryFilter]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -484,18 +541,28 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  // Handle tab switching
+  const handleTabChange = (code: TerminalGlossaryCode) => {
+    setActiveCode(code);
+    setQuery('');
+    setHighlightedId(null);
+  };
+
+  // Resolve active category based on activeCode
+  const activeTabConfig = TERMINAL_GLOSSARY_TABS.find((tab) => tab.code === activeCode) || TERMINAL_GLOSSARY_TABS[0];
+
   const filteredTerms = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let base = TERMINAL_GLOSSARY_TERMS;
-    if (categoryFilter) {
-      base = base.filter((entry) => entry.category === categoryFilter);
-    }
+    const base = TERMINAL_GLOSSARY_TERMS.filter((entry) => entry.category === activeTabConfig.category);
     if (!q) return base;
     return base.filter(
       (entry) =>
         entry.term.toLowerCase().includes(q) || entry.definition.toLowerCase().includes(q)
     );
-  }, [query, categoryFilter]);
+  }, [query, activeTabConfig.category]);
+
+  const resolvedTitle = title || 'QUORIX GLOSSARY';
+  const resolvedSubtitle = subtitle !== undefined ? subtitle : undefined;
 
   if (!isOpen) return null;
 
@@ -540,6 +607,37 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
           </button>
         </div>
 
+        {/* Terminal Code Tab Strip */}
+        <div className="px-4 py-2 border-b border-[#222] bg-[#050505] shrink-0">
+          <div
+            role="tablist"
+            aria-label="Glossary screen sections"
+            className="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap"
+          >
+            {TERMINAL_GLOSSARY_TABS.map((tab) => {
+              const isActive = activeCode === tab.code;
+              return (
+                <button
+                  key={tab.code}
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`glossary-tabpanel-${tab.code}`}
+                  id={`glossary-tab-${tab.code}`}
+                  type="button"
+                  onClick={() => handleTabChange(tab.code)}
+                  className={`px-2.5 py-1 text-xs font-bold font-mono tracking-wider transition-colors cursor-pointer border rounded-xs uppercase ${
+                    isActive
+                      ? 'text-[#38bdf8] border-[#38bdf8] bg-[#38bdf8]/10 shadow-[0_0_8px_rgba(56,189,248,0.2)]'
+                      : 'text-zinc-400 border-transparent hover:text-zinc-200 hover:border-[#333] bg-transparent'
+                  }`}
+                >
+                  {tab.code}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         {/* Search bar */}
         <div className="px-4 py-3 border-b border-[#222] bg-[#080808] shrink-0">
           <div className="relative">
@@ -573,7 +671,12 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
         </div>
 
         {/* Definitions list */}
-        <div className="overflow-y-auto p-4 space-y-2.5">
+        <div
+          role="tabpanel"
+          id={`glossary-tabpanel-${activeCode}`}
+          aria-labelledby={`glossary-tab-${activeCode}`}
+          className="overflow-y-auto p-4 space-y-2.5"
+        >
           {filteredTerms.length === 0 ? (
             <div className="text-xs text-zinc-300 text-center py-6">
               No glossary terms match &ldquo;{query}&rdquo;.

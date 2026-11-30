@@ -6,10 +6,10 @@ import { TERMINAL_GLOSSARY_TERMS, TerminalGlossaryModal } from '../src/component
 
 console.log('--- RUNNING STOCK SCREENER SCREEN COMPONENT & GLOSSARY TEST SUITE ---');
 
-// 1. Verify Glossary contains all 10 required SCREENER terms
-console.log('Test 1: Verify all 10 required SCREENER glossary definitions exist');
+// 1. Verify Glossary contains all 11 required SCREENER terms
+console.log('Test 1: Verify all 11 required SCREENER glossary definitions exist');
 const screenerTerms = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'SCREENER');
-assert.strictEqual(screenerTerms.length, 10, 'Expected exactly 10 SCREENER glossary definitions');
+assert.strictEqual(screenerTerms.length, 11, 'Expected exactly 11 SCREENER glossary definitions');
 
 const termIds = screenerTerms.map((t) => t.id);
 const expectedTermIds = [
@@ -20,8 +20,9 @@ const expectedTermIds = [
   'scr-altman-z',
   'scr-percentile',
   'scr-factors-present',
-  'scr-profitability-source',
-  'scr-anomaly-flags',
+  'scr-flag-spike',
+  'scr-flag-turn',
+  'scr-flag-net',
   'scr-period-end',
 ];
 
@@ -39,12 +40,45 @@ assert.ok(
   !percentileTerm?.definition.includes('1,257') && !percentileTerm?.definition.includes('eligible operating company population with valid data'),
   'Factor percentile must NOT include specific factor population counts'
 );
-console.log('✓ Test 1 passed: All 10 SCREENER glossary entries verified with plain-English Factor Percentile definition.');
+
+// Verify SPIKE definition and 500% threshold
+const spikeTerm = screenerTerms.find((t) => t.id === 'scr-flag-spike');
+assert.ok(
+  spikeTerm?.definition.includes('Revenue grew more than 500% year over year'),
+  'SPIKE definition must state > 500% threshold exactly'
+);
+assert.ok(!spikeTerm?.definition.includes('100%'), 'SPIKE definition must NOT reference 100%');
+
+// Verify TURN definition
+const turnTerm = screenerTerms.find((t) => t.id === 'scr-flag-turn');
+assert.ok(
+  turnTerm?.definition.includes('Turned profitable: operating margin was negative in the prior fiscal year and positive in this one'),
+  'TURN definition must explain turned profitable'
+);
+
+// Verify NET definition
+const netTerm = screenerTerms.find((t) => t.id === 'scr-flag-net');
+assert.ok(
+  netTerm?.definition.includes('Operating margin is not reported for this company, so profitability was confirmed using net margin instead'),
+  'NET definition must explain net margin fallback'
+);
+
+// Verify Factors Present definition
+const factorsPresentTerm = screenerTerms.find((t) => t.id === 'scr-factors-present');
+assert.ok(
+  factorsPresentTerm?.definition.includes('Shows how many of the 4 screening factors are available for the company'),
+  'Factors Present definition must explain 4/4 vs 3/4'
+);
+assert.ok(
+  !factorsPresentTerm?.definition.toLowerCase().includes('flag'),
+  'Factors Present must NOT describe 3/4 as a flag'
+);
+console.log('✓ Test 1 passed: All 11 SCREENER glossary entries verified with plain-English Factor Percentile and anomaly flags definitions.');
 
 // 2. Test Glossary Modal Presentation (SCR vs PRM)
 console.log('Test 2: Verify SCR vs PRM Glossary Modal titles and subtitles');
 {
-  // SCR Glossary Modal
+  // SCR Glossary Modal with explicit title override
   const scrModalHtml = renderToStaticMarkup(
     React.createElement(TerminalGlossaryModal, {
       isOpen: true,
@@ -53,13 +87,13 @@ console.log('Test 2: Verify SCR vs PRM Glossary Modal titles and subtitles');
       categoryFilter: 'SCREENER',
     })
   );
-  assert.ok(scrModalHtml.includes('Stock Screener Glossary'), 'Expected modal title "Stock Screener Glossary"');
+  assert.ok(scrModalHtml.includes('Stock Screener Glossary'), 'Expected modal title "Stock Screener Glossary" when title prop passed');
   assert.ok(
     !scrModalHtml.includes('Definitions and methodology for Quality Growth factor scoring'),
     'SCR glossary description line must be removed'
   );
 
-  // PRM Glossary Modal
+  // PRM Glossary Modal with shared QUORIX GLOSSARY title
   const prmModalHtml = renderToStaticMarkup(
     React.createElement(TerminalGlossaryModal, {
       isOpen: true,
@@ -67,13 +101,17 @@ console.log('Test 2: Verify SCR vs PRM Glossary Modal titles and subtitles');
       categoryFilter: 'PORTFOLIO',
     })
   );
-  assert.ok(prmModalHtml.includes('Portfolio Risk Glossary'), 'PRM glossary modal must retain "Portfolio Risk Glossary" title');
+  assert.ok(prmModalHtml.includes('QUORIX GLOSSARY'), 'PRM glossary modal must display standardized "QUORIX GLOSSARY" title');
   assert.ok(
-    prmModalHtml.includes('Plain-English definitions for metrics in Portfolio Risk Monitor'),
-    'PRM glossary modal must retain its subtitle'
+    !prmModalHtml.includes('Portfolio Risk Glossary'),
+    'PRM-specific title "Portfolio Risk Glossary" must be removed'
+  );
+  assert.ok(
+    !prmModalHtml.includes('Plain-English definitions for metrics in Portfolio Risk Monitor'),
+    'PRM glossary modal must NOT contain PRM-specific subtitle'
   );
 }
-console.log('✓ Test 2 passed: SCR glossary modal title/subtitle and PRM subtitle preserved.');
+console.log('✓ Test 2 passed: Standardized QUORIX GLOSSARY header verified.');
 
 // 3. Test initial render markup of StockScreenerScreen
 console.log('Test 3: Render StockScreenerScreen markup');
