@@ -432,6 +432,19 @@ test('InstitutionalActivityScreen renders clean header without PROVIDER: 3SPREAD
   // Metadata/Refresh row remains preserved separately as icon-only button
   assert.match(html, /aria-label="Refresh institutional data"/);
   assert.match(html, /<svg[^>]*class="[^"]*lucide-refresh-cw/);
+
+  // Redundant ISSUER / CUSIP column removed from Holdings table header
+  assert.doesNotMatch(
+    html,
+    /<th[^>]*>Issuer \/ CUSIP<\/th>/,
+    'Institutional Holdings table must not render redundant Issuer / CUSIP column header'
+  );
+  // Quick ticker pill for selected ticker is rendered and highlighted
+  assert.match(
+    html,
+    /<button[^>]*class="[^"]*text-\[#3498db\][^"]*"[^>]*>AAPL<\/button>/,
+    'Selected stock ticker must remain selected in the quick ticker selector'
+  );
 });
 
 test('formatHoldingsLimitationsNotice simplifies top-500 notice and removes prior-period explanatory text', () => {

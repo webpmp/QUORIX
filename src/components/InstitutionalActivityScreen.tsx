@@ -1123,7 +1123,6 @@ export default function InstitutionalActivityScreen({
                       <thead className="sticky top-0 bg-[#0d0d0d] border-b border-[#333] text-xs text-zinc-300 uppercase select-none z-10">
                         <tr>
                           <th className="py-2 px-2.5 font-bold">Investor / Fund</th>
-                          <th className="py-2 px-2.5 font-bold">Issuer / CUSIP</th>
                           <th className="py-2 px-2.5 font-bold text-right">Shares Held</th>
                           <th className="py-2 px-2.5 font-bold text-right">Value (USD)</th>
                           <th className="py-2 px-2.5 font-bold text-right">Port %</th>
@@ -1139,7 +1138,7 @@ export default function InstitutionalActivityScreen({
                           const safeUrl = getSafeExternalUrl(row.sourceUrl);
                           return (
                             <tr key={row.id} className="hover:bg-[#101010] transition-colors">
-                              <td className="py-2 px-2.5 max-w-[230px]">
+                              <td className="py-2 px-2.5 max-w-[280px]">
                                 <button
                                   type="button"
                                   onClick={() => openInvestorProfileFromTable(row.managerCik)}
@@ -1149,16 +1148,6 @@ export default function InstitutionalActivityScreen({
                                   {row.managerName}
                                 </button>
                                 <span className="text-xs text-zinc-300">CIK {row.managerCik}</span>
-                              </td>
-                              <td className="py-2 px-2.5 max-w-[180px]">
-                                <div className="text-zinc-200 truncate font-semibold" title={row.issuerName}>
-                                  {row.ticker ? `${row.ticker} · ` : ''}
-                                  {row.issuerName}
-                                </div>
-                                <div className="text-xs text-zinc-300">
-                                  {row.cusip}
-                                  {row.titleOfClass ? ` · ${row.titleOfClass}` : ''}
-                                </div>
                               </td>
                               <td className="py-2 px-2.5 text-right text-zinc-100 font-semibold">
                                 {row.shares.toLocaleString('en-US')}
