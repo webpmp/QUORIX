@@ -196,18 +196,30 @@ export function filterClosedDetectionBars(
  * Pure helper that maps each detection bar to its corresponding bar in the displayed `history` by timestamp.
  *
  * Rules:
- * - If exact timestamp match exists, returns that displayed index.
- * - If displayed series is evenly sampled, snaps to the nearest displayed bar within a tolerance of:
- *   Math.max(toleranceSeconds, intervalSeconds * 0.75).
- * - If no displayed bar is within tolerance, returns null (detection bar is outside the visible chart window).
+ * - Candlestick patterns draw ONLY where a detection bar matches a displayed candle by EXACT timestamp.
+ * - When exactMatchOnly is true (default for candlestick patterns), snapping is removed.
+ * - When exactMatchOnly is false, snaps to the nearest displayed bar within tolerance.
+ * - Returns the displayed index if matched, or null otherwise.
  */
 export function mapDetectionBarToDisplayIndex(
   detectionTimestamp: number,
   displayBars: DisplayBar[],
   interval = '1h',
+  exactMatchOnly = true,
   customToleranceSec?: number
 ): number | null {
   if (!displayBars || displayBars.length === 0 || !Number.isFinite(detectionTimestamp)) {
+    return null;
+  }
+
+  for (let i = 0; i < displayBars.length; i++) {
+    const dTs = displayBars[i].timestamp;
+    if (dTs === detectionTimestamp) {
+      return i; // Exact timestamp match
+    }
+  }
+
+  if (exactMatchOnly) {
     return null;
   }
 
@@ -222,9 +234,6 @@ export function mapDetectionBarToDisplayIndex(
     if (typeof dTs !== 'number' || !Number.isFinite(dTs)) continue;
 
     const diff = Math.abs(dTs - detectionTimestamp);
-    if (diff === 0) {
-      return i; // Exact match found
-    }
     if (diff < minDiff && diff <= tolerance) {
       minDiff = diff;
       closestIndex = i;

@@ -120,20 +120,23 @@ test('Stage 0: filterClosedDetectionBars excludes closing snapshot markers and i
   assert.equal(filtered[1].timestamp, 2000);
 });
 
-test('Stage 0: mapDetectionBarToDisplayIndex maps exact timestamps and snaps within tolerance', () => {
+test('Stage 0: mapDetectionBarToDisplayIndex maps exact timestamps and respects exactMatchOnly', () => {
   const displayBars: DisplayBar[] = [
     { date: '10:00', timestamp: 1000, open: 10, high: 12, low: 9, close: 11, volume: 100 },
     { date: '11:00', timestamp: 2000, open: 11, high: 13, low: 10, close: 12, volume: 100 },
     { date: '12:00', timestamp: 3000, open: 12, high: 14, low: 11, close: 13, volume: 100 },
   ];
 
-  // 1. Exact match
-  assert.equal(mapDetectionBarToDisplayIndex(2000, displayBars, '1h'), 1);
+  // 1. Exact match with exactMatchOnly=true
+  assert.equal(mapDetectionBarToDisplayIndex(2000, displayBars, '1h', true), 1);
 
-  // 2. Nearest snap within tolerance (diff 100s with tolerance 2700s for 1h)
-  assert.equal(mapDetectionBarToDisplayIndex(2100, displayBars, '1h'), 1);
-  assert.equal(mapDetectionBarToDisplayIndex(2900, displayBars, '1h'), 2);
+  // 2. Non-exact match returns null when exactMatchOnly=true
+  assert.equal(mapDetectionBarToDisplayIndex(2100, displayBars, '1h', true), null);
 
-  // 3. Out of range / beyond tolerance
-  assert.equal(mapDetectionBarToDisplayIndex(99999, displayBars, '1h'), null);
+  // 3. Nearest snap within tolerance when exactMatchOnly=false (diff 100s with tolerance 2700s for 1h)
+  assert.equal(mapDetectionBarToDisplayIndex(2100, displayBars, '1h', false), 1);
+  assert.equal(mapDetectionBarToDisplayIndex(2900, displayBars, '1h', false), 2);
+
+  // 4. Out of range / beyond tolerance
+  assert.equal(mapDetectionBarToDisplayIndex(99999, displayBars, '1h', false), null);
 });

@@ -8,13 +8,129 @@ export interface DisplayMappedPattern {
   displayEndIndex: number;
 }
 
-interface PatternOverlayLayerProps {
+export interface PatternOverlayLayerProps {
   mappedPatterns: DisplayMappedPattern[];
   displayBars: DisplayBar[];
   detectionBars: DetectionBar[];
   getX: (index: number) => number;
   getY: (price: number) => number;
   candleWidth: number;
+  plotLeft?: number;
+  plotRight?: number;
+  plotTop?: number;
+  plotBottom?: number;
+}
+
+export const SHORT_PATTERN_NAMES: Record<string, string> = {
+  three_white_soldiers: '3 SOLDIERS',
+  three_black_crows: '3 CROWS',
+  bullish_engulfing: 'BULL ENGULF',
+  bearish_engulfing: 'BEAR ENGULF',
+  morning_star: 'MORNING STAR',
+  evening_star: 'EVENING STAR',
+  hammer: 'HAMMER',
+  inverted_hammer: 'INV HAMMER',
+  hanging_man: 'HANG MAN',
+  shooting_star: 'SHOOT STAR',
+  doji: 'DOJI',
+};
+
+export interface LabelPlacement {
+  text: string;
+  x: number;
+  y: number;
+  textAnchor: 'start' | 'middle' | 'end';
+  renderLabel: boolean;
+}
+
+/**
+ * Pure layout calculation for placing a pattern text label inside plot bounds.
+ * Handles clamping, anchor switching at left/right edges, vertical flipping, and overlap culling.
+ */
+export function computePatternLabelPlacement(params: {
+  text: string;
+  candleX: number;
+  markerY: number;
+  isBullish: boolean;
+  glyphSize: number;
+  plotLeft: number;
+  plotRight: number;
+  plotTop: number;
+  plotBottom: number;
+  existingLabels?: Array<{ left: number; right: number; top: number; bottom: number }>;
+}): LabelPlacement {
+  const {
+    text,
+    candleX,
+    markerY,
+    isBullish,
+    glyphSize,
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+    existingLabels = [],
+  } = params;
+
+  const estimatedWidth = text.length * 5.7; // ~5.7px per char for 9.5px monospace
+  const halfWidth = estimatedWidth / 2;
+  const labelHeight = 11;
+
+  // 1. Determine natural Y position (bullish labels below marker, bearish above marker)
+  let y = isBullish ? markerY + glyphSize + 9 : markerY - glyphSize - 4;
+
+  // 2. Check vertical bounds; if crossing top or bottom, flip to opposite side
+  if (y + 2 > plotBottom) {
+    // Flip above
+    y = markerY - glyphSize - 4;
+  } else if (y - labelHeight < plotTop) {
+    // Flip below
+    y = markerY + glyphSize + 9;
+  }
+
+  // If still crossing vertical bounds after flip, drop label
+  if (y - labelHeight < plotTop || y + 2 > plotBottom) {
+    return { text, x: candleX, y, textAnchor: 'middle', renderLabel: false };
+  }
+
+  // 3. Horizontal placement & anchor switching
+  let textAnchor: 'start' | 'middle' | 'end' = 'middle';
+  let x = candleX;
+  let left = candleX - halfWidth;
+  let right = candleX + halfWidth;
+
+  if (left < plotLeft + 2) {
+    // Near left edge: anchor start
+    textAnchor = 'start';
+    x = Math.max(plotLeft + 2, candleX - glyphSize);
+    left = x;
+    right = x + estimatedWidth;
+  } else if (right > plotRight - 2) {
+    // Near right edge: anchor end
+    textAnchor = 'end';
+    x = Math.min(plotRight - 2, candleX + glyphSize);
+    right = x;
+    left = x - estimatedWidth;
+  }
+
+  const top = y - labelHeight;
+  const bottom = y + 2;
+
+  // 4. Overlap check with already placed labels (drop if colliding)
+  const collides = existingLabels.some((box) => {
+    return !(
+      right < box.left - 4 ||
+      left > box.right + 4 ||
+      bottom < box.top - 2 ||
+      top > box.bottom + 2
+    );
+  });
+
+  if (collides) {
+    return { text, x, y, textAnchor, renderLabel: false };
+  }
+
+  return { text, x, y, textAnchor, renderLabel: true };
 }
 
 export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
@@ -23,6 +139,10 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   getX,
   getY,
   candleWidth,
+  plotLeft = 74,
+  plotRight = 74 + 500,
+  plotTop = 18,
+  plotBottom = 18 + 240,
 }) => {
   if (mappedPatterns.length === 0 || displayBars.length === 0) {
     return null;
@@ -36,31 +156,58 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     return b.displayEndIndex - a.displayEndIndex;
   });
 
-  const labeledPatternIds = new Set<string>();
-  const occupiedLabelPositions: Array<{ x: number; y: number }> = [];
+  const labelPlacements = new Map<string, LabelPlacement>();
+  const placedBoxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+  let labeledCount = 0;
 
   for (const item of sortedForLabels) {
-    if (labeledPatternIds.size >= 6) break;
+    if (labeledCount >= 6) break;
 
     const bar = displayBars[item.displayEndIndex];
     if (!bar) continue;
 
     const x = getX(item.displayEndIndex);
-    const y =
-      item.pattern.sentiment === 'bullish'
-        ? getY(bar.low) + 16
-        : item.pattern.sentiment === 'bearish'
-        ? getY(bar.high) - 16
-        : getY((bar.high + bar.low) / 2) - 16;
+    const isBullish = item.pattern.sentiment === 'bullish';
+    const isBearish = item.pattern.sentiment === 'bearish';
+    const highY = getY(bar.high);
+    const lowY = getY(bar.low);
+    const markerY = isBullish ? lowY + 7 : isBearish ? highY - 7 : (highY + lowY) / 2;
+    const glyphSize = Math.max(4, Math.min(6, Math.floor(candleWidth * 0.6)));
 
-    // Check collision with already placed labels (drop if within 40px x and 15px y)
-    const collides = occupiedLabelPositions.some(
-      (pos) => Math.abs(pos.x - x) < 42 && Math.abs(pos.y - y) < 14
-    );
+    const shortName = SHORT_PATTERN_NAMES[item.pattern.key] || item.pattern.name.toUpperCase();
 
-    if (!collides) {
-      labeledPatternIds.add(item.pattern.id);
-      occupiedLabelPositions.push({ x, y });
+    const placement = computePatternLabelPlacement({
+      text: shortName,
+      candleX: x,
+      markerY,
+      isBullish,
+      glyphSize,
+      plotLeft,
+      plotRight,
+      plotTop,
+      plotBottom,
+      existingLabels: placedBoxes,
+    });
+
+    if (placement.renderLabel) {
+      labelPlacements.set(item.pattern.id, placement);
+      const estWidth = shortName.length * 5.7;
+      let bLeft = placement.x - estWidth / 2;
+      let bRight = placement.x + estWidth / 2;
+      if (placement.textAnchor === 'start') {
+        bLeft = placement.x;
+        bRight = placement.x + estWidth;
+      } else if (placement.textAnchor === 'end') {
+        bRight = placement.x;
+        bLeft = placement.x - estWidth;
+      }
+      placedBoxes.push({
+        left: bLeft,
+        right: bRight,
+        top: placement.y - 11,
+        bottom: placement.y + 2,
+      });
+      labeledCount++;
     }
   }
 
@@ -68,6 +215,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     <g className="gp-patterns-overlay pointer-events-none select-none">
       {mappedPatterns.map((item) => {
         const { pattern, displayStartIndex, displayEndIndex } = item;
+        // Anchored on the LAST candle of the pattern (the confirming bar)
         const targetBar = displayBars[displayEndIndex];
         if (!targetBar) return null;
 
@@ -77,19 +225,17 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
         const isNeutral = pattern.sentiment === 'neutral';
 
         const color = isBullish ? '#00ff00' : isBearish ? '#ff4444' : '#eab308';
-        const shouldShowLabel = labeledPatternIds.has(pattern.id);
+        const placement = labelPlacements.get(pattern.id);
 
-        // Marker positions: bullish below signal low, bearish above signal high
         const highY = getY(targetBar.high);
         const lowY = getY(targetBar.low);
 
         const markerY = isBullish ? lowY + 7 : isBearish ? highY - 7 : (highY + lowY) / 2;
-
         const glyphSize = Math.max(4, Math.min(6, Math.floor(candleWidth * 0.6)));
 
         return (
           <g key={pattern.id}>
-            {/* Multi-candle span bracket/underline */}
+            {/* Multi-candle span bracket/underline spanning from first to last candle */}
             {displayEndIndex > displayStartIndex && (
               (() => {
                 const startX = getX(displayStartIndex);
@@ -124,7 +270,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
               />
             )}
 
-            {/* Glyph: Neutral small diamond/circle */}
+            {/* Glyph: Neutral small circle */}
             {isNeutral && (
               <circle
                 cx={x}
@@ -134,19 +280,19 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
               />
             )}
 
-            {/* Compact text badge if within 6-label cap */}
-            {shouldShowLabel && (
+            {/* Compact clamped text badge if rendered */}
+            {placement && placement.renderLabel && (
               <text
-                x={x}
-                y={isBullish ? markerY + glyphSize + 9 : markerY - glyphSize - 4}
-                textAnchor="middle"
+                x={placement.x}
+                y={placement.y}
+                textAnchor={placement.textAnchor}
                 fill={color}
                 fontSize="9.5"
                 fontFamily="monospace"
                 fontWeight="bold"
                 className="pointer-events-none"
               >
-                {pattern.name.toUpperCase()}
+                {placement.text}
               </text>
             )}
           </g>

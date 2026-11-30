@@ -573,10 +573,11 @@ export default function ChartWidget({
       const endBar = detectionBars[pat.endIndex];
       if (!startBar || !endBar) continue;
 
-      const displayStartIndex = mapDetectionBarToDisplayIndex(startBar.timestamp, history, interval);
-      const displayEndIndex = mapDetectionBarToDisplayIndex(endBar.timestamp, history, interval);
+      // Candlestick patterns draw only where a detection bar matches a displayed candle by exact timestamp
+      const displayStartIndex = mapDetectionBarToDisplayIndex(startBar.timestamp, history, interval, true);
+      const displayEndIndex = mapDetectionBarToDisplayIndex(endBar.timestamp, history, interval, true);
 
-      // Only draw patterns whose signal/end bar falls inside the visible chart window
+      // Only draw patterns whose signal/end bar matches an exact displayed candle in the visible window
       if (displayEndIndex !== null) {
         mapped.push({
           pattern: pat,
@@ -2758,6 +2759,10 @@ export default function ChartWidget({
                   getX={getPriceVolX}
                   getY={getY}
                   candleWidth={candleWidth}
+                  plotLeft={priceVolPaddingLeft}
+                  plotRight={width - paddingRight}
+                  plotTop={pricePaddingTop}
+                  plotBottom={pricePaddingTop + priceAdjHeight}
                 />
               )}
             </g>

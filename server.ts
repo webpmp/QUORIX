@@ -3296,18 +3296,20 @@ app.get("/api/market/history", async (req, res) => {
       "1M": { yfInterval: "1d", yfRange: "6mo", windowSeconds: 31 * 24 * 60 * 60, todayOnly: false, maxBars: 35 },
     };
 
-    // Detection series configurations: un-sampled contiguous bars at interval granularity (120-200 bars)
+    // Detection series configurations: un-sampled contiguous bars at the SAME granularity as the displayed candles (120-180 bars)
+    // 5m view -> 1-minute bars; 15m view -> 1-minute bars; 30m view -> 1-minute bars; 1h view -> 2-minute bars;
+    // 1D view -> 15-minute bars; 1W view -> 1-hour (60m) bars; 1M view -> 1-day daily bars.
     const detectionIntervalMap: Record<
       string,
       { yfInterval: string; yfRange: string; bucketSec: number; targetBars: number }
     > = {
-      "5m": { yfInterval: "5m", yfRange: "1mo", bucketSec: 5 * 60, targetBars: 180 },
-      "15m": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
-      "30m": { yfInterval: "30m", yfRange: "1mo", bucketSec: 30 * 60, targetBars: 180 },
-      "1h": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
-      "1D": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
-      "1W": { yfInterval: "1wk", yfRange: "2y", bucketSec: 7 * 24 * 60 * 60, targetBars: 104 },
-      "1M": { yfInterval: "1mo", yfRange: "10y", bucketSec: 31 * 24 * 60 * 60, targetBars: 120 },
+      "5m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "15m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "30m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "1h": { yfInterval: "2m", yfRange: "5d", bucketSec: 120, targetBars: 180 },
+      "1D": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
+      "1W": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
+      "1M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
     };
 
     const cfg = isDetection

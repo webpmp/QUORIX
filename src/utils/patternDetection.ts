@@ -26,8 +26,12 @@ export interface CandlestickConfig {
   hammerMaxOppositeWickRatio: number;
   /** Max body ratio for Hammer / Hanging Man */
   hammerMaxBodyRatio: number;
-  /** Number of bars looked back to determine trend context */
+  /** Number of bars looked back to determine trend context (default: 5) */
   trendLookback: number;
+  /** Multiplier of ATR(14) required over the trend lookback window (default: 1.0) */
+  trendAtrMultiplier: number;
+  /** Lookback period for ATR volatility calculation (default: 14) */
+  atrPeriod: number;
   /** Star pattern gap ratio */
   starMinGapRatio: number;
 }
@@ -38,40 +42,81 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   hammerMinWickRatio: 0.60,
   hammerMaxOppositeWickRatio: 0.15,
   hammerMaxBodyRatio: 0.35,
-  trendLookback: 4,
+  trendLookback: 5,
+  trendAtrMultiplier: 1.0,
+  atrPeriod: 14,
   starMinGapRatio: 0.05,
 };
 
 /**
+ * Computes Average True Range over `period` bars strictly before `atIndex`.
+ * No look-ahead: only examines bars prior to `atIndex`.
+ * Returns null if fewer than `period` bars are available (warmup protection).
+ */
+export function computePriorATR(
+  bars: DetectionBar[],
+  atIndex: number,
+  period = DEFAULT_CANDLESTICK_CONFIG.atrPeriod
+): number | null {
+  if (atIndex < period || atIndex <= 0) return null;
+
+  // Need true ranges for the period bars immediately preceding atIndex:
+  // indices: [atIndex - period, atIndex - 1]
+  const startIndex = atIndex - period;
+  let trSum = 0;
+
+  for (let i = startIndex; i < atIndex; i++) {
+    const curr = bars[i];
+    const prev = i > 0 ? bars[i - 1] : null;
+
+    const tr = prev
+      ? Math.max(
+          curr.high - curr.low,
+          Math.abs(curr.high - prev.close),
+          Math.abs(curr.low - prev.close)
+        )
+      : curr.high - curr.low;
+
+    trSum += tr;
+  }
+
+  return trSum / period;
+}
+
+/**
  * Determines trend direction across a preceding lookback slice strictly before `atIndex`.
- * Returns 'uptrend', 'downtrend', or 'sideways'.
- * No look-ahead: only examines bars from `atIndex - lookback` to `atIndex - 1`.
+ * Volatility-relative rule:
+ * - Uptrend: close[atIndex - 1] - close[atIndex - 1 - lookback] >= trendAtrMultiplier * ATR(14)
+ * - Downtrend: close[atIndex - 1 - lookback] - close[atIndex - 1] >= trendAtrMultiplier * ATR(14)
+ * - Sideways: net close change is less than 1.0x ATR(14), or insufficient warmup bars.
+ * No look-ahead: only examines bars prior to `atIndex`.
  */
 export function getPrecedingTrend(
   bars: DetectionBar[],
   atIndex: number,
-  lookback = DEFAULT_CANDLESTICK_CONFIG.trendLookback
+  lookback = DEFAULT_CANDLESTICK_CONFIG.trendLookback,
+  atrMultiplier = DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier,
+  atrPeriod = DEFAULT_CANDLESTICK_CONFIG.atrPeriod
 ): 'uptrend' | 'downtrend' | 'sideways' {
-  if (atIndex < lookback || atIndex <= 0) return 'sideways';
+  // Required warmup: at least atrPeriod + lookback bars
+  const requiredBars = Math.max(atrPeriod, lookback);
+  if (atIndex < requiredBars || atIndex <= 0) return 'sideways';
 
-  const startIdx = atIndex - lookback;
+  const atr = computePriorATR(bars, atIndex, atrPeriod);
+  if (atr === null || atr <= 0) return 'sideways';
+
+  const startIdx = atIndex - 1 - lookback;
+  if (startIdx < 0) return 'sideways';
+
   const startClose = bars[startIdx].close;
   const endClose = bars[atIndex - 1].close;
+  const netChange = endClose - startClose;
+  const threshold = atr * atrMultiplier;
 
-  let higherCloses = 0;
-  let lowerCloses = 0;
-
-  for (let i = startIdx + 1; i < atIndex; i++) {
-    if (bars[i].close > bars[i - 1].close) higherCloses++;
-    else if (bars[i].close < bars[i - 1].close) lowerCloses++;
-  }
-
-  const netSlope = (endClose - startClose) / Math.max(startClose, 0.0001);
-
-  if (netSlope > 0.003 && higherCloses >= lowerCloses) {
+  if (netChange >= threshold) {
     return 'uptrend';
   }
-  if (netSlope < -0.003 && lowerCloses >= higherCloses) {
+  if (-netChange >= threshold) {
     return 'downtrend';
   }
   return 'sideways';
@@ -118,7 +163,13 @@ export function detectCandlestickPatterns(
 
     const avgRange = getRecentAvgRange(bars, i, 10);
     const passesSizeFilter = avgRange <= 0 || range >= avgRange * config.minRangeRatio;
-    const preTrend = getPrecedingTrend(bars, i, config.trendLookback);
+    const preTrend = getPrecedingTrend(
+      bars,
+      i,
+      config.trendLookback,
+      config.trendAtrMultiplier,
+      config.atrPeriod
+    );
 
     // -------------------------------------------------------------
     // 1. DOJI (Neutral / Weak Reversal, low confidence)
