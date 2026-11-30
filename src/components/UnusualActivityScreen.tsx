@@ -767,7 +767,7 @@ export default function UnusualActivityScreen({
         {isLoading && !scanData ? (
           <div className="flex flex-col items-center justify-center h-64 gap-2 text-zinc-300 font-mono">
             <RefreshCw className="w-5 h-5 animate-spin text-[#ff9900]" />
-            <span>INITIALIZING CONSOLIDATED MARKET SCANNER...</span>
+            <span>LOADING DATA...</span>
           </div>
         ) : errorMessage && (!scanData?.signals || filteredCandidates.length === 0) ? (
           <div className="flex flex-col items-center justify-center h-64 gap-2 text-zinc-300 font-mono p-4 text-center">
