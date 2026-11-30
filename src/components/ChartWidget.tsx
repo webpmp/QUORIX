@@ -3029,7 +3029,7 @@ export default function ChartWidget({
             </defs>
           </svg>
           <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
               <span className="text-zinc-300">PRICE HISTORY</span>
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
@@ -3085,7 +3085,7 @@ export default function ChartWidget({
               )}
               {showPatterns && chartType === 'candle' && hoveredPattern && (
                 <span
-                  className={`px-1.5 py-0.5 rounded text-xs font-bold whitespace-nowrap shrink-0 ${
+                  className={`px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 ${
                     hoveredPattern.pattern.sentiment === 'bullish'
                       ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
                       : hoveredPattern.pattern.sentiment === 'bearish'
