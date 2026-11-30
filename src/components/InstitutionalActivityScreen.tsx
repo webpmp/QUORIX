@@ -5,14 +5,10 @@ import {
   AlertCircle,
   ArrowUpDown,
   Building2,
-  TrendingUp,
-  Activity,
-  Briefcase,
   ExternalLink,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  Compass,
 } from 'lucide-react';
 import type {
   InstitutionalAccumulationRow,
@@ -40,7 +36,6 @@ import CongressionalTradingPanel, {
 } from './CongressionalTradingPanel';
 import TerminalSelect from './TerminalSelect';
 import CompanyLogo from './CompanyLogo';
-import { Landmark } from 'lucide-react';
 
 interface InstitutionalActivityScreenProps {
   selectedTicker: string;
@@ -781,14 +776,15 @@ export default function InstitutionalActivityScreen({
               type="button"
               onClick={handleGlobalRefresh}
               disabled={isAnyLoading}
-              className={`ml-1 px-2 py-1 rounded border text-xs font-bold uppercase transition-all cursor-pointer inline-flex items-center gap-1 ${
+              aria-label={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+              title={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+              className={`ml-1 p-1 rounded border transition-all cursor-pointer inline-flex items-center justify-center ${
                 isAnyLoading
                   ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900] cursor-not-allowed opacity-90'
                   : 'bg-black border-[#333] hover:border-[#ff9900] hover:text-[#ff9900] text-zinc-300'
               }`}
             >
-              <RefreshCw size={10} className={isAnyLoading ? 'animate-spin' : ''} />
-              <span>{isAnyLoading ? 'REFRESHING' : 'REFRESH'}</span>
+              <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
             </button>
           </div>
         </div>
@@ -799,28 +795,26 @@ export default function InstitutionalActivityScreen({
         <div className="flex items-center gap-1.5 overflow-x-auto">
           {(
             [
-              { id: 'HOLDINGS', label: 'INSTITUTIONAL HOLDINGS', icon: Briefcase },
-              { id: 'ACCUMULATION', label: 'ACCUMULATION SCREENER', icon: TrendingUp },
-              { id: 'INVESTORS', label: 'INVESTOR PROFILES', icon: Building2 },
-              { id: 'CHANGES', label: 'POSITION CHANGES', icon: Activity },
-              { id: 'SECTOR_ROTATION', label: 'SECTOR ROTATION', icon: Compass },
-              { id: 'CONGRESS', label: 'CONGRESS', icon: Landmark },
+              { id: 'HOLDINGS', label: 'INSTITUTIONAL HOLDINGS' },
+              { id: 'ACCUMULATION', label: 'ACCUMULATION SCREENER' },
+              { id: 'INVESTORS', label: 'INVESTOR PROFILES' },
+              { id: 'CHANGES', label: 'POSITION CHANGES' },
+              { id: 'SECTOR_ROTATION', label: 'SECTOR ROTATION' },
+              { id: 'CONGRESS', label: 'CONGRESS' },
             ] as const
           ).map((tab) => {
-            const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => handleSetActiveTab(tab.id)}
-                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
+                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   isActive
                     ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
                     : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
                 }`}
               >
-                <Icon size={11} />
                 <span>{tab.label}</span>
               </button>
             );

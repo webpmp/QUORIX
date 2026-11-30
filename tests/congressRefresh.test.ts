@@ -35,7 +35,7 @@ const sampleTrade = {
   filingUrl: 'https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20012345.pdf',
 };
 
-test('Refresh Lifecycle: Button shows REFRESH in idle state with standard styling', () => {
+test('Refresh Lifecycle: Button shows icon-only refresh with aria-label in idle state', () => {
   const html = renderToStaticMarkup(
     React.createElement(InstitutionalActivityScreen, {
       selectedTicker: 'AAPL',
@@ -44,8 +44,10 @@ test('Refresh Lifecycle: Button shows REFRESH in idle state with standard stylin
     })
   );
 
-  assert.ok(html.includes('>REFRESH<'), 'Expected button text to be REFRESH when idle');
-  assert.ok(!html.includes('>REFRESHING<'), 'Should not display REFRESHING when idle');
+  assert.ok(html.includes('aria-label="Refresh institutional data"'), 'Expected refresh button to have accessible aria-label');
+  assert.ok(html.includes('title="Refresh institutional data"'), 'Expected refresh button to have title tooltip');
+  assert.ok(!html.includes('>REFRESH<'), 'Should not display REFRESH text when icon-only');
+  assert.ok(!html.includes('>REFRESHING<'), 'Should not display REFRESHING text');
 });
 
 test('Progressive Results: Initial available trades render immediately without waiting for background backfill', () => {
@@ -179,11 +181,11 @@ test('Isolation: Congress REFRESH button is type="button" and does not trigger f
     'Expected buttons in InstitutionalActivityScreen to be type="button"'
   );
   // Ensure the refresh button has type="button" specifically
-  const refreshButtonMatch = html.match(/<button[^>]*>[\s\S]*?REFRESH[\s\S]*?<\/button>/);
-  assert.ok(refreshButtonMatch, 'REFRESH button must be present in HTML');
+  const refreshButtonMatch = html.match(/<button[^>]*aria-label="Refresh institutional data"[^>]*>[\s\S]*?<\/button>/);
+  assert.ok(refreshButtonMatch, 'Refresh button must be present in HTML');
   assert.ok(
     refreshButtonMatch[0].includes('type="button"'),
-    'REFRESH button must have type="button" attribute to avoid submitting any ancestor or sibling form'
+    'Refresh button must have type="button" attribute to avoid submitting any ancestor or sibling form'
   );
 });
 

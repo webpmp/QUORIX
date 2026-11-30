@@ -429,8 +429,9 @@ test('InstitutionalActivityScreen renders clean header without PROVIDER: 3SPREAD
     html,
     /Institutional holdings reflect quarterly SEC Form 13F filings via 3spread/
   );
-  // Metadata/Refresh row remains preserved separately
-  assert.match(html, /REFRESH<\/span><\/button>/);
+  // Metadata/Refresh row remains preserved separately as icon-only button
+  assert.match(html, /aria-label="Refresh institutional data"/);
+  assert.match(html, /<svg[^>]*class="[^"]*lucide-refresh-cw/);
 });
 
 test('formatHoldingsLimitationsNotice simplifies top-500 notice and removes prior-period explanatory text', () => {
