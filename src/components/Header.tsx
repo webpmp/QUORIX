@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef, useLayoutEffect } from 'react';
-import { extractRecognizedCommandPrefix, formatCommandInput } from '../utils/commandParser';
+import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
+import { extractRecognizedCommandPrefix, formatCommandInput, COMMAND_DEFINITIONS } from '../utils/commandParser';
 
 interface HeaderProps {
   currentCommand: string;
@@ -8,6 +8,13 @@ interface HeaderProps {
   activeScreen: string;
   tickTime?: string;
   errorMessage?: string | null;
+}
+
+interface TickerSuggestion {
+  symbol: string;
+  name: string;
+  instrumentType: string;
+  exchange: string;
 }
 
 const SEARCH_HISTORY_STORAGE_KEY = 'quorix_search_history_v1';
@@ -50,11 +57,86 @@ export default function Header({
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [historySubmitTick, setHistorySubmitTick] = useState<number>(0);
 
+  // Ticker autocomplete suggestions state
+  const [suggestions, setSuggestions] = useState<TickerSuggestion[]>([]);
+  const [isSuggestionsOpen, setIsSuggestionsOpen] = useState<boolean>(false);
+  const [highlightedSuggestionIndex, setHighlightedSuggestionIndex] = useState<number>(-1);
+
   const historyContainerRef = useRef<HTMLDivElement | null>(null);
+  const suggestionsDropdownRef = useRef<HTMLDivElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const pendingHistorySubmitRef = useRef<boolean>(false);
   const prevCommandRef = useRef<string>(currentCommand);
+  const isUserTypingRef = useRef<boolean>(false);
+
+  // Derive recognized command prefix and ticker query
+  const commandTickerInfo = useMemo(() => {
+    // Autocomplete only triggers during active user typing, not programmatic prefilling or history selection
+    if (!isUserTypingRef.current) return null;
+
+    const prefixMatch = extractRecognizedCommandPrefix(currentCommand);
+    if (!prefixMatch || !prefixMatch.prefix) return null;
+    // Autocomplete only activates when followed by whitespace and a non-empty ticker query
+    if (!prefixMatch.remainder || !/^\s/.test(prefixMatch.remainder)) return null;
+    const tickerQuery = prefixMatch.remainder.trim();
+    if (!tickerQuery) return null;
+    return {
+      prefix: prefixMatch.prefix,
+      commandCode: prefixMatch.commandCode,
+      tickerQuery,
+      remainder: prefixMatch.remainder,
+    };
+  }, [currentCommand]);
+
+  // Live ticker autocomplete using existing /api/market/search
+  useEffect(() => {
+    if (!commandTickerInfo) {
+      setSuggestions([]);
+      setIsSuggestionsOpen(false);
+      setHighlightedSuggestionIndex(-1);
+      return;
+    }
+
+    const q = commandTickerInfo.tickerQuery;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!cancelled && data?.success && Array.isArray(data.results)) {
+          const filtered = data.results
+            .filter((r: any) => r?.supported !== false)
+            .slice(0, 6)
+            .map((r: any) => ({
+              symbol: String(r.symbol || '').toUpperCase(),
+              name: String(r.name || r.symbol || ''),
+              instrumentType: String(r.instrumentType || 'EQUITY'),
+              exchange: String(r.exchange || ''),
+            }));
+
+          setSuggestions(filtered);
+          setIsSuggestionsOpen(filtered.length > 0);
+          setHighlightedSuggestionIndex(-1);
+        } else if (!cancelled) {
+          setSuggestions([]);
+          setIsSuggestionsOpen(false);
+          setHighlightedSuggestionIndex(-1);
+        }
+      } catch {
+        if (!cancelled) {
+          setSuggestions([]);
+          setIsSuggestionsOpen(false);
+          setHighlightedSuggestionIndex(-1);
+        }
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [commandTickerInfo]);
 
   // When a command code is placed into the input programmatically, ensure caret is at the end
   useLayoutEffect(() => {
@@ -79,7 +161,7 @@ export default function Header({
   }, [historySubmitTick, currentCommand]);
 
   useEffect(() => {
-    if (!isHistoryOpen) return;
+    if (!isHistoryOpen && !isSuggestionsOpen) return;
 
     const handleMouseDown = (e: MouseEvent) => {
       if (
@@ -87,18 +169,28 @@ export default function Header({
         !historyContainerRef.current.contains(e.target as Node)
       ) {
         setIsHistoryOpen(false);
+        setIsSuggestionsOpen(false);
+        setHighlightedSuggestionIndex(-1);
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        e.preventDefault();
-        const shouldRefocusInput = Boolean(
-          historyContainerRef.current?.contains(document.activeElement)
-        );
-        setIsHistoryOpen(false);
-        if (shouldRefocusInput) {
-          inputRef.current?.focus();
+        if (isSuggestionsOpen) {
+          e.preventDefault();
+          setIsSuggestionsOpen(false);
+          setHighlightedSuggestionIndex(-1);
+          return;
+        }
+        if (isHistoryOpen) {
+          e.preventDefault();
+          const shouldRefocusInput = Boolean(
+            historyContainerRef.current?.contains(document.activeElement)
+          );
+          setIsHistoryOpen(false);
+          if (shouldRefocusInput) {
+            inputRef.current?.focus();
+          }
         }
       }
     };
@@ -109,7 +201,7 @@ export default function Header({
       document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isHistoryOpen]);
+  }, [isHistoryOpen, isSuggestionsOpen]);
 
   const recordSearchHistory = (rawTerm: string) => {
     const trimmed = rawTerm.trim();
@@ -130,17 +222,54 @@ export default function Header({
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
+    // If a suggestion is actively highlighted, Enter selects it instead of submitting
+    if (
+      isSuggestionsOpen &&
+      highlightedSuggestionIndex >= 0 &&
+      highlightedSuggestionIndex < suggestions.length
+    ) {
+      e.preventDefault();
+      handleSelectSuggestion(suggestions[highlightedSuggestionIndex]);
+      return;
+    }
+
     const trimmed = currentCommand.trim();
     if (trimmed) {
       recordSearchHistory(trimmed);
     }
+    isUserTypingRef.current = false;
     setIsHistoryOpen(false);
+    setIsSuggestionsOpen(false);
+    setSuggestions([]);
+    setHighlightedSuggestionIndex(-1);
     onCommandSubmit(e);
   };
 
+  const handleSelectSuggestion = (opt: TickerSuggestion) => {
+    isUserTypingRef.current = false;
+    const prefixMatch = extractRecognizedCommandPrefix(currentCommand);
+    if (!prefixMatch || !prefixMatch.prefix) return;
+
+    const commandPart = currentCommand.slice(0, prefixMatch.prefix.length);
+    const remainder = currentCommand.slice(prefixMatch.prefix.length);
+    const leadingSpaces = remainder.match(/^\s+/)?.[0] || ' ';
+    const newCommand = `${commandPart}${leadingSpaces}${opt.symbol}`;
+
+    setIsSuggestionsOpen(false);
+    setSuggestions([]);
+    setHighlightedSuggestionIndex(-1);
+    onCommandChange(newCommand);
+    pendingHistorySubmitRef.current = true;
+    setHistorySubmitTick((n) => n + 1);
+  };
+
   const handleSelectHistoryItem = (entry: string) => {
-    onCommandChange(entry);
+    isUserTypingRef.current = false;
     setIsHistoryOpen(false);
+    setIsSuggestionsOpen(false);
+    setSuggestions([]);
+    setHighlightedSuggestionIndex(-1);
+    onCommandChange(entry);
     pendingHistorySubmitRef.current = true;
     setHistorySubmitTick((n) => n + 1);
   };
@@ -268,7 +397,50 @@ export default function Header({
                 type="text"
                 value={currentCommand}
                 onChange={(e) => {
+                  isUserTypingRef.current = true;
                   onCommandChange(e.target.value.toUpperCase());
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    if (suggestions.length > 0) {
+                      e.preventDefault();
+                      if (!isSuggestionsOpen) {
+                        setIsSuggestionsOpen(true);
+                        setHighlightedSuggestionIndex(0);
+                      } else {
+                        setHighlightedSuggestionIndex((prev) =>
+                          prev < suggestions.length - 1 ? prev + 1 : 0
+                        );
+                      }
+                    }
+                  } else if (e.key === 'ArrowUp') {
+                    if (suggestions.length > 0) {
+                      e.preventDefault();
+                      if (!isSuggestionsOpen) {
+                        setIsSuggestionsOpen(true);
+                        setHighlightedSuggestionIndex(suggestions.length - 1);
+                      } else {
+                        setHighlightedSuggestionIndex((prev) =>
+                          prev <= 0 ? suggestions.length - 1 : prev - 1
+                        );
+                      }
+                    }
+                  } else if (e.key === 'Enter') {
+                    if (
+                      isSuggestionsOpen &&
+                      highlightedSuggestionIndex >= 0 &&
+                      highlightedSuggestionIndex < suggestions.length
+                    ) {
+                      e.preventDefault();
+                      handleSelectSuggestion(suggestions[highlightedSuggestionIndex]);
+                    }
+                  } else if (e.key === 'Escape') {
+                    if (isSuggestionsOpen) {
+                      e.preventDefault();
+                      setIsSuggestionsOpen(false);
+                      setHighlightedSuggestionIndex(-1);
+                    }
+                  }
                 }}
                 placeholder="Enter command code (e.g., GP AAPL, CRNC, WEAT, or describe stock/query...)"
                 className={`w-full bg-transparent font-mono text-sm uppercase placeholder:normal-case outline-none placeholder-zinc-700 caret-[#00ff00] relative z-10 selection:bg-[#3498db]/40 selection:text-white ${
@@ -295,6 +467,39 @@ export default function Header({
             >
               <span className="font-bold">!</span>
               <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {/* Ticker Autocomplete Suggestions Dropdown */}
+          {isSuggestionsOpen && suggestions.length > 0 && !isHistoryOpen && (
+            <div
+              ref={suggestionsDropdownRef}
+              role="listbox"
+              aria-label="Ticker suggestions"
+              className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0a0a0a] border border-[#444] rounded shadow-2xl shadow-black/95 max-h-56 overflow-y-auto"
+            >
+              {suggestions.map((opt, idx) => {
+                const isHighlighted = idx === highlightedSuggestionIndex;
+                return (
+                  <button
+                    key={`${opt.symbol}-${idx}`}
+                    type="button"
+                    role="option"
+                    aria-selected={isHighlighted}
+                    onClick={() => handleSelectSuggestion(opt)}
+                    onMouseEnter={() => setHighlightedSuggestionIndex(idx)}
+                    className={`w-full text-left px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors font-mono ${
+                      isHighlighted ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1a1a1a]'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5">
+                      <span className="text-[#3498db] font-bold shrink-0">{opt.symbol}</span>
+                      <span className="text-zinc-300 truncate">{opt.name}</span>
+                    </div>
+                    <span className="text-xs text-zinc-300 shrink-0 uppercase">{opt.instrumentType}</span>
+                  </button>
+                );
+              })}
             </div>
           )}
 

@@ -929,9 +929,6 @@ export default function UnusualActivityScreen({
                           >
                             {cand.symbol}
                           </span>
-                          <span className="text-[10px] text-zinc-300 ml-1.5 hidden md:inline">
-                            {cand.instrumentType}
-                          </span>
                         </div>
                       </div>
                     </td>
