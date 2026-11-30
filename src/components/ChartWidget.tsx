@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEven
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
-import { PatternOverlayLayer, type DisplayMappedPattern } from './PatternOverlayLayer';
+import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
 import { useDetectionBars } from '../hooks/useDetectionBars';
 import { detectPatterns, DEFAULT_CANDLESTICK_CONFIG, type DetectedPattern } from '../utils/patternDetection';
 import { mapDetectionBarToDisplayIndex } from '../utils/detectionSeries';
@@ -1353,8 +1353,94 @@ export default function ChartWidget({
     prevClose: showLevels ? prevCloseRef : null,
   });
 
-  const autoMinPrice = autoPriceResult.min;
-  const autoMaxPrice = autoPriceResult.max;
+  const computeBarX = (index: number) => {
+    if (history.length <= 1) return plotLeft + adjWidth / 2;
+    return plotLeft + (index / (history.length - 1)) * adjWidth;
+  };
+
+  // Stage 1.7: Auto-range headroom extension for PATTERNS in candles mode.
+  // When PATTERNS is active, chartType is candles, and price scale is in auto mode (no custom zoom/pan),
+  // extend auto y-range on only the side(s) where a drawable pattern's stack would otherwise be clipped,
+  // by just enough price units to accommodate the full stack (31px).
+  let patternHeadroomMinPrice = autoPriceResult.min;
+  let patternHeadroomMaxPrice = autoPriceResult.max;
+
+  if (showPatterns && chartType === 'candle' && !customYRange && mappedPatterns.length > 0 && history.length > 0) {
+    const basePlotHeight = BASE_PRICE_HEIGHT - pricePaddingTop - pricePaddingBottom;
+    const initialPriceRange = Math.max(autoPriceResult.max - autoPriceResult.min, 0.0001);
+    const getInitialY = (price: number) =>
+      pricePaddingTop + basePlotHeight - ((price - autoPriceResult.min) / initialPriceRange) * basePlotHeight;
+
+    const stackHeightPx = PATTERN_SPACING.stackTotalHeight; // 31px
+    let maxTopDeficitPx = 0;
+    let maxBottomDeficitPx = 0;
+
+    for (const item of mappedPatterns) {
+      const targetBar = history[item.displayEndIndex];
+      if (!targetBar) continue;
+
+      const candleX = computeBarX(item.displayEndIndex);
+      const shortName = SHORT_PATTERN_NAMES[item.pattern.key] || item.pattern.name.toUpperCase();
+      const estWidth = shortName.length * 5.7;
+      const halfWidth = estWidth / 2;
+
+      let candLeft = candleX - halfWidth;
+      let candRight = candleX + halfWidth;
+      if (candLeft < priceVolPaddingLeft + 2) {
+        candLeft = Math.max(priceVolPaddingLeft + 2, candleX - PATTERN_SPACING.markerHeight / 2);
+        candRight = candLeft + estWidth;
+      } else if (candRight > width - paddingRight - 2) {
+        candRight = Math.min(width - paddingRight - 2, candleX + PATTERN_SPACING.markerHeight / 2);
+        candLeft = candRight - estWidth;
+      }
+
+      // Check intersecting candle high/low prices in the horizontal envelope
+      let envelopeHighPrice = targetBar.high;
+      let envelopeLowPrice = targetBar.low;
+
+      for (let cIdx = 0; cIdx < history.length; cIdx++) {
+        const cX = computeBarX(cIdx);
+        const cLeft = cX - candleWidth / 2;
+        const cRight = cX + candleWidth / 2;
+        if (!(candRight < cLeft || candLeft > cRight)) {
+          const cBar = history[cIdx];
+          if (cBar) {
+            envelopeHighPrice = Math.max(envelopeHighPrice, cBar.high);
+            envelopeLowPrice = Math.min(envelopeLowPrice, cBar.low);
+          }
+        }
+      }
+
+      const sentiment = item.pattern.sentiment;
+      if (sentiment === 'bearish') {
+        const peakY = getInitialY(envelopeHighPrice);
+        const neededTopY = peakY - stackHeightPx;
+        const deficit = pricePaddingTop - neededTopY;
+        if (deficit > 0) {
+          maxTopDeficitPx = Math.max(maxTopDeficitPx, deficit);
+        }
+      } else if (sentiment === 'bullish') {
+        const troughY = getInitialY(envelopeLowPrice);
+        const neededBottomY = troughY + stackHeightPx;
+        const deficit = neededBottomY - (pricePaddingTop + basePlotHeight);
+        if (deficit > 0) {
+          maxBottomDeficitPx = Math.max(maxBottomDeficitPx, deficit);
+        }
+      }
+    }
+
+    if (maxTopDeficitPx > 0) {
+      const addedTopPrice = (maxTopDeficitPx / basePlotHeight) * initialPriceRange;
+      patternHeadroomMaxPrice += addedTopPrice;
+    }
+    if (maxBottomDeficitPx > 0) {
+      const addedBottomPrice = (maxBottomDeficitPx / basePlotHeight) * initialPriceRange;
+      patternHeadroomMinPrice = Math.max(0, patternHeadroomMinPrice - addedBottomPrice);
+    }
+  }
+
+  const autoMinPrice = patternHeadroomMinPrice;
+  const autoMaxPrice = patternHeadroomMaxPrice;
   const autoPriceRange = Math.max(autoMaxPrice - autoMinPrice, 0.0001);
 
   const visibleCandlesLow = autoPriceResult.coreLow;

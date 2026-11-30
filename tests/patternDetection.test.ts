@@ -7,7 +7,7 @@ import {
   computePriorATR,
   type CandlestickConfig,
 } from '../src/utils/patternDetection';
-import { computePatternLabelPlacement, PATTERN_RARITY_PRIORITY } from '../src/components/PatternOverlayLayer';
+import { computePatternLabelPlacement, PATTERN_RARITY_PRIORITY, PATTERN_SPACING } from '../src/components/PatternOverlayLayer';
 import type { DetectionBar } from '../src/utils/detectionSeries';
 
 function makeBar(
@@ -393,7 +393,7 @@ test('No look-ahead verification: confirmedAtIndex never exceeds current evaluat
   }
 });
 
-test('Label Placement: clamps, switches anchors at edges, flips on bottom, and drops on collision', () => {
+test('Label Placement: clamps, switches anchors at edges, and drops on collision', () => {
   const plotLeft = 74;
   const plotRight = 574;
   const plotTop = 18;
@@ -403,9 +403,9 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
   const leftPlacement = computePatternLabelPlacement({
     text: 'BULL ENGULF',
     candleX: 80,
-    markerY: 100,
-    isBullish: true,
-    glyphSize: 5,
+    signalHighY: 100,
+    signalLowY: 120,
+    sentiment: 'bullish',
     plotLeft,
     plotRight,
     plotTop,
@@ -419,9 +419,9 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
   const rightPlacement = computePatternLabelPlacement({
     text: 'BEAR ENGULF',
     candleX: 565,
-    markerY: 100,
-    isBullish: false,
-    glyphSize: 5,
+    signalHighY: 100,
+    signalLowY: 120,
+    sentiment: 'bearish',
     plotLeft,
     plotRight,
     plotTop,
@@ -431,23 +431,7 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
   assert.equal(rightPlacement.textAnchor, 'end');
   assert.ok(rightPlacement.x <= plotRight);
 
-  // 3. Bottom Edge: bullish label placed near plotBottom flips to above the marker
-  const bottomPlacement = computePatternLabelPlacement({
-    text: 'HAMMER',
-    candleX: 300,
-    markerY: 250, // near plotBottom (258)
-    isBullish: true,
-    glyphSize: 5,
-    plotLeft,
-    plotRight,
-    plotTop,
-    plotBottom,
-  });
-  assert.equal(bottomPlacement.renderLabel, true);
-  // Natural position would be 250 + 5 + 9 = 264 (> 258) -> flips above (markerY - 5 - 4 = 241)
-  assert.ok(bottomPlacement.y < 250);
-
-  // 4. Collision Culling: label overlapping an existing placed box is dropped (renderLabel: false)
+  // 3. Collision Culling: label overlapping an existing placed box is dropped (renderLabel: false)
   const existingBox = {
     left: 280,
     right: 320,
@@ -457,9 +441,9 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
   const collidingPlacement = computePatternLabelPlacement({
     text: 'DOJI',
     candleX: 300,
-    markerY: 115,
-    isBullish: false, // y would be 115 - 5 - 4 = 106 (collides with 90..110)
-    glyphSize: 5,
+    signalHighY: 80,
+    signalLowY: 82, // midpoint 81 -> labelTop is around 81 + 5 + 4 = 90 (collides with 90..110)
+    sentiment: 'neutral',
     plotLeft,
     plotRight,
     plotTop,
@@ -467,6 +451,118 @@ test('Label Placement: clamps, switches anchors at edges, flips on bottom, and d
     existingLabels: [existingBox],
   });
   assert.equal(collidingPlacement.renderLabel, false);
+});
+
+test('Stage 1.7 Placement & Envelope: label clears high neighbors, narrow wicks, never flips onto candle body', () => {
+  const plotLeft = 74;
+  const plotRight = 574;
+  const plotTop = 18;
+  const plotBottom = 258;
+
+  // 1. Bearish stack with higher neighbor in horizontal extent:
+  // Signal candle high is at Y=70, but neighbor candle high is higher (Y=55).
+  // The stack must clear Y=55, not Y=70!
+  const neighborHighPlacement = computePatternLabelPlacement({
+    text: 'BEAR ENGULF',
+    candleX: 300,
+    signalHighY: 70,
+    signalLowY: 90,
+    envelopeHighY: 55, // neighbor wick is at Y=55
+    envelopeLowY: 90,
+    sentiment: 'bearish',
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom,
+  });
+
+  // Stack order: anchorY (55) - 6 (gap) = markerBottom (49). markerTop = 49 - 10 = 39.
+  // labelBottom = 39 - 4 = 35. labelTop = 35 - 11 = 24.
+  // Both fit comfortably inside [18, 258]!
+  assert.equal(neighborHighPlacement.renderLabel, true);
+  assert.equal(neighborHighPlacement.renderMarker, true);
+  // Verify marker bottom <= 55 - 6 (clears neighbor high)
+  assert.ok(neighborHighPlacement.markerY <= 55 - PATTERN_SPACING.candleToMarkerGap - PATTERN_SPACING.markerHeight / 2);
+  // Verify label bottom <= markerTop - 4
+  assert.ok(neighborHighPlacement.y <= 55 - PATTERN_SPACING.stackTotalHeight + PATTERN_SPACING.labelHeight);
+
+  // 2. With adequate plot room (plotTop = 0):
+  const roomyPlacement = computePatternLabelPlacement({
+    text: 'BEAR ENGULF',
+    candleX: 300,
+    signalHighY: 60,
+    signalLowY: 80,
+    envelopeHighY: 50, // neighbor's wick enters the label span at Y=50
+    envelopeLowY: 80,
+    sentiment: 'bearish',
+    plotLeft,
+    plotRight,
+    plotTop: 0,
+    plotBottom,
+  });
+  assert.equal(roomyPlacement.renderLabel, true);
+  assert.equal(roomyPlacement.renderMarker, true);
+  // Verify label bottom is strictly above the neighbor's high (Y=50)
+  assert.ok(roomyPlacement.y <= 50 - PATTERN_SPACING.candleToMarkerGap - PATTERN_SPACING.markerHeight - PATTERN_SPACING.markerToLabelGap);
+  // Verify it is NEVER placed onto the candle body (signalHighY=60 to signalLowY=80)
+  assert.ok(roomyPlacement.y < 60);
+
+  // 3. Bullish stack near bottom: clears lowest low of neighbors
+  const bullishPlacement = computePatternLabelPlacement({
+    text: 'HAMMER',
+    candleX: 300,
+    signalHighY: 180,
+    signalLowY: 200,
+    envelopeHighY: 180,
+    envelopeLowY: 215, // neighbor wick dips down to Y=215
+    sentiment: 'bullish',
+    plotLeft,
+    plotRight,
+    plotTop,
+    plotBottom: 300,
+  });
+  assert.equal(bullishPlacement.renderLabel, true);
+  assert.equal(bullishPlacement.renderMarker, true);
+  // Marker top >= 215 + 6 = 221. Label top >= 221 + 10 + 4 = 235.
+  assert.ok(bullishPlacement.markerY >= 215 + PATTERN_SPACING.candleToMarkerGap + PATTERN_SPACING.markerHeight / 2);
+  assert.ok(bullishPlacement.y >= 215 + PATTERN_SPACING.stackTotalHeight - 2);
+
+  // 4. No-Room Fallback: text dropped first, then marker dropped when no room
+  // Case A: room for marker [18, 28], but not for label [-3, 8]
+  const tightPlacement = computePatternLabelPlacement({
+    text: 'BEAR ENGULF',
+    candleX: 300,
+    signalHighY: 34,
+    signalLowY: 60,
+    sentiment: 'bearish',
+    plotLeft,
+    plotRight,
+    plotTop: 18,
+    plotBottom,
+  });
+  // markerBottom = 34 - 6 = 28, markerTop = 18. Fits [18, 258]!
+  // labelBottom = 18 - 4 = 14, labelTop = 3 < 18. Drops text!
+  assert.equal(tightPlacement.renderLabel, false, 'Text must be dropped when it crosses plotTop');
+  assert.equal(tightPlacement.renderMarker, true, 'Marker must be kept when it fits');
+
+  // Case B: no room even for marker (candle high at Y=20 -> markerBottom=14 < 18)
+  const noRoomPlacement = computePatternLabelPlacement({
+    text: 'BEAR ENGULF',
+    candleX: 300,
+    signalHighY: 20,
+    signalLowY: 50,
+    sentiment: 'bearish',
+    plotLeft,
+    plotRight,
+    plotTop: 18,
+    plotBottom,
+  });
+  assert.equal(noRoomPlacement.renderLabel, false);
+  assert.equal(noRoomPlacement.renderMarker, false, 'Marker must also be dropped when it crosses plotTop');
+
+  // 5. Verification: NEVER flips to other side of candle body
+  // Even when completely out of room at the top, y and markerY are NOT flipped to below the candle!
+  assert.ok(noRoomPlacement.markerY < 20, 'Marker must stay on its preferred bearish side');
 });
 
 test('Label Priority & Rarity: rare patterns and higher confidence take precedence over doji and engulfing', () => {
