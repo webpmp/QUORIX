@@ -5,7 +5,10 @@ import {
   detectPatterns,
   getPrecedingTrend,
   computePriorATR,
+  filterVisiblePatterns,
+  findHoveredPattern,
   type CandlestickConfig,
+  type DetectedPattern,
 } from '../src/utils/patternDetection';
 import { computePatternLabelPlacement, PATTERN_RARITY_PRIORITY, PATTERN_SPACING } from '../src/components/PatternOverlayLayer';
 import type { DetectionBar } from '../src/utils/detectionSeries';
@@ -591,4 +594,83 @@ test('Label Priority & Rarity: rare patterns and higher confidence take preceden
   assert.equal(sorted[1].key, 'hammer');
   assert.equal(sorted[2].key, 'bullish_engulfing');
   assert.equal(sorted[3].key, 'doji');
+});
+
+test('Stage 1.8 Mode-Aware Pattern Filtering & Hover Lookup', () => {
+  const dummyCandlePattern: DetectedPattern = {
+    id: 'hammer-100',
+    key: 'hammer',
+    name: 'Hammer',
+    family: 'candlestick',
+    sentiment: 'bullish',
+    startIndex: 5,
+    endIndex: 5,
+    confirmedAtIndex: 5,
+    confidence: 0.85,
+    supportedChartTypes: ['candle'],
+  };
+
+  const dummyStructuralPattern: DetectedPattern = {
+    id: 'double_bottom-200',
+    key: 'double_bottom',
+    name: 'Double Bottom',
+    family: 'structural',
+    sentiment: 'bullish',
+    startIndex: 10,
+    endIndex: 20,
+    confirmedAtIndex: 20,
+    confidence: 0.90,
+    supportedChartTypes: ['candle', 'line', 'area'],
+  };
+
+  const mappedList = [
+    { pattern: dummyCandlePattern, displayStartIndex: 5, displayEndIndex: 5 },
+    { pattern: dummyStructuralPattern, displayStartIndex: 10, displayEndIndex: 20 },
+  ];
+
+  // 1. Filtering by chartType:
+  // In 'candle' mode: both candlestick and structural patterns are visible
+  const candleVisible = filterVisiblePatterns(mappedList, 'candle');
+  assert.equal(candleVisible.length, 2);
+  assert.equal(candleVisible[0].pattern.key, 'hammer');
+  assert.equal(candleVisible[1].pattern.key, 'double_bottom');
+
+  // In 'line' mode: candlestick patterns return empty; structural patterns remain
+  const lineVisible = filterVisiblePatterns(mappedList, 'line');
+  assert.equal(lineVisible.length, 1);
+  assert.equal(lineVisible[0].pattern.key, 'double_bottom');
+
+  // In 'area' mode: candlestick patterns return empty; structural patterns remain
+  const areaVisible = filterVisiblePatterns(mappedList, 'area');
+  assert.equal(areaVisible.length, 1);
+  assert.equal(areaVisible[0].pattern.key, 'double_bottom');
+
+  // When only candlestick patterns exist: line and area return empty array []
+  const candleOnlyList = [{ pattern: dummyCandlePattern, displayStartIndex: 5, displayEndIndex: 5 }];
+  assert.deepEqual(filterVisiblePatterns(candleOnlyList, 'line'), []);
+  assert.deepEqual(filterVisiblePatterns(candleOnlyList, 'area'), []);
+
+  // 2. Hover Lookup:
+  // Inside the pattern index range (bar 5): returns the pattern
+  const hoveredAtBar5 = findHoveredPattern(candleVisible, 5);
+  assert.ok(hoveredAtBar5 !== null);
+  assert.equal(hoveredAtBar5?.pattern.key, 'hammer');
+
+  // Inside multi-candle pattern range (bar 15): returns double_bottom
+  const hoveredAtBar15 = findHoveredPattern(candleVisible, 15);
+  assert.ok(hoveredAtBar15 !== null);
+  assert.equal(hoveredAtBar15?.pattern.key, 'double_bottom');
+
+  // Outside any pattern range (bar 0, bar 7, bar 25): returns null
+  assert.equal(findHoveredPattern(candleVisible, 0), null);
+  assert.equal(findHoveredPattern(candleVisible, 7), null);
+  assert.equal(findHoveredPattern(candleVisible, 25), null);
+  assert.equal(findHoveredPattern(candleVisible, -1), null);
+
+  // 3. Fallback when marker/label was dropped:
+  // findHoveredPattern operates strictly on the visible patterns list,
+  // NOT on the list of rendered marker elements, so it still finds the pattern
+  const droppedMarkerList = [{ pattern: dummyCandlePattern, displayStartIndex: 5, displayEndIndex: 5 }];
+  const hoveredDropped = findHoveredPattern(droppedMarkerList, 5);
+  assert.equal(hoveredDropped?.pattern.key, 'hammer');
 });

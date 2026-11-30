@@ -2,6 +2,8 @@ import type { DetectionBar } from './detectionSeries';
 
 export type PatternSentiment = 'bullish' | 'bearish' | 'neutral';
 
+export type ChartType = 'candle' | 'line' | 'area';
+
 export interface DetectedPattern {
   id: string; // stable, e.g. `${key}-${endTimestamp}`
   key: string; // e.g. 'hammer', 'bullish_engulfing'
@@ -12,6 +14,7 @@ export interface DetectedPattern {
   endIndex: number; // index in the detection series
   confirmedAtIndex: number; // first bar at which this was knowable (no look-ahead)
   confidence: number; // 0..1
+  supportedChartTypes: ChartType[];
   keyPoints?: Array<{ index: number; price: number; label?: string }>;
 }
 
@@ -243,6 +246,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(dojiConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [{ index: i, price: (bar.open + bar.close) / 2, label: 'Doji' }],
         });
       }
@@ -274,6 +278,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(hammerConf.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [{ index: i, price: bar.low, label: 'Hammer Low' }],
         });
       } else if (preTrend === 'uptrend') {
@@ -288,6 +293,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(hangConf.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [{ index: i, price: bar.low, label: 'Hanging Man Low' }],
         });
       }
@@ -319,6 +325,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(invConf.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [{ index: i, price: bar.high, label: 'Inv Hammer High' }],
         });
       } else if (preTrend === 'uptrend') {
@@ -333,6 +340,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(starConf.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [{ index: i, price: bar.high, label: 'Star Peak' }],
         });
       }
@@ -394,6 +402,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(engulfingConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 1, price: prev.low, label: 'Prev Low' },
             { index: i, price: bar.high, label: 'Engulfing High' },
@@ -423,6 +432,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(engulfingConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 1, price: prev.high, label: 'Prev High' },
             { index: i, price: bar.low, label: 'Engulfing Low' },
@@ -485,6 +495,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(starConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 2, price: b1.high, label: 'B1 High' },
             { index: i - 1, price: b2.low, label: 'Star Low' },
@@ -512,6 +523,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(starConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 2, price: b1.low, label: 'B1 Low' },
             { index: i - 1, price: b2.high, label: 'Star High' },
@@ -569,6 +581,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(soldiersConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 2, price: c1.open, label: 'Base Open' },
             { index: i, price: c3.close, label: 'Soldier Close' },
@@ -597,6 +610,7 @@ export function detectCandlestickPatterns(
           endIndex: i,
           confirmedAtIndex: i,
           confidence: Number(soldiersConfidence.toFixed(2)),
+          supportedChartTypes: ['candle'],
           keyPoints: [
             { index: i - 2, price: c1.open, label: 'Top Open' },
             { index: i, price: c3.close, label: 'Crow Close' },
@@ -607,6 +621,34 @@ export function detectCandlestickPatterns(
   }
 
   return patterns;
+}
+
+/**
+ * Filter mapped patterns to only those visible / supported under the current chartType.
+ * (e.g. candlestick patterns are supported only on 'candle', whereas structural patterns
+ * can support 'candle', 'line', and 'area').
+ */
+export function filterVisiblePatterns<T extends { pattern: DetectedPattern }>(
+  patterns: T[],
+  chartType: ChartType
+): T[] {
+  return patterns.filter((item) => item.pattern.supportedChartTypes.includes(chartType));
+}
+
+/**
+ * Finds the pattern under active index among the visible patterns list.
+ * Works independently of whether markers or labels were dropped due to lack of plot headroom.
+ */
+export function findHoveredPattern<T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }>(
+  visiblePatterns: T[],
+  activeIndex: number
+): T | null {
+  if (activeIndex < 0 || visiblePatterns.length === 0) return null;
+  return (
+    visiblePatterns.find(
+      (m) => activeIndex >= m.displayStartIndex && activeIndex <= m.displayEndIndex
+    ) || null
+  );
 }
 
 /**

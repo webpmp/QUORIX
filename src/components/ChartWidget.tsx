@@ -4,7 +4,14 @@ import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
 import { useDetectionBars } from '../hooks/useDetectionBars';
-import { detectPatterns, DEFAULT_CANDLESTICK_CONFIG, type DetectedPattern } from '../utils/patternDetection';
+import {
+  detectPatterns,
+  filterVisiblePatterns,
+  findHoveredPattern,
+  DEFAULT_CANDLESTICK_CONFIG,
+  type DetectedPattern,
+  type ChartType,
+} from '../utils/patternDetection';
 import { mapDetectionBarToDisplayIndex } from '../utils/detectionSeries';
 import {
   DEFAULT_STUDY_IDS,
@@ -81,7 +88,6 @@ interface ChartWidgetProps {
   initialResolvedEmptyKey?: string | null;
 }
 
-type ChartType = 'candle' | 'line' | 'area';
 type IntervalType = '5m' | '15m' | '30m' | '1h' | '1D' | '1W' | '1M';
 type HistoryBar = StockData['history'][number];
 
@@ -630,15 +636,17 @@ export default function ChartWidget({
     return mapped;
   }, [showPatterns, detectedPatterns, detectionBars, history, interval]);
 
-  // Pattern under hover index for dynamic PRICE HISTORY header readout
+  // Stage 1.8: Mode-aware single "visible patterns" list, filtered by whether each pattern supports chartType
+  const visiblePatterns = useMemo<DisplayMappedPattern[]>(() => {
+    if (!showPatterns || mappedPatterns.length === 0) return [];
+    return filterVisiblePatterns(mappedPatterns, chartType);
+  }, [showPatterns, mappedPatterns, chartType]);
+
+  // Pattern under hover index for dynamic PRICE HISTORY header readout (independent of marker/label dropping)
   const hoveredPattern = useMemo(() => {
-    if (!showPatterns || activeIndex < 0 || mappedPatterns.length === 0) return null;
-    return (
-      mappedPatterns.find(
-        (m) => activeIndex >= m.displayStartIndex && activeIndex <= m.displayEndIndex
-      ) || null
-    );
-  }, [showPatterns, activeIndex, mappedPatterns]);
+    if (!showPatterns || chartType !== 'candle' || activeIndex < 0 || visiblePatterns.length === 0) return null;
+    return findHoveredPattern(visiblePatterns, activeIndex);
+  }, [showPatterns, chartType, activeIndex, visiblePatterns]);
 
   useEffect(() => {
     onTickTimeChange?.(isChartReady ? formattedHoveredDate : '');
@@ -1365,7 +1373,7 @@ export default function ChartWidget({
   let patternHeadroomMinPrice = autoPriceResult.min;
   let patternHeadroomMaxPrice = autoPriceResult.max;
 
-  if (showPatterns && chartType === 'candle' && !customYRange && mappedPatterns.length > 0 && history.length > 0) {
+  if (showPatterns && chartType === 'candle' && !customYRange && visiblePatterns.length > 0 && history.length > 0) {
     const basePlotHeight = BASE_PRICE_HEIGHT - pricePaddingTop - pricePaddingBottom;
     const initialPriceRange = Math.max(autoPriceResult.max - autoPriceResult.min, 0.0001);
     const getInitialY = (price: number) =>
@@ -1378,7 +1386,7 @@ export default function ChartWidget({
     // Allow a 1px buffer to account for sub-pixel floating point rounding
     const targetHeadroomPx = stackHeightPx + 1;
 
-    for (const item of mappedPatterns) {
+    for (const item of visiblePatterns) {
       const targetBar = history[item.displayEndIndex];
       if (!targetBar) continue;
 
@@ -2886,7 +2894,7 @@ export default function ChartWidget({
               {/* Automatic Chart Pattern Recognition Overlay (Rendered in CANDLES mode) */}
               {showPatterns && chartType === 'candle' && (
                 <PatternOverlayLayer
-                  mappedPatterns={mappedPatterns}
+                  mappedPatterns={visiblePatterns}
                   displayBars={history}
                   detectionBars={detectionBars}
                   getX={getPriceVolX}
@@ -3029,24 +3037,16 @@ export default function ChartWidget({
               ))}
               {showPatterns && (
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[#e879f9] font-bold tabular-nums">
-                    PATTERNS ({mappedPatterns.length})
-                  </span>
-                  {hoveredPattern && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded text-xs font-bold ${
-                        hoveredPattern.pattern.sentiment === 'bullish'
-                          ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
-                          : hoveredPattern.pattern.sentiment === 'bearish'
-                          ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
-                          : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
-                      }`}
-                    >
-                      {hoveredPattern.pattern.name.toUpperCase()} (
-                      {hoveredPattern.pattern.sentiment.toUpperCase()})
+                  {chartType === 'candle' ? (
+                    <span className="text-[#e879f9] font-bold tabular-nums whitespace-nowrap">
+                      PATTERNS ({visiblePatterns.length})
+                    </span>
+                  ) : (
+                    <span className="text-zinc-400 font-bold uppercase tracking-wider whitespace-nowrap">
+                      PATTERNS: CANDLES ONLY
                     </span>
                   )}
-                  <div className="relative group/pat-tip pointer-events-auto inline-flex items-center">
+                  <div className="relative group/pat-tip pointer-events-auto inline-flex items-center shrink-0">
                     <button
                       type="button"
                       aria-label="Chart pattern detection legend"
@@ -3080,6 +3080,20 @@ export default function ChartWidget({
                       </div>
                     </div>
                   </div>
+                  {chartType === 'candle' && hoveredPattern && (
+                    <span
+                      className={`px-1.5 py-0.2 rounded text-xs font-bold whitespace-nowrap truncate max-w-[200px] ${
+                        hoveredPattern.pattern.sentiment === 'bullish'
+                          ? 'bg-emerald-950/80 text-[#00ff00] border border-[#00ff00]/40'
+                          : hoveredPattern.pattern.sentiment === 'bearish'
+                          ? 'bg-rose-950/80 text-[#ff4444] border border-[#ff4444]/40'
+                          : 'bg-amber-950/80 text-[#eab308] border border-[#eab308]/40'
+                      }`}
+                    >
+                      {hoveredPattern.pattern.name.toUpperCase()} (
+                      {hoveredPattern.pattern.sentiment.toUpperCase()})
+                    </span>
+                  )}
                 </div>
               )}
             </div>
