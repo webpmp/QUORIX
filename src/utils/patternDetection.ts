@@ -276,16 +276,16 @@ export function detectCandlestickPatterns(
       const prev = bars[i - 1];
       const prevTrend = getPrecedingTrend(bars, i - 1, config.trendLookback);
 
-      // Bullish Engulfing: prev is red, curr is green, curr body engulfs prev body
+      // Bullish Engulfing: requires preceding downtrend; prev is red, curr is green, curr body engulfs prev body
       const isPrevRed = prev.close < prev.open;
       const isCurrGreen = bar.close > bar.open;
       if (
+        prevTrend === 'downtrend' &&
         isPrevRed &&
         isCurrGreen &&
         bar.open <= prev.close &&
         bar.close >= prev.open &&
-        (bar.open < prev.close || bar.close > prev.open) &&
-        (prevTrend === 'downtrend' || prev.close < prev.open)
+        (bar.open < prev.close || bar.close > prev.open)
       ) {
         patterns.push({
           id: `bullish_engulfing-${bar.timestamp}`,
@@ -304,16 +304,16 @@ export function detectCandlestickPatterns(
         });
       }
 
-      // Bearish Engulfing: prev is green, curr is red, curr body engulfs prev body
+      // Bearish Engulfing: requires preceding uptrend; prev is green, curr is red, curr body engulfs prev body
       const isPrevGreen = prev.close > prev.open;
       const isCurrRed = bar.close < bar.open;
       if (
+        prevTrend === 'uptrend' &&
         isPrevGreen &&
         isCurrRed &&
         bar.open >= prev.close &&
         bar.close <= prev.open &&
-        (bar.open > prev.close || bar.close < prev.open) &&
-        (prevTrend === 'uptrend' || prev.close > prev.open)
+        (bar.open > prev.close || bar.close < prev.open)
       ) {
         patterns.push({
           id: `bearish_engulfing-${bar.timestamp}`,

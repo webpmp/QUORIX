@@ -200,7 +200,7 @@ test('Inverted Hammer vs Shooting Star: identical shape is mutually exclusive ba
 });
 
 test('Bullish and Bearish Engulfing: 2-bar body containment and near-miss validation', () => {
-  // Positive Bullish Engulfing: b1 red (100 -> 95), b2 green (94 -> 102)
+  // Positive Bullish Engulfing: b1 red (100 -> 95), b2 green (94 -> 102) after downtrend
   const bullEngulfingSeries = [
     ...makeDowntrend(120, 2),
     makeBar(3000, 100, 101, 94.5, 95),
@@ -208,6 +208,26 @@ test('Bullish and Bearish Engulfing: 2-bar body containment and near-miss valida
   ];
   const resBull = detectCandlestickPatterns(bullEngulfingSeries);
   assert.equal(resBull.some((p) => p.key === 'bullish_engulfing'), true);
+
+  // Rejection in Uptrend: Bullish Engulfing shape after uptrend MUST NOT fire
+  const bullInUptrend = [
+    ...makeUptrend(90, 2),
+    makeBar(3000, 100, 101, 94.5, 95),
+    makeBar(3100, 94, 103, 93.5, 102),
+  ];
+  assert.equal(detectCandlestickPatterns(bullInUptrend).some((p) => p.key === 'bullish_engulfing'), false);
+
+  // Rejection in Sideways: Bullish Engulfing shape in sideways market MUST NOT fire
+  const baselineBars: DetectionBar[] = [];
+  for (let i = 0; i < 15; i++) {
+    baselineBars.push(makeBar((i + 1) * 100, 100, 101.5, 99.5, 100.1));
+  }
+  const bullInSideways = [
+    ...baselineBars,
+    makeBar(3000, 100, 101, 94.5, 95),
+    makeBar(3100, 94, 103, 93.5, 102),
+  ];
+  assert.equal(detectCandlestickPatterns(bullInSideways).some((p) => p.key === 'bullish_engulfing'), false);
 
   // Near-miss Bullish Engulfing: b2 fails to close above b1 open (94 -> 99 < 100)
   const nearMissBull = [
@@ -217,7 +237,7 @@ test('Bullish and Bearish Engulfing: 2-bar body containment and near-miss valida
   ];
   assert.equal(detectCandlestickPatterns(nearMissBull).some((p) => p.key === 'bullish_engulfing'), false);
 
-  // Positive Bearish Engulfing: b1 green (95 -> 100), b2 red (101 -> 93)
+  // Positive Bearish Engulfing: b1 green (95 -> 100), b2 red (101 -> 93) after uptrend
   const bearEngulfingSeries = [
     ...makeUptrend(90, 2),
     makeBar(3000, 95, 100.5, 94.5, 100),
@@ -225,6 +245,14 @@ test('Bullish and Bearish Engulfing: 2-bar body containment and near-miss valida
   ];
   const resBear = detectCandlestickPatterns(bearEngulfingSeries);
   assert.equal(resBear.some((p) => p.key === 'bearish_engulfing'), true);
+
+  // Rejection in Downtrend: Bearish Engulfing shape after downtrend MUST NOT fire
+  const bearInDowntrend = [
+    ...makeDowntrend(120, 2),
+    makeBar(3000, 95, 100.5, 94.5, 100),
+    makeBar(3100, 101, 102, 92.5, 93),
+  ];
+  assert.equal(detectCandlestickPatterns(bearInDowntrend).some((p) => p.key === 'bearish_engulfing'), false);
 });
 
 test('Morning Star and Evening Star: 3-bar star reversal and gap/penetration validation', () => {
