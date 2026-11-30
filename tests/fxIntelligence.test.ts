@@ -302,8 +302,9 @@ describe('CurrenciesScreen SSR Rendering', () => {
     const idx6 = html.indexOf('>CENTRAL BANK &amp; INTEREST RATES<');
 
     assert.ok(html.includes('text-white text-md font-bold uppercase tracking-wider block">CURRENCIES (FX)</span>'));
-    assert.ok(html.includes('FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES'));
-    assert.ok(html.includes('REFRESH DATA'));
+    assert.ok(!html.includes('FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES'));
+    assert.ok(html.includes('aria-label="Refresh FRED FX observations and BIS central bank rates"'));
+    assert.ok(!html.includes('REFRESH DATA'));
     // StickyScreenHeader wrapper classes are present on the header
     assert.ok(
       html.includes('lg:[@media(min-height:800px)]:sticky'),

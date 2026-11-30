@@ -700,7 +700,7 @@ export default function UnusualActivityScreen({
         {/* Filter and Query Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           {/* Signal Category Tabs */}
-          <div className="flex items-center space-x-1 border border-[#262626] rounded p-0.5 bg-[#0a0a0a]">
+          <div className="flex items-center gap-1.5 overflow-x-auto">
             {(
               [
                 { id: 'PRICE_MOMENTUM', label: 'PRICE MOMENTUM' },
@@ -711,14 +711,15 @@ export default function UnusualActivityScreen({
             ).map((tab) => (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded transition-colors ${
+                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   activeTab === tab.id
-                    ? 'bg-[#1e1e1e] text-[#38bdf8] border border-[#38bdf8]/40 shadow-sm'
-                    : 'text-zinc-300 hover:text-white hover:bg-zinc-900'
+                    ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
                 }`}
               >
-                {tab.label}
+                <span>{tab.label}</span>
               </button>
             ))}
           </div>

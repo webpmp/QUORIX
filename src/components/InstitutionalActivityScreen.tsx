@@ -744,11 +744,6 @@ export default function InstitutionalActivityScreen({
           <span className="text-white text-md font-bold uppercase tracking-wider">
             INSTITUTIONAL ACTIVITY MONITOR
           </span>
-          <span className="text-xs text-zinc-300 block">
-            {activeTab === 'CONGRESS'
-              ? 'HOUSE PERIODIC TRANSACTION REPORTS (STOCK ACT FINANCIAL DISCLOSURES)'
-              : 'FORM 13F INSTITUTIONAL HOLDINGS, MULTI-MANAGER ACCUMULATION & POSITION CHANGES'}
-          </span>
         </div>
 
         <div className="flex flex-col items-start md:items-end gap-1 text-xs text-zinc-300">

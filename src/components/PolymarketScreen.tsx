@@ -412,9 +412,6 @@ export default function PolymarketScreen({
           <span className="text-white text-md font-bold uppercase tracking-wider block">
             POLYMARKET SCREENER
           </span>
-          <span className="text-xs text-zinc-300 block">
-            LIVE INDIVIDUAL STOCK TARGETS, EARNINGS BEATS &amp; CORPORATE CATALYSTS
-          </span>
         </div>
         <div className="flex items-center gap-2 text-xs text-zinc-300 font-mono">
           <Database size={10} className="text-[#3498db] self-center align-middle shrink-0" />
@@ -489,13 +486,13 @@ export default function PolymarketScreen({
                 key={cat}
                 type="button"
                 onClick={() => handleCategorySwitch(cat)}
-                className={`px-2.5 py-1 rounded font-bold uppercase transition-all shrink-0 border cursor-pointer ${
+                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   selectedCategory === cat && !selectedTicker
                     ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-600 hover:text-zinc-200'
+                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
                 }`}
               >
-                {cat}
+                <span>{cat}</span>
               </button>
             ))}
           </div>

@@ -1697,7 +1697,7 @@ export default function Workspace({
               logoSize={32}
             />
 
-            <div role="tablist" aria-label="Security Analytics views" className="inline-flex items-center gap-1.5 shrink-0">
+            <div role="tablist" aria-label="Security Analytics views" className="inline-flex items-center gap-1.5 shrink-0 overflow-x-auto">
               <button
                 type="button"
                 role="tab"
@@ -1705,13 +1705,13 @@ export default function Workspace({
                 aria-selected={activeDesTab === 'OVERVIEW'}
                 aria-controls="des-tabpanel-overview"
                 onClick={() => onActiveDesTabChange?.('OVERVIEW')}
-                className={`min-h-7 px-2.5 py-1 rounded font-bold text-xs uppercase leading-none transition-colors cursor-pointer border ${
+                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   activeDesTab === 'OVERVIEW'
-                    ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                    : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-[#ff9900] hover:text-white'
+                    ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
                 }`}
               >
-                OVERVIEW
+                <span>OVERVIEW</span>
               </button>
               <button
                 type="button"
@@ -1720,13 +1720,13 @@ export default function Workspace({
                 aria-selected={activeDesTab === 'FUNDAMENTALS'}
                 aria-controls="des-tabpanel-fundamentals"
                 onClick={() => onActiveDesTabChange?.('FUNDAMENTALS')}
-                className={`min-h-7 px-2.5 py-1 rounded font-bold text-xs uppercase leading-none transition-colors cursor-pointer border ${
+                className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   activeDesTab === 'FUNDAMENTALS'
-                    ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                    : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-[#ff9900] hover:text-white'
+                    ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
                 }`}
               >
-                FUNDAMENTALS
+                <span>FUNDAMENTALS</span>
               </button>
             </div>
           </div>

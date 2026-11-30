@@ -689,9 +689,6 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
               <span className="text-white text-md font-bold uppercase tracking-wider block">
                 CURRENCIES (FX)
               </span>
-              <div className="text-xs text-zinc-300 mt-0.5">
-                FEDERAL RESERVE H.10 DAILY FX OBSERVATIONS · BIS OFFICIAL POLICY RATES
-              </div>
             </div>
             {activeCurrencyCode && (
               <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/50 text-xs">
@@ -714,11 +711,11 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
               type="button"
               onClick={handleRefreshAll}
               disabled={isAnyLoading}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#333] bg-[#0c0c0c] text-zinc-200 hover:text-[#00ff00] hover:border-[#00ff00]/60 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0 text-xs font-bold uppercase tracking-wider"
+              className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
               title="Refresh FRED FX observations and BIS central bank rates"
+              aria-label="Refresh FRED FX observations and BIS central bank rates"
             >
-              <RefreshCw size={11} className={isAnyLoading ? 'animate-spin' : ''} />
-              <span>REFRESH DATA</span>
+              <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
             </button>
           </div>
         </div>

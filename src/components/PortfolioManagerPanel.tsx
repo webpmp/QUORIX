@@ -461,16 +461,16 @@ export const PortfolioManagerPanel: React.FC<PortfolioManagerPanelProps> = ({
   return (
     <div className="bg-[#080808] border border-[#ff9900]/50 rounded p-4 font-mono space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto">
           {tabs.map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => onTabChange(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer leading-none ${
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors cursor-pointer shrink-0 ${
                 activeTab === tab.id
-                  ? 'bg-[#ff9900] text-black border-[#ff9900]'
-                  : 'bg-black text-zinc-300 border-[#333] hover:text-white hover:border-zinc-500'
+                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
               }`}
             >
               {tab.icon}

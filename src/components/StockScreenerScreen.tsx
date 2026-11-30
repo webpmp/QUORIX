@@ -226,7 +226,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   }, [lastUpdatedTime, data?.snapshot?.generatedAt]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#010101] text-zinc-200 font-mono overflow-hidden">
+    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col flex-1 min-h-0 overflow-hidden font-mono text-zinc-200">
       {/* ======================================================== */}
       {/* ROW 1: HEADER - Title on left, UPDATED time + refresh right */}
       {/* ======================================================== */}
