@@ -13,6 +13,11 @@ import {
 
 export interface InsiderTradingPanelProps {
   ticker: string;
+  /** When ticker is an ETF with a single-stock underlying, the underlying company ticker and name */
+  underlyingInfo?: {
+    symbol: string;
+    name: string | null;
+  } | null;
   /** Optional preloaded state for deterministic SSR / unit testing. */
   initialResponse?: InsiderTradingResponse | null;
   /** Optional initial loading state override for testing. */
@@ -61,15 +66,17 @@ function getTransactionVisualClass(category: InsiderTransactionCategory): {
 
 export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
   ticker,
+  underlyingInfo = null,
   initialResponse = null,
   initialLoading = false,
   disableAutoFetch = false,
 }) => {
   const normalizedTicker = (ticker || '').trim().toUpperCase();
+  const effectiveTicker = underlyingInfo?.symbol ? underlyingInfo.symbol.toUpperCase() : normalizedTicker;
 
   const [response, setResponse] = useState<InsiderTradingResponse | null>(initialResponse);
   const [loading, setLoading] = useState<boolean>(
-    initialLoading || (!initialResponse && !disableAutoFetch && Boolean(normalizedTicker))
+    initialLoading || (!initialResponse && !disableAutoFetch && Boolean(effectiveTicker))
   );
   const [offset, setOffset] = useState<number>(initialResponse?.offset ?? 0);
   const [networkError, setNetworkError] = useState<string | null>(null);
@@ -122,38 +129,38 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
     []
   );
 
-  // Clear stale records immediately and fetch fresh data whenever the selected ticker changes
+  // Clear stale records immediately and fetch fresh data whenever the selected ticker / underlying changes
   useEffect(() => {
     if (disableAutoFetch) return;
     setResponse(null);
     setOffset(0);
     setNetworkError(null);
-    if (!normalizedTicker) {
+    if (!effectiveTicker) {
       setLoading(false);
       return;
     }
-    fetchInsiders(normalizedTicker, 0, false);
+    fetchInsiders(effectiveTicker, 0, false);
 
     return () => {
       if (abortRef.current) {
         abortRef.current.abort();
       }
     };
-  }, [normalizedTicker, disableAutoFetch, fetchInsiders]);
+  }, [effectiveTicker, disableAutoFetch, fetchInsiders]);
 
   const handlePageChange = (nextOffset: number) => {
     const safeOffset = Math.max(0, nextOffset);
     setOffset(safeOffset);
-    fetchInsiders(normalizedTicker, safeOffset, false);
+    fetchInsiders(effectiveTicker, safeOffset, false);
   };
 
   const handleRefresh = () => {
-    fetchInsiders(normalizedTicker, offset, true);
+    fetchInsiders(effectiveTicker, offset, true);
   };
 
-  // Never display records belonging to a different ticker
+  // Never display records belonging to a different ticker (matches effectiveTicker)
   const activeResponse =
-    response && (!normalizedTicker || response.ticker.toUpperCase() === normalizedTicker)
+    response && (!effectiveTicker || response.ticker.toUpperCase() === effectiveTicker)
       ? response
       : null;
 
@@ -176,6 +183,11 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
           <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
             INSIDER TRADING
           </h2>
+          {underlyingInfo?.symbol && (
+            <span className="text-zinc-300 text-xs font-mono font-normal">
+              (UNDERLYING: {underlyingInfo.symbol})
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 text-xs text-zinc-300">
@@ -204,7 +216,7 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
       {loading ? (
         <div className="flex items-center gap-1.5 py-4 text-xs text-zinc-300 font-mono">
           <RefreshCw size={10} className="animate-spin text-[#ff9900]" />
-          <span>RETRIEVING INSIDER TRADING RECORDS FOR {normalizedTicker}...</span>
+          <span>RETRIEVING INSIDER TRADING RECORDS FOR {effectiveTicker}...</span>
         </div>
       ) : isMissingKey ? (
         /* Missing API Key State */
@@ -240,7 +252,7 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
       ) : records.length === 0 ? (
         /* Empty State */
         <div className="text-center py-4 text-zinc-300 text-xs">
-          No insider trading records available for this ticker.
+          NO INSIDER TRADING RECORDS
         </div>
       ) : (
         /* Populated Table State */

@@ -168,11 +168,13 @@ export class YahooMarketCapService {
       minMarketCap: number;
       maxBatches?: number;
       batchSize?: number;
+      forceRefresh?: boolean;
     }
   ): Promise<MarketCapBatchResult> {
     const maxBatches = Math.min(options.maxBatches ?? 10, 10);
     const batchSize = Math.min(options.batchSize ?? 100, 100);
     const minCap = options.minMarketCap;
+    const forceRefresh = Boolean(options.forceRefresh);
 
     const resultMap = new Map<string, number | null>();
     let batchesCount = 0;
@@ -199,7 +201,7 @@ export class YahooMarketCapService {
         const sym = item.ticker;
         currentBatchSymbols.push(sym);
 
-        const cached = this.getCachedMarketCap(sym);
+        const cached = !forceRefresh ? this.getCachedMarketCap(sym) : undefined;
         if (cached !== undefined) {
           resultMap.set(sym, cached);
           if (this.isQualifyingMarketCap(cached, minCap)) {
@@ -215,7 +217,7 @@ export class YahooMarketCapService {
         symbolsRequestedCount += symbolsToFetch.length;
 
         // Perform batch fetch with single-flight
-        const batchFetchPromise = this.fetchSymbolsDeduplicated(symbolsToFetch);
+        const batchFetchPromise = this.fetchSymbolsDeduplicated(symbolsToFetch, forceRefresh);
         const batchResults = await batchFetchPromise;
 
         if (batchResults.isUnavailable) {
@@ -282,7 +284,8 @@ export class YahooMarketCapService {
    * Single-flight deduplication across concurrently requested symbols.
    */
   private async fetchSymbolsDeduplicated(
-    symbols: string[]
+    symbols: string[],
+    forceRefresh = false
   ): Promise<{ caps: Map<string, number | null>; isUnavailable: boolean; error?: string }> {
     const now = Date.now();
     const caps = new Map<string, number | null>();
@@ -291,7 +294,7 @@ export class YahooMarketCapService {
 
     for (const s of symbols) {
       const symUpper = s.toUpperCase();
-      const cached = this.getCachedMarketCap(symUpper);
+      const cached = !forceRefresh ? this.getCachedMarketCap(symUpper) : undefined;
       if (cached !== undefined) {
         caps.set(symUpper, cached);
       } else if (this.inFlight.has(symUpper)) {

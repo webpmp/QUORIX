@@ -732,8 +732,47 @@ async function runTests() {
   }
   console.log('✓ Test 28 passed: No credentials, filesystem paths, or stack traces in API response.');
 
+  // Test 29: Refresh parameter bypasses cache and returns updatedAt
+  console.log('Test 29: Refresh parameter forces fresh market-cap fetch and sets updatedAt');
+  {
+    const compA = createMockCompany({ ticker: 'REFRESH_TEST' });
+    (screenerScheduler as any).cachedSnapshot = createMockSnapshot([compA]);
+
+    let fetchCount = 0;
+    const mockService = new YahooMarketCapService({
+      customFetcher: async () => {
+        fetchCount++;
+        return {
+          status: 200,
+          results: [{ symbol: 'REFRESH_TEST', marketCap: 5000000000 + fetchCount * 1000 }],
+        };
+      },
+    });
+
+    // First request without refresh
+    const req1 = createMockReqRes({ minMarketCap: 0 });
+    await handleQualityGrowthScreenerRequest(req1.req, req1.res, { marketCapService: mockService });
+    assert.strictEqual(fetchCount, 1, 'Initial request should fetch quotes once');
+    const body1 = req1.getBody();
+    assert.ok(body1.updatedAt, 'API response must include updatedAt timestamp');
+
+    // Second request without refresh: should use cache
+    const req2 = createMockReqRes({ minMarketCap: 0 });
+    await handleQualityGrowthScreenerRequest(req2.req, req2.res, { marketCapService: mockService });
+    assert.strictEqual(fetchCount, 1, 'Second request without refresh must hit cache');
+
+    // Third request with refresh=true: should bypass cache
+    const req3 = createMockReqRes({ minMarketCap: 0, refresh: 'true' });
+    await handleQualityGrowthScreenerRequest(req3.req, req3.res, { marketCapService: mockService });
+    assert.strictEqual(fetchCount, 2, 'Request with refresh=true must force a fresh fetch');
+    const body3 = req3.getBody();
+    assert.strictEqual(body3.rows[0].marketCap, 5000002000, 'Row market cap should reflect fresh quote');
+    assert.ok(body3.updatedAt, 'API response must include fresh updatedAt timestamp');
+  }
+  console.log('✓ Test 29 passed: Refresh parameter bypasses cache and updates market caps.');
+
   console.log('\n================================================================');
-  console.log('ALL 28 STAGE 2 SCREENER API & ENRICHMENT TESTS PASSED CLEANLY (28/28)!');
+  console.log('ALL 29 STAGE 2 SCREENER API & ENRICHMENT TESTS PASSED CLEANLY (29/29)!');
   console.log('================================================================');
 }
 

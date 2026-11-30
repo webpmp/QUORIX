@@ -317,7 +317,7 @@ describe('InsiderTradingPanel SSR States', () => {
         disableAutoFetch: true,
       })
     );
-    assert.ok(html.includes('No insider trading records available for this ticker.'));
+    assert.ok(html.includes('NO INSIDER TRADING RECORDS'));
   });
 
   it('renders loading, missing-key, and API error states cleanly without leaking secrets', () => {
@@ -426,7 +426,7 @@ describe('InsiderTradingPanel SSR States', () => {
       })
     );
     assert.ok(!html.includes('Cook Timothy D.'));
-    assert.ok(html.includes('No insider trading records available for this ticker.'));
+    assert.ok(html.includes('NO INSIDER TRADING RECORDS'));
   });
 
   it('sanitizeInsiderTickerInput normalizes tickers and converts dot classes to hyphens', () => {

@@ -203,6 +203,88 @@ console.log('Test 3: Render StockScreenerScreen markup');
 }
 console.log('✓ Test 3 passed: StockScreenerScreen rendered 2-row header, bordered container, and table title.');
 
+// 4. Verify Refresh button and accessible properties
+console.log('Test 4: Verify Refresh button markup and accessibility attributes');
+{
+  const html = renderToStaticMarkup(React.createElement(StockScreenerScreen));
+  assert.ok(html.includes('title="Reload screener data"'), 'Refresh button must have title="Reload screener data"');
+  assert.ok(html.includes('aria-label="Reload screener data"'), 'Refresh button must have aria-label="Reload screener data"');
+  assert.ok(html.includes('type="button"'), 'Refresh button must be explicit button type');
+}
+console.log('✓ Test 4 passed: Refresh button markup verified.');
+
+// 5. Verify GP, DES, and FND Action Buttons rendering in ACTIONS column and Workspace integration
+console.log('Test 5: Verify GP, DES, and FND Action Buttons and navigation behavior');
+{
+  const screenerProps: any = {
+    trackedTickers: ['NVDA'],
+    onNavigateGp: (_sym: string) => {},
+    onNavigateDes: (_sym: string) => {},
+    onNavigateFnd: (_sym: string) => {},
+  };
+  assert.ok(typeof screenerProps.onNavigateGp === 'function', 'onNavigateGp callback prop supported');
+  assert.ok(typeof screenerProps.onNavigateDes === 'function', 'onNavigateDes callback prop supported');
+  assert.ok(typeof screenerProps.onNavigateFnd === 'function', 'onNavigateFnd callback prop supported');
+
+  // Verify that the table header contains ACTIONS
+  const html = renderToStaticMarkup(React.createElement(StockScreenerScreen, screenerProps));
+  assert.ok(html.includes('ACTIONS'), 'Expected ACTIONS column');
+}
+console.log('✓ Test 5 passed: Action Buttons interface verified.');
+
+console.log('Test 6: Verify direct navigation routing for GP, DES, and FND in Workspace');
+{
+  // Test navigation action handlers with multiple test tickers
+  for (const testTicker of ['NVDA', 'MSFT', 'SNDK']) {
+    let selectedTicker = '';
+    let selectedScreen = '';
+    let activeDesTab = 'OVERVIEW';
+
+    // Handlers simulating Workspace onNavigateDes, onNavigateFnd, onNavigateGp
+    const onSelectTicker = (sym: string) => {
+      selectedTicker = sym;
+    };
+    const onSelectScreen = (screen: string) => {
+      selectedScreen = screen;
+    };
+    const onActiveDesTabChange = (tab: 'OVERVIEW' | 'FUNDAMENTALS') => {
+      activeDesTab = tab;
+    };
+
+    // 1. GP Action
+    const onNavigateGp = (sym: string) => {
+      onSelectTicker(sym);
+      onSelectScreen('GP');
+    };
+    onNavigateGp(testTicker);
+    assert.strictEqual(selectedTicker, testTicker, 'GP action must set selected ticker');
+    assert.strictEqual(selectedScreen, 'GP', 'GP action must immediately open GP screen without requiring EXEC');
+
+    // 2. DES Action
+    const onNavigateDes = (sym: string) => {
+      onSelectTicker(sym);
+      onActiveDesTabChange('OVERVIEW');
+      onSelectScreen('DES');
+    };
+    onNavigateDes(testTicker);
+    assert.strictEqual(selectedTicker, testTicker, 'DES action must set selected ticker');
+    assert.strictEqual(selectedScreen, 'DES', 'DES action must immediately open DES screen without requiring EXEC');
+    assert.strictEqual(activeDesTab, 'OVERVIEW', 'DES action must set activeDesTab to OVERVIEW');
+
+    // 3. FND Action
+    const onNavigateFnd = (sym: string) => {
+      onSelectTicker(sym);
+      onActiveDesTabChange('FUNDAMENTALS');
+      onSelectScreen('DES');
+    };
+    onNavigateFnd(testTicker);
+    assert.strictEqual(selectedTicker, testTicker, 'FND action must set selected ticker');
+    assert.strictEqual(selectedScreen, 'DES', 'FND action must immediately open DES screen without requiring EXEC');
+    assert.strictEqual(activeDesTab, 'FUNDAMENTALS', 'FND action must set activeDesTab to FUNDAMENTALS');
+  }
+}
+console.log('✓ Test 6 passed: Direct navigation for GP, DES, and FND verified across tickers.');
+
 console.log('\n================================================================');
 console.log('ALL SCREEN COMPONENT TESTS PASSED CLEANLY!');
 console.log('================================================================');

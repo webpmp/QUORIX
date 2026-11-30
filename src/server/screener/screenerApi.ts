@@ -47,6 +47,7 @@ export interface ScreenerApiRow {
 
 export interface ScreenerApiResponse {
   status: 'READY' | 'STALE' | 'WARMING_UP' | 'ERROR';
+  updatedAt?: string;
   snapshot?: {
     generatedAt: string;
     schemaVersion: string;
@@ -78,6 +79,7 @@ export function parseScreenerQueryParams(query: Request['query']): {
     minMarketCap: AllowedMinMarketCap;
     limit: number;
     q?: string;
+    refresh?: boolean;
   };
 } {
   // 1. completeness
@@ -129,9 +131,12 @@ export function parseScreenerQueryParams(query: Request['query']): {
     }
   }
 
+  // 5. refresh (optional force cache bypass)
+  const refresh = query.refresh === 'true' || query.refresh === '1';
+
   return {
     valid: true,
-    params: { completeness, minMarketCap, limit, q },
+    params: { completeness, minMarketCap, limit, q, refresh },
   };
 }
 
@@ -149,7 +154,7 @@ export async function handleQualityGrowthScreenerRequest(
     });
   }
 
-  const { completeness, minMarketCap, limit, q } = parsed.params;
+  const { completeness, minMarketCap, limit, q, refresh } = parsed.params;
   const mcService = options.marketCapService ?? yahooMarketCapService;
 
   try {
@@ -159,6 +164,7 @@ export async function handleQualityGrowthScreenerRequest(
     if (!snapshot || statusInfo.state === 'WARMING_UP') {
       const responseBody: ScreenerApiResponse = {
         status: 'WARMING_UP',
+        updatedAt: new Date().toISOString(),
         enrichment: {
           status: 'UNAVAILABLE',
           batches: 0,
@@ -191,12 +197,13 @@ export async function handleQualityGrowthScreenerRequest(
       );
     }
 
-    // 3. Batch enrichment with Yahoo market-cap
+    // 3. Batch enrichment with Yahoo market-cap (bypasses cache when refresh is requested)
     const enrichmentResult = await mcService.enrichRankedSymbols(targetPopulation, {
       limit,
       minMarketCap,
       maxBatches: 10,
       batchSize: 100,
+      forceRefresh: refresh,
     });
 
     const isYahooUnavailable = enrichmentResult.providerStatus === 'UNAVAILABLE';
@@ -255,6 +262,7 @@ export async function handleQualityGrowthScreenerRequest(
 
     const responseBody: ScreenerApiResponse = {
       status: state,
+      updatedAt: new Date().toISOString(),
       snapshot: {
         generatedAt: snapshot.metadata.generated_at,
         schemaVersion: snapshot.metadata.schema_version,

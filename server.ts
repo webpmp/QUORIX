@@ -45,6 +45,10 @@ import {
   handleQualityGrowthScreenerRequest,
 } from "./src/server/screener/screenerApi";
 import {
+  resolveEtfUnderlying,
+  type EtfUnderlyingResolution,
+} from "./src/server/etfUnderlyingResolver";
+import {
   ThreeSpreadError,
   clearThreeSpreadCache,
   getAvailableReportingPeriods,
@@ -676,7 +680,7 @@ async function getYahooCrumb(forceRefresh = false): Promise<{ cookie: string; cr
 
 async function fetchYahooQuoteSummary(symbol: string): Promise<any | null> {
   const yfSymbol = mapToYahooSymbol(symbol.toUpperCase());
-  const modules = "assetProfile,summaryDetail,financialData,defaultKeyStatistics,recommendationTrend,price";
+  const modules = "assetProfile,summaryDetail,financialData,defaultKeyStatistics,recommendationTrend,price,summaryProfile,quoteType";
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const auth = await getYahooCrumb(attempt > 0);
@@ -5511,6 +5515,37 @@ app.get("/api/insiders", async (req, res) => {
       dataMode: "transactions",
       fetchedAt: null,
       error: "Unable to retrieve insider trading data.",
+    });
+  }
+});
+
+// DES FUNDAMENTALS FINANCIALS ENDPOINT — Powered by 3spread /v1/financials/metrics + /v1/financials/factors
+app.get("/api/etf/underlying", async (req, res) => {
+  const symbol = typeof req.query.symbol === "string" ? req.query.symbol.trim().toUpperCase() : "";
+  const force = req.query.force === "true";
+
+  if (!symbol) {
+    return res.status(400).json({
+      success: false,
+      error: "Symbol query parameter is required.",
+    });
+  }
+
+  try {
+    const resolution = await resolveEtfUnderlying(
+      symbol,
+      fetchYahooQuoteSummary,
+      async (q) => fetchYahooSearchDetailed(q, 5, 0),
+      force
+    );
+    return res.json({
+      success: true,
+      ...resolution,
+    });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
+      error: err?.message || "Failed to resolve ETF underlying.",
     });
   }
 });

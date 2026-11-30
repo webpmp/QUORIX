@@ -24,6 +24,7 @@ export interface StockScreenerScreenProps {
   onToggleTrackTicker?: (ticker: string) => void;
   onNavigateDes?: (ticker: string) => void;
   onNavigateFnd?: (ticker: string) => void;
+  onNavigateGp?: (ticker: string) => void;
 }
 
 type SortColumn =
@@ -45,6 +46,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   onToggleTrackTicker,
   onNavigateDes,
   onNavigateFnd,
+  onNavigateGp,
 }) => {
   // Query parameters state
   const [completeness, setCompleteness] = useState<AllowedCompleteness>('all_qualified');
@@ -60,8 +62,11 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   // API response state
   const [data, setData] = useState<ScreenerApiResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastUpdatedTime, setLastUpdatedTime] = useState<number | null>(null);
   const [fetchTimestamp, setFetchTimestamp] = useState<number>(Date.now());
+  const inFlightRequestRef = useRef<boolean>(false);
 
   // Glossary modal state
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
@@ -75,9 +80,18 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   }, [searchQuery]);
 
   // Fetch screener data from API
-  const fetchData = useCallback(async () => {
-    setLoading(true);
+  const fetchData = useCallback(async (isManualRefresh = false) => {
+    // Prevent duplicate simultaneous requests
+    if (inFlightRequestRef.current) return;
+    inFlightRequestRef.current = true;
+
+    if (isManualRefresh) {
+      setIsRefreshing(true);
+    } else if (!data) {
+      setLoading(true);
+    }
     setError(null);
+
     try {
       const params = new URLSearchParams({
         completeness,
@@ -87,6 +101,9 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
       if (debouncedSearch) {
         params.set('q', debouncedSearch);
       }
+      if (isManualRefresh) {
+        params.set('refresh', 'true');
+      }
 
       const res = await fetch(`/api/screener/quality-growth?${params.toString()}`);
       const json: ScreenerApiResponse = await res.json();
@@ -94,22 +111,34 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
       if (res.status === 503 || json.status === 'WARMING_UP') {
         setData(json);
         setError('WARMING_UP');
-      } else if (!res.ok) {
+      } else if (!res.ok || json.status === 'ERROR') {
         setError((json as any).error || `Error ${res.status}: Failed to load screener data.`);
       } else {
         setData(json);
+        // Only advance timestamp on successful completion
+        const resolvedTs = json.updatedAt
+          ? new Date(json.updatedAt).getTime()
+          : Date.now();
+        setLastUpdatedTime(resolvedTs);
       }
     } catch (err: any) {
       setError(err.message || 'Network error fetching screener rankings.');
     } finally {
+      inFlightRequestRef.current = false;
       setLoading(false);
+      setIsRefreshing(false);
       setFetchTimestamp(Date.now());
     }
-  }, [completeness, minMarketCap, limit, debouncedSearch]);
+  }, [completeness, minMarketCap, limit, debouncedSearch, data]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    fetchData(false);
+  }, [completeness, minMarketCap, limit, debouncedSearch]);
+
+  const handleRefreshClick = useCallback(() => {
+    if (isRefreshing || loading || inFlightRequestRef.current) return;
+    fetchData(true);
+  }, [fetchData, isRefreshing, loading]);
 
   // Handle column header sort clicks
   const handleSort = (column: SortColumn) => {
@@ -186,14 +215,15 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   };
 
   const formattedUpdatedTime = useMemo(() => {
-    if (!data?.snapshot?.generatedAt) return null;
+    const ts = lastUpdatedTime ?? (data?.snapshot?.generatedAt ? new Date(data.snapshot.generatedAt).getTime() : null);
+    if (!ts) return null;
     try {
-      const d = new Date(data.snapshot.generatedAt);
+      const d = new Date(ts);
       return isNaN(d.getTime()) ? null : d.toLocaleTimeString();
     } catch {
       return null;
     }
-  }, [data?.snapshot?.generatedAt]);
+  }, [lastUpdatedTime, data?.snapshot?.generatedAt]);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-[#010101] text-zinc-200 font-mono overflow-hidden">
@@ -212,13 +242,13 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
           )}
           <button
             type="button"
-            onClick={fetchData}
-            disabled={loading}
+            onClick={handleRefreshClick}
+            disabled={loading || isRefreshing}
             className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
             title="Reload screener data"
             aria-label="Reload screener data"
           >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={12} className={loading || isRefreshing ? 'animate-spin' : ''} />
           </button>
         </div>
       </div>
@@ -312,8 +342,26 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
       </div>
 
       {/* ======================================================== */}
-      {/* BANNERS: Enrichment Unavailable / Warming Up / Stale     */}
+      {/* BANNERS: Enrichment Unavailable / Warming Up / Stale / Error */}
       {/* ======================================================== */}
+      {error && error !== 'WARMING_UP' && (
+        <div className="shrink-0 px-4 py-2 bg-rose-950/40 border border-rose-600/50 rounded mb-2 text-rose-200 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle size={15} className="text-rose-400 shrink-0" />
+            <span className="truncate">
+              <strong>REFRESH NOTICE:</strong> {error}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-xs text-rose-300 hover:text-white shrink-0 cursor-pointer uppercase"
+          >
+            DISMISS
+          </button>
+        </div>
+      )}
+
       {error === 'WARMING_UP' && (
         <div className="shrink-0 px-4 py-2 bg-amber-950/40 border border-amber-600/50 rounded mb-2 text-amber-200 text-xs flex items-center gap-2">
           <AlertCircle size={15} className="text-amber-400 shrink-0" />
@@ -685,6 +733,15 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                     <div className="flex items-center justify-center gap-1.5">
                       <button
                         type="button"
+                        onClick={() => onNavigateGp?.(row.ticker)}
+                        className="px-1.5 py-0.5 bg-black border border-[#3a3a3a] hover:border-[#ff9900] rounded text-xs text-zinc-300 hover:text-white font-bold cursor-pointer transition-colors"
+                        title={`View ${row.ticker} GP`}
+                      >
+                        GP
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => onNavigateDes?.(row.ticker)}
                         className="px-1.5 py-0.5 bg-black border border-[#3a3a3a] hover:border-[#ff9900] rounded text-xs text-zinc-300 hover:text-white font-bold cursor-pointer transition-colors"
                         title={`View ${row.ticker} DES`}
@@ -735,7 +792,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
             <button
               type="button"
               onClick={() => setLimit((prev) => Math.min(200, prev + 50))}
-              disabled={loading}
+              disabled={loading || isRefreshing}
               className="min-h-7 px-3 py-1 bg-black border border-[#3a3a3a] hover:border-[#ff9900] rounded text-xs text-zinc-200 hover:text-white font-bold uppercase cursor-pointer flex items-center gap-1.5 transition-colors disabled:opacity-50"
             >
               <span>SHOW MORE (+50)</span>

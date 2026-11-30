@@ -418,6 +418,12 @@ export default function Workspace({
   const [newsArticles, setNewsArticles] = useState<any[]>([]);
   // Dedicated GRAPH PRICE news pool (isolated from newsArticles to support GOOG/GOOGL dual-symbol merge)
   const [gpNewsArticles, setGpNewsArticles] = useState<any[]>([]);
+  // Verified single-stock underlying resolution for leveraged ETFs (e.g. SNXX -> SNDK)
+  const [etfUnderlying, setEtfUnderlying] = useState<{
+    symbol: string;
+    name: string | null;
+  } | null>(null);
+  const etfUnderlyingCacheRef = useRef<Map<string, { symbol: string; name: string | null } | null>>(new Map());
   const [, setPaywallSyncVersion] = useState<number>(0);
   const [lastRefreshed, setLastRefreshed] = useState<number>(0);
   const lastNewsTickerRef = useRef<string>('');
@@ -750,6 +756,55 @@ export default function Workspace({
     return [];
   }, [newsHubFilterTickers, newsHubFilterTicker]);
 
+  // Resolve underlying stock for leveraged ETFs (e.g. SNXX -> SNDK)
+  useEffect(() => {
+    const sym = (selectedTicker || '').trim().toUpperCase();
+    if (!sym) {
+      setEtfUnderlying(null);
+      return;
+    }
+
+    if (etfUnderlyingCacheRef.current.has(sym)) {
+      setEtfUnderlying(etfUnderlyingCacheRef.current.get(sym) || null);
+      return;
+    }
+
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/etf/underlying?symbol=${encodeURIComponent(sym)}`);
+        if (!res.ok) {
+          etfUnderlyingCacheRef.current.set(sym, null);
+          if (active) setEtfUnderlying(null);
+          return;
+        }
+        const json = await res.json();
+        if (active) {
+          if (json.success && json.hasSingleStockUnderlying && json.underlyingSymbol) {
+            const entry = {
+              symbol: json.underlyingSymbol.toUpperCase(),
+              name: json.underlyingName || null,
+            };
+            etfUnderlyingCacheRef.current.set(sym, entry);
+            setEtfUnderlying(entry);
+          } else {
+            etfUnderlyingCacheRef.current.set(sym, null);
+            setEtfUnderlying(null);
+          }
+        }
+      } catch {
+        if (active) {
+          etfUnderlyingCacheRef.current.set(sym, null);
+          setEtfUnderlying(null);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedTicker]);
+
   // Fetch or simulate server-side description on ticker search, and fetch initial/ticker news
   useEffect(() => {
     const isNewTicker = lastNewsTickerRef.current !== selectedTicker;
@@ -1002,10 +1057,49 @@ export default function Workspace({
       // Standard single-endpoint fetch for general newsArticles (used by NEWS HUB)
       const data = await fetchEndpoint(targetTicker);
 
-      // Dedicated fetch and merge for GRAPH PRICE if targetTicker belongs to GOOG / GOOGL alias group
-      const gpGroup = getActiveTickerGroup(targetTicker);
+      // Check if targetTicker has a single-stock underlying (e.g. SNXX -> SNDK)
+      let resolvedUnderlyingSymbol: string | null = null;
+      if (targetTicker) {
+        const cachedEntry = etfUnderlyingCacheRef.current.get(targetTicker.toUpperCase());
+        if (cachedEntry !== undefined) {
+          resolvedUnderlyingSymbol = cachedEntry?.symbol || null;
+        } else {
+          try {
+            const uRes = await fetch(`/api/etf/underlying?symbol=${encodeURIComponent(targetTicker)}`);
+            if (uRes.ok) {
+              const uJson = await uRes.json();
+              if (uJson.success && uJson.hasSingleStockUnderlying && uJson.underlyingSymbol) {
+                const uEntry = {
+                  symbol: uJson.underlyingSymbol.toUpperCase(),
+                  name: uJson.underlyingName || null,
+                };
+                etfUnderlyingCacheRef.current.set(targetTicker.toUpperCase(), uEntry);
+                resolvedUnderlyingSymbol = uEntry.symbol;
+                setEtfUnderlying(uEntry);
+              } else {
+                etfUnderlyingCacheRef.current.set(targetTicker.toUpperCase(), null);
+              }
+            }
+          } catch {
+            // ignore network errors for underlying check
+          }
+        }
+      }
+
+      // Dedicated fetch and merge for GRAPH PRICE:
+      // If ETF has a verified underlying (e.g. SNXX -> SNDK), fetch underlying company news
+      // If targetTicker belongs to GOOG / GOOGL alias group, merge both
+      const gpGroup = resolvedUnderlyingSymbol
+        ? [resolvedUnderlyingSymbol]
+        : getActiveTickerGroup(targetTicker);
+
       let rawGpArticles: any[] = [];
-      if (gpGroup.length > 1) {
+      if (resolvedUnderlyingSymbol) {
+        const underlyingData = await fetchEndpoint(resolvedUnderlyingSymbol);
+        if (underlyingData?.success && Array.isArray(underlyingData?.data)) {
+          rawGpArticles = [...underlyingData.data];
+        }
+      } else if (gpGroup.length > 1) {
         const settled = await Promise.allSettled(gpGroup.map((sym) => fetchEndpoint(sym)));
         settled.forEach((res) => {
           if (res.status === 'fulfilled' && res.value?.success && Array.isArray(res.value?.data)) {
@@ -1279,7 +1373,10 @@ export default function Workspace({
   const tickerNews = useMemo(() => {
     const now = Date.now();
     const twentyFourHoursAgo = now - 24 * 60 * 60 * 1000;
-    const companyName = currentStock?.name;
+    // When selectedTicker is an ETF tracking a single stock (e.g. SNXX -> SNDK),
+    // score headlines for the underlying company ticker and company name
+    const targetScoreTicker = etfUnderlying?.symbol || selectedTicker;
+    const companyName = etfUnderlying?.name || currentStock?.name;
 
     const scoredItems: Array<{ item: any; tier: 1 | 2 }> = [];
 
@@ -1297,7 +1394,7 @@ export default function Workspace({
         continue;
       }
 
-      const tier = scoreArticleForTicker(item, selectedTicker, companyName);
+      const tier = scoreArticleForTicker(item, targetScoreTicker, companyName);
       if (tier === 1 || tier === 2) {
         scoredItems.push({ item, tier });
       }
@@ -1314,7 +1411,7 @@ export default function Workspace({
     });
 
     return scoredItems.slice(0, 4).map((entry) => entry.item);
-  }, [gpNewsArticles, selectedTicker, currentStock?.name]);
+  }, [gpNewsArticles, selectedTicker, etfUnderlying, currentStock?.name]);
 
   // Filtered news articles for NEWS HUB when filtered by ticker (e.g. NEWS GOOG, NEWS BTC NVDA)
   const filteredNewsHubArticles = useMemo(() => {
@@ -1376,6 +1473,11 @@ export default function Workspace({
           <div className="bg-[#050505] border border-[#333] p-3 rounded">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block border-b border-[#333] pb-1.5 mb-2 select-none">
               {selectedTicker} Headlines
+              {etfUnderlying?.symbol && (
+                <span className="text-zinc-300 font-mono font-normal ml-2">
+                  (UNDERLYING: {etfUnderlying.symbol})
+                </span>
+              )}
             </span>
             {newsLoading ? (
               <div className="flex items-center gap-1.5 py-3 text-xs text-zinc-300 font-mono">
@@ -1384,7 +1486,7 @@ export default function Workspace({
               </div>
             ) : tickerNews.length === 0 ? (
               <div className="text-center py-4 text-zinc-300 text-xs uppercase font-bold tracking-wider">
-                NO RECENT HEADLINES SPECIFICALLY ABOUT {selectedTicker}
+                NO RECENT HEADLINES
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1400,7 +1502,7 @@ export default function Workspace({
           </div>
 
           {/* Insider Trading (3spread SEC Form 3/4/5) */}
-          <InsiderTradingPanel ticker={selectedTicker} />
+          <InsiderTradingPanel ticker={selectedTicker} underlyingInfo={etfUnderlying} />
         </div>
       )}
 
@@ -3032,8 +3134,20 @@ export default function Workspace({
         <StockScreenerScreen
           trackedTickers={trackedTickers}
           onToggleTrackTicker={onToggleTrackTicker}
-          onNavigateDes={(sym) => onExecuteCommand(`DES ${sym}`)}
-          onNavigateFnd={(sym) => onExecuteCommand(`FND ${sym}`)}
+          onNavigateDes={(sym) => {
+            onSelectTicker?.(sym);
+            onActiveDesTabChange?.('OVERVIEW');
+            onSelectScreen ? onSelectScreen('DES') : onExecuteCommand(`DES ${sym}`);
+          }}
+          onNavigateFnd={(sym) => {
+            onSelectTicker?.(sym);
+            onActiveDesTabChange?.('FUNDAMENTALS');
+            onSelectScreen ? onSelectScreen('DES') : onExecuteCommand(`FND ${sym}`);
+          }}
+          onNavigateGp={(sym) => {
+            onSelectTicker?.(sym);
+            onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+          }}
         />
       )}
     </div>
