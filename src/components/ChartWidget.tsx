@@ -574,19 +574,54 @@ export default function ChartWidget({
         continue;
       }
 
-      const startBar = detectionBars[pat.startIndex];
-      const endBar = detectionBars[pat.endIndex];
-      if (!startBar || !endBar) continue;
+      // Candlestick patterns draw only where detection bar(s) match displayed candles by exact timestamp.
+      // For multi-candle patterns, all constituent candles must be present in the displayed series
+      // and must appear as consecutive bars on the chart; if any candle is missing (sampled out or outside window),
+      // drop the entire pattern so it never draws incomplete or disjointed.
+      const patternLength = pat.endIndex - pat.startIndex + 1;
+      let displayStartIndex: number | null = null;
+      let displayEndIndex: number | null = null;
+      let isComplete = true;
 
-      // Candlestick patterns draw only where a detection bar matches a displayed candle by exact timestamp
-      const displayStartIndex = mapDetectionBarToDisplayIndex(startBar.timestamp, history, interval, true);
-      const displayEndIndex = mapDetectionBarToDisplayIndex(endBar.timestamp, history, interval, true);
+      if (patternLength === 1) {
+        const bar = detectionBars[pat.endIndex];
+        if (!bar) continue;
+        displayEndIndex = mapDetectionBarToDisplayIndex(bar.timestamp, history, interval, true);
+        displayStartIndex = displayEndIndex;
+        if (displayEndIndex === null) {
+          isComplete = false;
+        }
+      } else {
+        const firstBar = detectionBars[pat.startIndex];
+        if (!firstBar) continue;
+        displayStartIndex = mapDetectionBarToDisplayIndex(firstBar.timestamp, history, interval, true);
+        if (displayStartIndex === null) {
+          isComplete = false;
+        } else {
+          for (let k = 1; k < patternLength; k++) {
+            const bar = detectionBars[pat.startIndex + k];
+            if (!bar) {
+              isComplete = false;
+              break;
+            }
+            const expectedIdx = displayStartIndex + k;
+            const mappedIdx = mapDetectionBarToDisplayIndex(bar.timestamp, history, interval, true);
+            if (mappedIdx === null || mappedIdx !== expectedIdx) {
+              isComplete = false;
+              break;
+            }
+          }
+          if (isComplete) {
+            displayEndIndex = displayStartIndex + patternLength - 1;
+          }
+        }
+      }
 
-      // Only draw patterns whose signal/end bar matches an exact displayed candle in the visible window
-      if (displayEndIndex !== null) {
+      // Only draw fully complete patterns whose constituent candles match displayed candles
+      if (isComplete && displayStartIndex !== null && displayEndIndex !== null) {
         mapped.push({
           pattern: pat,
-          displayStartIndex: displayStartIndex !== null ? displayStartIndex : displayEndIndex,
+          displayStartIndex,
           displayEndIndex,
         });
       }
