@@ -257,7 +257,7 @@ function buildDoubleTopBars(opts?: {
   const top1High = opts?.top1High ?? 120.0;
   const top2High = opts?.top2High ?? 119.8;
   const necklineLow = opts?.necklineLow ?? 112.0;
-  const legSteps = opts?.legSteps ?? 4;
+  const legSteps = opts?.legSteps ?? 5;
   const breakNeckline = opts?.breakNeckline ?? true;
 
   // 16 warmup bars: flat or uptrend into top 1
@@ -344,10 +344,10 @@ test('Part E1/F: Double Bottom positive, forming-to-confirmed, and prefix-invari
   const bars = buildWarmupBars(16, 140, -1.1, 0.7);
   // Bottom 1 at 119.0
   appendLeg(bars, 119.5, 2, 0.4, { low: 119.0 });
-  // Bounce to neckline high at 127.0
-  appendLeg(bars, 126.5, 4, 0.4, { high: 127.0 });
+  // Bounce to neckline high at 127.0 (legSteps=5 => total span 10 >= minPatternSpanBars.double)
+  appendLeg(bars, 126.5, 5, 0.4, { high: 127.0 });
   // Drop to Bottom 2 at 119.3
-  appendLeg(bars, 119.8, 4, 0.4, { low: 119.3 });
+  appendLeg(bars, 119.8, 5, 0.4, { low: 119.3 });
   const b2Idx = bars.length - 1;
   // Bounce confirming Bottom 2 (stays below 127 neckline)
   bars.push(makeBar(bars.length, 119.8, 121.8, 119.6, 121.4));
@@ -822,4 +822,150 @@ test('Part G: full-window exact-timestamp mapping drops partial structural patte
   assert.equal(rectPlace.renderMarker, true);
   assert.equal(rectPlace.renderLabel, true);
   assert.ok(rectPlace.markerY + 5 <= 110 - 6, 'Forming Rectangle marker must keep >= 6px gap above envelope');
+});
+
+test('Tuning A2: minBarsBetweenPivots rejects adjacent-bar pivots in findPivots and detectors while preserving prefix-invariance', () => {
+  assert.equal(DEFAULT_STRUCTURAL_CONFIG.minBarsBetweenPivots, 3);
+  assert.deepEqual(DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, {
+    double: 10,
+    triple: 10,
+    headAndShoulders: 14,
+  });
+
+  // Build an uptrend series with a sharp 1-bar whip (high -> adjacent-bar low, gap = 1)
+  const bars = buildWarmupBars(16, 100, 1.1, 0.7);
+  // Peak 1 at index 17
+  appendLeg(bars, 119.5, 2, 0.4, { high: 121.0 });
+  const peak1Idx = bars.length - 1;
+  // Adjacent bar (gap = 1) drops sharply to a local low at 112.0, then bounces back up
+  bars.push(makeBar(bars.length, 119.5, 119.8, 112.0, 113.0));
+  const adjacentLowIdx = bars.length - 1;
+  assert.equal(adjacentLowIdx - peak1Idx, 1);
+  // Rally to a matching Peak 2 with enough bars so span >= 10, if adjacentLowIdx were allowed
+  appendLeg(bars, 119.8, 9, 0.4, { high: 120.9 });
+  // Pullback to confirm Peak 2
+  appendLeg(bars, 113.0, 4, 0.4, { low: 112.5 });
+  appendLeg(bars, 115.0, 3, 0.4);
+
+  // Under default minBarsBetweenPivots = 3, adjacentLowIdx (gap 1 from peak1Idx) must be rejected by findPivots
+  const defaultPivots = findPivots(bars, DEFAULT_STRUCTURAL_CONFIG);
+  assert.equal(
+    defaultPivots.some((p) => p.index === adjacentLowIdx && p.type === 'low'),
+    false,
+    'Adjacent-bar opposite pivot (gap 1) must be rejected under default minBarsBetweenPivots=3'
+  );
+  for (let i = 1; i < defaultPivots.length; i++) {
+    assert.ok(
+      defaultPivots[i].index - defaultPivots[i - 1].index >= DEFAULT_STRUCTURAL_CONFIG.minBarsBetweenPivots,
+      'Every consecutive pivot pair from findPivots must be separated by >= minBarsBetweenPivots bars'
+    );
+  }
+
+  // With relaxed minBarsBetweenPivots = 1, the adjacent-bar pivot appears in findPivots
+  const relaxedCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, minBarsBetweenPivots: 1 };
+  const relaxedPivots = findPivots(bars, relaxedCfg);
+  assert.equal(
+    relaxedPivots.some((p) => p.index === adjacentLowIdx && p.type === 'low'),
+    true,
+    'Relaxed config with minBarsBetweenPivots=1 allows the adjacent-bar pivot'
+  );
+
+  // Defensive check: passing relaxed pivots (with gap=1) directly to detectors must STILL reject under default config
+  assert.equal(
+    detectDoubleTopBottom(bars, relaxedPivots, DEFAULT_STRUCTURAL_CONFIG).some((p) => p.key === 'double_top'),
+    false,
+    'detectDoubleTopBottom must reject patterns with adjacent-bar key pivots under default config'
+  );
+
+  // Also test Head & Shoulders with an adjacent-bar neckline->head pivot passed directly
+  const hsBars = buildHeadAndShouldersBars({ breakNeckline: false }).bars;
+  const validHsPivots = findPivots(hsBars, DEFAULT_STRUCTURAL_CONFIG);
+  const validHs = detectHeadAndShoulders(hsBars, validHsPivots, DEFAULT_STRUCTURAL_CONFIG);
+  assert.equal(validHs.length, 1);
+  // Shift n1 to be 1 bar before head (gap = 1) and verify detector rejects it
+  const tightHsPivots = validHsPivots.map((p, idx) =>
+    idx === validHsPivots.length - 4 ? { ...p, index: validHsPivots[idx + 1].index - 1 } : p
+  );
+  assert.equal(
+    detectHeadAndShoulders(hsBars, tightHsPivots, DEFAULT_STRUCTURAL_CONFIG).length,
+    0,
+    'detectHeadAndShoulders must reject adjacent-bar pivots'
+  );
+
+  // Prefix-invariance on the whip-containing series under default config
+  assertPrefixInvariance(
+    bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Adjacent-bar whip series'
+  );
+});
+
+test('Tuning A2: minPatternSpanBars rejects too-short Double, Triple, and Head & Shoulders spans and preserves prefix-invariance', () => {
+  // 1. Double Top with legSteps = 4 => consecutive gaps [4, 4] (>= 3) but total span = 8 (< 10)
+  const shortDouble = buildDoubleTopBars({ legSteps: 4, breakNeckline: false });
+  assert.equal(
+    detectStructuralPatterns(shortDouble.bars, DEFAULT_STRUCTURAL_CONFIG).some((p) => p.key === 'double_top'),
+    false,
+    'Double Top with span 8 (< minPatternSpanBars.double = 10) must be rejected'
+  );
+  // Same bars succeed when minPatternSpanBars.double is relaxed to 8
+  const allowSpan8Cfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, double: 8 },
+  };
+  assert.equal(
+    detectStructuralPatterns(shortDouble.bars, allowSpan8Cfg).some((p) => p.key === 'double_top'),
+    true,
+    'Double Top with span 8 must pass when minPatternSpanBars.double is lowered to 8'
+  );
+
+  // 2. Head & Shoulders with 3-bar legs => consecutive gaps [3, 3, 3, 3] (>= 3) but total span = 12 (< 14)
+  const shortHsBars = buildWarmupBars(16, 100, 1.1, 0.7);
+  appendLeg(shortHsBars, 119.5, 2, 0.4, { high: 120.0 }); // L Shoulder
+  appendLeg(shortHsBars, 112.5, 3, 0.4, { low: 112.0 });  // N1 (gap 3)
+  appendLeg(shortHsBars, 125.5, 3, 0.4, { high: 126.0 }); // Head (gap 3)
+  appendLeg(shortHsBars, 113.5, 3, 0.4, { low: 113.0 });  // N2 (gap 3)
+  appendLeg(shortHsBars, 120.0, 3, 0.4, { high: 120.5 }); // R Shoulder (gap 3; total span = 12)
+  shortHsBars.push(makeBar(shortHsBars.length, 119.9, 120.1, 118.2, 118.5));
+  shortHsBars.push(makeBar(shortHsBars.length, 118.5, 118.8, 115.2, 115.6));
+
+  assert.equal(
+    detectHeadAndShoulders(shortHsBars, findPivots(shortHsBars, DEFAULT_STRUCTURAL_CONFIG), DEFAULT_STRUCTURAL_CONFIG).length,
+    0,
+    'Head & Shoulders with span 12 (< minPatternSpanBars.headAndShoulders = 14) must be rejected'
+  );
+  // Same bars succeed when minPatternSpanBars.headAndShoulders is relaxed to 12
+  const allowHs12Cfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, headAndShoulders: 12 },
+  };
+  assert.equal(
+    detectHeadAndShoulders(shortHsBars, findPivots(shortHsBars, allowHs12Cfg), allowHs12Cfg).length,
+    1,
+    'Head & Shoulders with span 12 must pass when minPatternSpanBars.headAndShoulders is lowered to 12'
+  );
+
+  // 3. Triple Top with custom high minPatternSpanBars.triple rejects span 16 when min is 18
+  const tripleBars = buildTripleTopBars({ breakNeckline: false }).bars;
+  const strictTripleCfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, triple: 18 },
+  };
+  assert.equal(
+    detectTripleTopBottom(tripleBars, findPivots(tripleBars, strictTripleCfg), strictTripleCfg).length,
+    0,
+    'Triple Top with span 16 must be rejected when minPatternSpanBars.triple = 18'
+  );
+
+  // 4. Prefix-invariance on full structural detection with updated defaults
+  assertPrefixInvariance(
+    buildDoubleTopBars({ legSteps: 5, breakNeckline: true }).bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Double Top (tuned span=10)'
+  );
+  assertPrefixInvariance(
+    buildHeadAndShouldersBars({ breakNeckline: true }).bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Head & Shoulders (tuned span=16)'
+  );
 });
