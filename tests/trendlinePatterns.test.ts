@@ -552,3 +552,77 @@ test('Additional near-misses: 1-touch line, non-converging lines, wrong slope cl
   }
   assert.equal(detectFlagsAndPennants(longFlagBars, findPivots(longFlagBars)).length, 0);
 });
+
+test('Prefix-invariance across all 9 trendline detectors', () => {
+  const asc = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 110, type: 'high' },
+    { offset: 4, price: 100, type: 'low' },
+    { offset: 8, price: 110, type: 'high' },
+    { offset: 12, price: 104, type: 'low' },
+    { offset: 16, price: 110, type: 'high' },
+    { offset: 19, price: 107, type: 'low' },
+  ]);
+  const desc = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 100, type: 'low' },
+    { offset: 4, price: 112, type: 'high' },
+    { offset: 8, price: 100, type: 'low' },
+    { offset: 12, price: 108, type: 'high' },
+    { offset: 16, price: 100, type: 'low' },
+    { offset: 19, price: 105, type: 'high' },
+  ]);
+  const sym = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 112, type: 'high' },
+    { offset: 4, price: 98, type: 'low' },
+    { offset: 8, price: 109, type: 'high' },
+    { offset: 12, price: 101, type: 'low' },
+    { offset: 16, price: 106.5, type: 'high' },
+    { offset: 19, price: 103, type: 'low' },
+  ]);
+  const riseWedge = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 100, type: 'low' },
+    { offset: 4, price: 110, type: 'high' },
+    { offset: 8, price: 104, type: 'low' },
+    { offset: 12, price: 112, type: 'high' },
+    { offset: 16, price: 108, type: 'low' },
+    { offset: 19, price: 113.5, type: 'high' },
+  ]);
+  const fallWedge = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 114, type: 'high' },
+    { offset: 4, price: 104, type: 'low' },
+    { offset: 8, price: 110, type: 'high' },
+    { offset: 12, price: 102, type: 'low' },
+    { offset: 16, price: 106, type: 'high' },
+    { offset: 19, price: 100, type: 'low' },
+  ]);
+  const mega = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 106, type: 'high' },
+    { offset: 4, price: 100, type: 'low' },
+    { offset: 8, price: 109, type: 'high' },
+    { offset: 12, price: 97, type: 'low' },
+    { offset: 16, price: 112, type: 'high' },
+    { offset: 19, price: 94, type: 'low' },
+  ]);
+
+  const seriesList = [
+    { name: 'ascending_triangle', bars: asc },
+    { name: 'descending_triangle', bars: desc },
+    { name: 'symmetrical_triangle', bars: sym },
+    { name: 'rising_wedge', bars: riseWedge },
+    { name: 'falling_wedge', bars: fallWedge },
+    { name: 'broadening', bars: mega },
+  ];
+
+  for (const { name, bars } of seriesList) {
+    const full = detectStructuralPatterns(bars, DEFAULT_STRUCTURAL_CONFIG);
+    for (let k = 25; k <= bars.length; k++) {
+      const prefix = detectStructuralPatterns(bars.slice(0, k), DEFAULT_STRUCTURAL_CONFIG);
+      const expected = full.filter((p) => p.confirmedAtIndex < k);
+      for (const exp of expected) {
+        assert.ok(
+          prefix.some((p) => p.id === exp.id),
+          `${name}: at k=${k}, expected ${exp.id} in prefix run`
+        );
+      }
+    }
+  }
+});
