@@ -101,10 +101,12 @@ export default function Header({
     const q = commandTickerInfo.tickerQuery;
     let cancelled = false;
     const timer = window.setTimeout(async () => {
+      if (cancelled || !isUserTypingRef.current) return;
       try {
         const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`);
         const data = await res.json();
-        if (!cancelled && data?.success && Array.isArray(data.results)) {
+        if (cancelled || !isUserTypingRef.current) return;
+        if (data?.success && Array.isArray(data.results)) {
           const filtered = data.results
             .filter((r: any) => r?.supported !== false)
             .slice(0, 6)
@@ -118,13 +120,13 @@ export default function Header({
           setSuggestions(filtered);
           setIsSuggestionsOpen(filtered.length > 0);
           setHighlightedSuggestionIndex(-1);
-        } else if (!cancelled) {
+        } else {
           setSuggestions([]);
           setIsSuggestionsOpen(false);
           setHighlightedSuggestionIndex(-1);
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && isUserTypingRef.current) {
           setSuggestions([]);
           setIsSuggestionsOpen(false);
           setHighlightedSuggestionIndex(-1);
