@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_STRUCTURAL_CONFIG,
   findPivots,
+  detectDoubleTopBottom,
   areLevelsWithinTolerance,
   evaluateLineAtIndex,
   getStructuralAtr,
   getStructuralPrecedingTrend,
   type StructuralPatternConfig,
 } from '../src/utils/structuralPatterns.ts';
+import type { DetectedPattern } from '../src/utils/patternDetection.ts';
 import type { DetectionBar } from '../src/utils/detectionSeries.ts';
 
 function makeBar(
@@ -179,4 +181,175 @@ test('Part D: shared helpers (ATR, tolerance, preceding trend, line evaluation)'
 
   const customCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, levelToleranceAtr: 0.25 };
   assert.equal(areLevelsWithinTolerance(100, 100 + atr * 0.3, atr, customCfg), false);
+});
+
+/**
+ * Shared prefix-invariance assertion helper for structural detectors:
+ * 1. On any forming-only series, `detect(bars.slice(0, k))` === `full.filter(p => p.confirmedAtIndex < k)` for ALL k.
+ * 2. On any confirmed series, for EVERY k:
+ *    - confirmed patterns in `detect(bars.slice(0, k))` === `full.filter(p => p.status === 'confirmed' && p.confirmedAtIndex < k)`
+ *    - for all k > max(confirmedAtIndex), full output === `full.filter(p => p.confirmedAtIndex < k)`
+ */
+function assertPrefixInvariance(
+  bars: DetectionBar[],
+  runDetector: (slice: DetectionBar[]) => DetectedPattern[],
+  label: string
+): void {
+  const full = runDetector(bars);
+  const fullConfirmed = full.filter((p) => p.status === 'confirmed');
+  const maxConfirmedIdx = full.reduce((mx, p) => Math.max(mx, p.confirmedAtIndex), -1);
+
+  for (let k = 1; k <= bars.length; k++) {
+    const prefix = runDetector(bars.slice(0, k));
+
+    // Never any look-ahead: confirmedAtIndex must ALWAYS be < k
+    for (const p of prefix) {
+      assert.ok(
+        p.confirmedAtIndex < k,
+        `${label}: look-ahead violation at k=${k}, confirmedAtIndex=${p.confirmedAtIndex}`
+      );
+    }
+
+    // Confirmed patterns are strictly prefix-invariant at every single k
+    const prefixConfirmed = prefix.filter((p) => p.status === 'confirmed');
+    const expectedConfirmed = fullConfirmed.filter((p) => p.confirmedAtIndex < k);
+    assert.deepEqual(
+      prefixConfirmed,
+      expectedConfirmed,
+      `${label}: confirmed patterns diverged at prefix k=${k}`
+    );
+
+    // If full run has only forming patterns OR k is past all confirmations, exact full equality holds
+    if (fullConfirmed.length === 0 || k > maxConfirmedIdx) {
+      const expected = full.filter((p) => p.confirmedAtIndex < k);
+      assert.deepEqual(prefix, expected, `${label}: full pattern set diverged at prefix k=${k}`);
+    }
+  }
+}
+
+function buildDoubleTopBars(opts?: {
+  uptrend?: boolean;
+  top1High?: number;
+  top2High?: number;
+  necklineLow?: number;
+  legSteps?: number;
+  breakNeckline?: boolean;
+}): { bars: DetectionBar[]; breakoutIdx: number | null; top2Idx: number } {
+  const uptrend = opts?.uptrend ?? true;
+  const top1High = opts?.top1High ?? 120.0;
+  const top2High = opts?.top2High ?? 119.8;
+  const necklineLow = opts?.necklineLow ?? 112.0;
+  const legSteps = opts?.legSteps ?? 4;
+  const breakNeckline = opts?.breakNeckline ?? true;
+
+  // 16 warmup bars: flat or uptrend into top 1
+  const bars = uptrend
+    ? buildWarmupBars(16, 100, 1.1, 0.7) // rises ~100 -> ~117.6 (clear uptrend)
+    : buildWarmupBars(16, 117, 0.0, 0.7); // sideways
+
+  // Peak 1
+  appendLeg(bars, top1High - 0.5, 2, 0.4, { high: top1High });
+  // Pullback to neckline
+  appendLeg(bars, necklineLow + 0.5, legSteps, 0.4, { low: necklineLow });
+  // Rally to Peak 2
+  appendLeg(bars, top2High - 0.5, legSteps, 0.4, { high: top2High });
+  const top2Idx = bars.length - 1;
+  // Pullback after Peak 2 (at least 2 bars to confirm Peak 2, staying above neckline first)
+  bars.push(makeBar(bars.length, top2High - 0.6, top2High - 0.4, top2High - 2.0, top2High - 1.5));
+  bars.push(makeBar(bars.length, top2High - 1.5, top2High - 1.2, necklineLow + 1.5, necklineLow + 2.0));
+  // Bar that tests neckline with wick but does NOT close below
+  bars.push(makeBar(bars.length, necklineLow + 2.0, necklineLow + 2.2, necklineLow - 0.4, necklineLow + 0.4));
+
+  let breakoutIdx: number | null = null;
+  if (breakNeckline) {
+    breakoutIdx = bars.length;
+    bars.push(makeBar(bars.length, necklineLow + 0.4, necklineLow + 0.6, necklineLow - 2.0, necklineLow - 1.5));
+    // Follow-through bars
+    bars.push(makeBar(bars.length, necklineLow - 1.5, necklineLow - 1.0, necklineLow - 3.0, necklineLow - 2.5));
+    bars.push(makeBar(bars.length, necklineLow - 2.5, necklineLow - 2.0, necklineLow - 3.5, necklineLow - 3.0));
+  }
+
+  return { bars, breakoutIdx, top2Idx };
+}
+
+test('Part E1/F: Double Top positive, forming-to-confirmed transition, near-misses, and prefix-invariance', () => {
+  // 1. Positive forming-only Double Top (exact prefix-invariance for all k)
+  const forming = buildDoubleTopBars({ breakNeckline: false });
+  const runDT = (slice: DetectionBar[]) => detectDoubleTopBottom(slice, findPivots(slice));
+  const formingRes = runDT(forming.bars);
+  const dtForming = formingRes.find((p) => p.key === 'double_top');
+  assert.ok(dtForming, 'Expected forming Double Top');
+  assert.equal(dtForming.status, 'forming');
+  assert.equal(dtForming.sentiment, 'bearish');
+  assert.equal(dtForming.family, 'structural');
+  assert.deepEqual(dtForming.supportedChartTypes, ['candle']);
+  assert.equal(dtForming.confirmedAtIndex, forming.top2Idx + DEFAULT_STRUCTURAL_CONFIG.pivotStrength);
+  assert.equal(dtForming.keyPoints?.length, 3);
+  assert.equal(dtForming.lines?.length, 1);
+  assertPrefixInvariance(forming.bars, runDT, 'Double Top (forming)');
+
+  // 2. Positive confirmed Double Top: stays forming on wick-only test, confirms ONLY on close below neckline
+  const confirmed = buildDoubleTopBars({ breakNeckline: true });
+  const beforeBreak = runDT(confirmed.bars.slice(0, confirmed.breakoutIdx!));
+  const dtBefore = beforeBreak.find((p) => p.key === 'double_top');
+  assert.ok(dtBefore && dtBefore.status === 'forming', 'Must remain forming before neckline close breaks');
+
+  const atBreak = runDT(confirmed.bars.slice(0, confirmed.breakoutIdx! + 1));
+  const dtAt = atBreak.find((p) => p.key === 'double_top');
+  assert.ok(dtAt && dtAt.status === 'confirmed' && dtAt.confirmedAtIndex === confirmed.breakoutIdx);
+  assertPrefixInvariance(confirmed.bars, runDT, 'Double Top (confirmed)');
+
+  // 3. Near-miss: tops outside tolerance (120.0 vs 125.0 >> 0.5 * ATR)
+  const wideTops = buildDoubleTopBars({ top1High: 120.0, top2High: 125.0, breakNeckline: false });
+  assert.equal(runDT(wideTops.bars).some((p) => p.key === 'double_top'), false);
+
+  // 4. Near-miss: shallow neckline (< 1.5 * ATR depth)
+  const shallowNeck = buildDoubleTopBars({ top1High: 120.0, top2High: 119.9, necklineLow: 118.2, breakNeckline: false });
+  assert.equal(runDT(shallowNeck.bars).some((p) => p.key === 'double_top'), false);
+
+  // 5. Near-miss: no preceding uptrend (sideways)
+  const noTrend = buildDoubleTopBars({ uptrend: false, breakNeckline: false });
+  assert.equal(runDT(noTrend.bars).some((p) => p.key === 'double_top'), false);
+
+  // 6. Near-miss: too few bars between tops (< minBarsBetween)
+  const tightCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, minBarsBetween: 20 };
+  assert.equal(
+    detectDoubleTopBottom(forming.bars, findPivots(forming.bars, tightCfg), tightCfg).some(
+      (p) => p.key === 'double_top'
+    ),
+    false
+  );
+});
+
+test('Part E1/F: Double Bottom positive, forming-to-confirmed, and prefix-invariance', () => {
+  // Downtrend warmup: 140 -> ~122.4
+  const bars = buildWarmupBars(16, 140, -1.1, 0.7);
+  // Bottom 1 at 119.0
+  appendLeg(bars, 119.5, 2, 0.4, { low: 119.0 });
+  // Bounce to neckline high at 127.0
+  appendLeg(bars, 126.5, 4, 0.4, { high: 127.0 });
+  // Drop to Bottom 2 at 119.3
+  appendLeg(bars, 119.8, 4, 0.4, { low: 119.3 });
+  const b2Idx = bars.length - 1;
+  // Bounce confirming Bottom 2 (stays below 127 neckline)
+  bars.push(makeBar(bars.length, 119.8, 121.8, 119.6, 121.4));
+  bars.push(makeBar(bars.length, 121.4, 125.0, 121.0, 124.5));
+  // Wick above neckline 127.0 but close below -> still forming
+  bars.push(makeBar(bars.length, 124.5, 127.5, 124.2, 126.6));
+  const breakoutIdx = bars.length;
+  // Close decisively above neckline 127.0 -> confirmed!
+  bars.push(makeBar(bars.length, 126.6, 129.0, 126.4, 128.5));
+  bars.push(makeBar(bars.length, 128.5, 130.5, 128.0, 130.0));
+
+  const runDB = (slice: DetectionBar[]) => detectDoubleTopBottom(slice, findPivots(slice));
+
+  const beforeBreak = runDB(bars.slice(0, breakoutIdx));
+  const dbForming = beforeBreak.find((p) => p.key === 'double_bottom');
+  assert.ok(dbForming && dbForming.status === 'forming' && dbForming.sentiment === 'bullish');
+  assert.equal(dbForming.confirmedAtIndex, b2Idx + DEFAULT_STRUCTURAL_CONFIG.pivotStrength);
+
+  const full = runDB(bars);
+  const dbConf = full.find((p) => p.key === 'double_bottom');
+  assert.ok(dbConf && dbConf.status === 'confirmed' && dbConf.confirmedAtIndex === breakoutIdx);
+  assertPrefixInvariance(bars, runDB, 'Double Bottom');
 });

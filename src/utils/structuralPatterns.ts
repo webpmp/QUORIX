@@ -3,6 +3,8 @@ import {
   computePriorATR,
   getPrecedingTrendInfo,
   DEFAULT_CANDLESTICK_CONFIG,
+  type DetectedPattern,
+  type PatternStatus,
   type PrecedingTrendInfo,
 } from './patternDetection';
 
@@ -231,4 +233,117 @@ export function findPivots(
   }
 
   return pivots;
+}
+
+function clampConfidence(val: number, min = 0.55, max = 0.95): number {
+  return Number(Math.min(max, Math.max(min, val)).toFixed(2));
+}
+
+/**
+ * E1: Detects Double Top (bearish) and Double Bottom (bullish) formations on alternating pivots.
+ *
+ * Rules:
+ * - Two same-type pivots within `levelToleranceAtr * ATR(14)` and at least `minBarsBetween` apart.
+ * - One intervening opposite pivot (the neckline) at least `minDepthAtr * ATR(14)` away from both peaks/troughs.
+ * - Preceding uptrend (Double Top) or downtrend (Double Bottom) strictly before the first pivot.
+ * - Status is 'forming' once the second peak/trough confirms; transitions to 'confirmed' on the first
+ *   closed bar >= p2.confirmedAtIndex that closes beyond the neckline (before opposite-side invalidation).
+ */
+export function detectDoubleTopBottom(
+  bars: DetectionBar[],
+  pivots: Pivot[],
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+): DetectedPattern[] {
+  const results: DetectedPattern[] = [];
+  if (pivots.length < 3 || bars.length === 0) return results;
+
+  for (let i = 0; i <= pivots.length - 3; i++) {
+    const p1 = pivots[i];
+    const mid = pivots[i + 1];
+    const p2 = pivots[i + 2];
+
+    if (p1.type !== p2.type || mid.type === p1.type) continue;
+
+    const span = p2.index - p1.index;
+    if (span < config.minBarsBetween || span > config.maxPatternSpanBars) continue;
+
+    const atr = getStructuralAtr(bars, p2.index, config);
+    if (atr === null || atr <= 0) continue;
+
+    if (!areLevelsWithinTolerance(p1.price, p2.price, atr, config)) continue;
+
+    const trend = getStructuralPrecedingTrend(bars, p1.index, config);
+    const isTop = p1.type === 'high';
+
+    if (isTop && trend.direction !== 'uptrend') continue;
+    if (!isTop && trend.direction !== 'downtrend') continue;
+
+    const depth = isTop
+      ? Math.min(p1.price, p2.price) - mid.price
+      : mid.price - Math.max(p1.price, p2.price);
+    if (depth < config.minDepthAtr * atr) continue;
+
+    const necklinePrice = mid.price;
+    const invTol = config.levelToleranceAtr * atr;
+    const maxScan = Math.min(bars.length - 1, p2.index + config.maxBreakoutLookaheadBars);
+    let breakoutIndex: number | null = null;
+
+    for (let b = p2.confirmedAtIndex; b <= maxScan; b++) {
+      const close = bars[b].close;
+      if (isTop) {
+        if (close > Math.max(p1.price, p2.price) + invTol) break;
+        if (close < necklinePrice) {
+          breakoutIndex = b;
+          break;
+        }
+      } else {
+        if (close < Math.min(p1.price, p2.price) - invTol) break;
+        if (close > necklinePrice) {
+          breakoutIndex = b;
+          break;
+        }
+      }
+    }
+
+    const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p2.confirmedAtIndex;
+    const endIndex = breakoutIndex !== null ? breakoutIndex : p2.index;
+
+    const tolClarity = Math.max(0, 1 - Math.abs(p1.price - p2.price) / (config.levelToleranceAtr * atr));
+    const depthBonus = Math.min(1, Math.max(0, (depth / atr - config.minDepthAtr) / 2.0));
+    const trendBonus = Math.min(1, Math.max(0, (trend.trendStrength - config.trendAtrMultiplier) / 2.0));
+    const statusBonus = status === 'confirmed' ? 0.08 : 0;
+    const confidence = clampConfidence(
+      0.58 + tolClarity * 0.10 + depthBonus * 0.10 + trendBonus * 0.08 + statusBonus
+    );
+
+    const key = isTop ? 'double_top' : 'double_bottom';
+    results.push({
+      id: `${key}-${bars[p1.index].timestamp}-${bars[p2.index].timestamp}`,
+      key,
+      name: isTop ? 'Double Top' : 'Double Bottom',
+      family: 'structural',
+      sentiment: isTop ? 'bearish' : 'bullish',
+      startIndex: p1.index,
+      endIndex,
+      confirmedAtIndex,
+      confidence,
+      supportedChartTypes: ['candle'],
+      status,
+      keyPoints: [
+        { index: p1.index, price: p1.price, label: isTop ? 'Top 1' : 'Bottom 1' },
+        { index: mid.index, price: mid.price, label: 'Neckline' },
+        { index: p2.index, price: p2.price, label: isTop ? 'Top 2' : 'Bottom 2' },
+      ],
+      lines: [
+        {
+          from: { index: p1.index, price: necklinePrice },
+          to: { index: endIndex, price: necklinePrice },
+          label: 'Neckline',
+        },
+      ],
+    });
+  }
+
+  return results;
 }
