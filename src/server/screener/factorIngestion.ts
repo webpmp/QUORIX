@@ -1,4 +1,4 @@
-import { getEnvThreeSpreadApiKey } from '../threeSpreadService';
+import { getThreeSpreadApiKey } from '../threeSpreadService';
 import type { FactorIngestionMetadata, FactorObservation } from './types';
 import { QUALITY_GROWTH_ALL_FACTORS, type QualityGrowthFactorName } from './scoringEngine';
 
@@ -28,7 +28,7 @@ export async function fetchFactorObservations(
   factor: QualityGrowthFactorName,
   options: IngestionOptions = {}
 ): Promise<FactorFetchResult> {
-  const apiKey = options.apiKey || getEnvThreeSpreadApiKey() || process.env.THREESPREAD_API_KEY || '';
+  const apiKey = options.apiKey || getThreeSpreadApiKey() || '';
   if (!apiKey) {
     throw new Error('THREESPREAD_API_KEY is not configured.');
   }
@@ -133,15 +133,19 @@ export async function fetchFactorObservations(
           }
         } else if (status === 429) {
           await sleep(2000);
+        } else if (status >= 500) {
+          await sleep(1000);
         } else {
-          if (status >= 500) {
-            await sleep(1000);
-          } else {
-            throw new Error(`3spread API error: status ${status}`);
-          }
+          const message =
+            status === 401 || status === 403
+              ? `3spread API rejected the configured THREESPREAD_API_KEY (status ${status}).`
+              : `3spread API error: status ${status}`;
+          const err = new Error(message) as Error & { nonRetryable?: boolean };
+          err.nonRetryable = true;
+          throw err;
         }
       } catch (err: any) {
-        if (attempts >= 5) {
+        if (err?.nonRetryable || attempts >= 5) {
           throw err;
         }
         await sleep(1000);

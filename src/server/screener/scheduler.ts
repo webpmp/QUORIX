@@ -6,6 +6,7 @@ import {
   PersistentBuildInfo,
 } from './snapshotStorage';
 import { buildQualityGrowthSnapshot, type BuildSnapshotOptions } from './snapshotBuilder';
+import { isThreeSpreadConfigured } from '../threeSpreadService';
 
 export interface SchedulerConfig {
   checkIntervalMs?: number; // How often to check if a new snapshot is needed
@@ -60,8 +61,9 @@ export class ScreenerSnapshotScheduler {
     }
 
     if (needsRefresh) {
-      // Check if 6-hour minimum build interval has passed
-      if (this.canBuildNow()) {
+      if (!isThreeSpreadConfigured()) {
+        console.warn('[Screener Scheduler] Skipping automatic snapshot build: THREESPREAD_API_KEY is not configured.');
+      } else if (this.canBuildNow()) {
         this.triggerBuild().catch((err) => {
           console.error('[Screener Scheduler] Initial build error:', err);
         });
@@ -166,7 +168,12 @@ export class ScreenerSnapshotScheduler {
         console.log(`[Screener Scheduler] Snapshot build succeeded: ${result.snapshot.companies.length} companies generated in ${result.durationMs}ms.`);
         return true;
       } else {
-        console.error(`[Screener Scheduler] Snapshot build failed: ${result.error}`);
+        const errorText = String(result.error || '');
+        if (/not configured|status 401|status 403|rejected|unauthorized/i.test(errorText)) {
+          console.warn(`[Screener Scheduler] Snapshot build skipped/deferred: ${errorText}`);
+        } else {
+          console.error(`[Screener Scheduler] Snapshot build failed: ${result.error}`);
+        }
         return false;
       }
     } catch (err) {
@@ -179,7 +186,7 @@ export class ScreenerSnapshotScheduler {
 
   private async checkAndRefresh(): Promise<void> {
     const status = this.getStatus();
-    if (status.state === 'STALE' && this.canBuildNow()) {
+    if (status.state === 'STALE' && this.canBuildNow() && isThreeSpreadConfigured()) {
       await this.triggerBuild();
     }
   }

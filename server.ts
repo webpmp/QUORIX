@@ -4442,6 +4442,11 @@ app.post("/api/settings/keys", (req, res) => {
       } else if (id === "3SPREAD_API_KEY") {
         clearThreeSpreadCache();
         clearSectorRotationCache();
+        if (nextVal && screenerScheduler.getStatus().state === "WARMING_UP") {
+          screenerScheduler.triggerBuild({ force: true }).catch((err) => {
+            console.warn("[Screener Scheduler] Deferred build after key update failed:", err);
+          });
+        }
       }
     }
   }
@@ -5528,9 +5533,12 @@ app.get("/api/insiders", async (req, res) => {
       const providerCode = err.providerCode || (status === 401 || status === 403 ? "UNAUTHORIZED" : status === 429 ? "RATE_LIMITED" : "PROVIDER_ERROR");
       const sanitizedProviderMsg = redactErrorMessage(err, "Provider request failed.");
 
-      console.error(
-        `[3spread Diagnostic] Insider trading retrieval failed: status=${status}, code=${providerCode}, endpoint=${endpoint}, credentialsConfigured=${credentialsConfigured}, message="${sanitizedProviderMsg}"`
-      );
+      const diagnosticMessage = `[3spread Diagnostic] Insider trading retrieval failed: status=${status}, code=${providerCode}, endpoint=${endpoint}, credentialsConfigured=${credentialsConfigured}, message="${sanitizedProviderMsg}"`;
+      if (status >= 500) {
+        console.error(diagnosticMessage);
+      } else {
+        console.warn(diagnosticMessage);
+      }
 
       let userMessage = redactErrorMessage(err, "Unable to retrieve insider trading data.");
       if (status === 401 || status === 403) {
