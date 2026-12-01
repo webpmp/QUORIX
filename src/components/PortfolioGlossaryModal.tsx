@@ -71,12 +71,23 @@ export type TerminalGlossaryTermId =
   | 'gp-evening-star'
   | 'gp-three-white-soldiers'
   | 'gp-three-black-crows'
+  | 'gp-double-top'
+  | 'gp-double-bottom'
+  | 'gp-triple-top'
+  | 'gp-triple-bottom'
+  | 'gp-head-and-shoulders'
+  | 'gp-inverse-head-and-shoulders'
+  | 'gp-rectangle'
   | 'gp-bias'
   | 'gp-preceding-trend'
   | 'gp-closed-bars-only'
   | 'gp-confirmation'
   | 'gp-atr'
   | 'gp-pattern-markers'
+  | 'gp-pivot'
+  | 'gp-neckline'
+  | 'gp-forming-vs-confirmed'
+  | 'gp-breakout'
   | string;
 
 // Backward compatibility alias for PRM
@@ -86,7 +97,7 @@ export interface TerminalGlossaryEntry {
   id: TerminalGlossaryTermId;
   term: string;
   definition: string;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'CONCEPT';
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT';
   screen?: 'PRM' | 'DES' | 'SCR' | 'GP';
 }
 

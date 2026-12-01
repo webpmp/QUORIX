@@ -9,14 +9,15 @@ import { useDetectionBars } from '../hooks/useDetectionBars';
 import {
   detectPatterns,
   filterVisiblePatterns,
-  findHoveredPattern,
+  findHoveredPatternsByFamily,
   formatPatternBadgeText,
-  shouldDisplayPattern,
+  getPatternAnchorDisplayIndex,
+  getPatternPlacementSide,
+  mapDetectedPatternsToDisplay,
   DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
   type ChartType,
 } from '../utils/patternDetection';
-import { mapDetectionBarToDisplayIndex } from '../utils/detectionSeries';
 import {
   DEFAULT_STUDY_IDS,
   STUDIES_STORAGE_KEY,
@@ -581,82 +582,30 @@ export default function ChartWidget({
   }, [showPatterns, detectionBars]);
 
   // Map detected patterns from detection series indices to displayed history indices (memoized)
+  // Exact timestamp matching only (no snapping); partial patterns outside the visible window are dropped.
   const mappedPatterns = useMemo<DisplayMappedPattern[]>(() => {
     if (!showPatterns || detectedPatterns.length === 0 || history.length === 0) return [];
-    const mapped: DisplayMappedPattern[] = [];
-
-    for (const pat of detectedPatterns) {
-      // Display eligibility gate: enforces minConfidenceDisplayCutoff and explicit showDoji flag
-      if (!shouldDisplayPattern(pat, DEFAULT_CANDLESTICK_CONFIG)) {
-        continue;
-      }
-
-      // Candlestick patterns draw only where detection bar(s) match displayed candles by exact timestamp.
-      // For multi-candle patterns, all constituent candles must be present in the displayed series
-      // and must appear as consecutive bars on the chart; if any candle is missing (sampled out or outside window),
-      // drop the entire pattern so it never draws incomplete or disjointed.
-      const patternLength = pat.endIndex - pat.startIndex + 1;
-      let displayStartIndex: number | null = null;
-      let displayEndIndex: number | null = null;
-      let isComplete = true;
-
-      if (patternLength === 1) {
-        const bar = detectionBars[pat.endIndex];
-        if (!bar) continue;
-        displayEndIndex = mapDetectionBarToDisplayIndex(bar.timestamp, history, interval, true);
-        displayStartIndex = displayEndIndex;
-        if (displayEndIndex === null) {
-          isComplete = false;
-        }
-      } else {
-        const firstBar = detectionBars[pat.startIndex];
-        if (!firstBar) continue;
-        displayStartIndex = mapDetectionBarToDisplayIndex(firstBar.timestamp, history, interval, true);
-        if (displayStartIndex === null) {
-          isComplete = false;
-        } else {
-          for (let k = 1; k < patternLength; k++) {
-            const bar = detectionBars[pat.startIndex + k];
-            if (!bar) {
-              isComplete = false;
-              break;
-            }
-            const expectedIdx = displayStartIndex + k;
-            const mappedIdx = mapDetectionBarToDisplayIndex(bar.timestamp, history, interval, true);
-            if (mappedIdx === null || mappedIdx !== expectedIdx) {
-              isComplete = false;
-              break;
-            }
-          }
-          if (isComplete) {
-            displayEndIndex = displayStartIndex + patternLength - 1;
-          }
-        }
-      }
-
-      // Only draw fully complete patterns whose constituent candles match displayed candles
-      if (isComplete && displayStartIndex !== null && displayEndIndex !== null) {
-        mapped.push({
-          pattern: pat,
-          displayStartIndex,
-          displayEndIndex,
-        });
-      }
-    }
-
-    return mapped;
+    return mapDetectedPatternsToDisplay(
+      detectedPatterns,
+      detectionBars,
+      history,
+      interval,
+      DEFAULT_CANDLESTICK_CONFIG
+    );
   }, [showPatterns, detectedPatterns, detectionBars, history, interval]);
 
-  // Stage 1.8: Mode-aware single "visible patterns" list, filtered by whether each pattern supports chartType
+  // Stage 1.8 / Stage 2: Mode-aware single "visible patterns" list, filtered by supportedChartTypes
   const visiblePatterns = useMemo<DisplayMappedPattern[]>(() => {
     if (!showPatterns || mappedPatterns.length === 0) return [];
     return filterVisiblePatterns(mappedPatterns, chartType);
   }, [showPatterns, mappedPatterns, chartType]);
 
-  // Pattern under hover index for dynamic PRICE HISTORY header readout (independent of marker/label dropping)
-  const hoveredPattern = useMemo(() => {
-    if (!showPatterns || chartType !== 'candle' || activeIndex < 0 || visiblePatterns.length === 0) return null;
-    return findHoveredPattern(visiblePatterns, activeIndex);
+  // Up to one candlestick and one structural pattern covering activeIndex (independent of marker/label dropping)
+  const hoveredPatterns = useMemo(() => {
+    if (!showPatterns || chartType !== 'candle' || activeIndex < 0 || visiblePatterns.length === 0) {
+      return { candlestick: null, structural: null };
+    }
+    return findHoveredPatternsByFamily(visiblePatterns, activeIndex);
   }, [showPatterns, chartType, activeIndex, visiblePatterns]);
 
   useEffect(() => {
@@ -1398,10 +1347,11 @@ export default function ChartWidget({
     const targetHeadroomPx = stackHeightPx + 1;
 
     for (const item of visiblePatterns) {
-      const targetBar = history[item.displayEndIndex];
+      const anchorIdx = getPatternAnchorDisplayIndex(item);
+      const targetBar = history[anchorIdx];
       if (!targetBar) continue;
 
-      const candleX = computeBarX(item.displayEndIndex);
+      const candleX = computeBarX(anchorIdx);
       const shortName = SHORT_PATTERN_NAMES[item.pattern.key] || item.pattern.name.toUpperCase();
       const estWidth = shortName.length * 5.7;
       const halfWidth = estWidth / 2;
@@ -1433,15 +1383,25 @@ export default function ChartWidget({
         }
       }
 
-      const sentiment = item.pattern.sentiment;
-      if (sentiment === 'bearish') {
+      if (item.pattern.family === 'structural' && item.displayKeyPoints) {
+        for (const kp of item.displayKeyPoints) {
+          const kpX = computeBarX(kp.displayIndex);
+          if (kpX >= candLeft - 4 && kpX <= candRight + 4) {
+            envelopeHighPrice = Math.max(envelopeHighPrice, kp.price);
+            envelopeLowPrice = Math.min(envelopeLowPrice, kp.price);
+          }
+        }
+      }
+
+      const placementSide = getPatternPlacementSide(item.pattern);
+      if (placementSide === 'above') {
         const peakY = getInitialY(envelopeHighPrice);
         const neededTopY = peakY - targetHeadroomPx;
         const deficit = pricePaddingTop - neededTopY;
         if (deficit > 0) {
           maxTopDeficitPx = Math.max(maxTopDeficitPx, deficit);
         }
-      } else if (sentiment === 'bullish') {
+      } else if (placementSide === 'below') {
         const troughY = getInitialY(envelopeLowPrice);
         const neededBottomY = troughY + targetHeadroomPx;
         const deficit = neededBottomY - (pricePaddingTop + basePlotHeight);
@@ -2065,7 +2025,7 @@ export default function ChartWidget({
   const CHART_PANEL_HEADER_CLASS =
     'absolute top-1 left-[74px] right-2 flex items-center justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
   const PRICE_VOL_PANEL_HEADER_CLASS =
-    'absolute top-1 left-[74px] right-2 flex items-center justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
+    'absolute top-1 left-[74px] right-2 flex items-start justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
 
   return (
     <>
@@ -3083,22 +3043,36 @@ export default function ChartWidget({
                           <span className="text-[#e879f9] font-bold">▼</span> Bearish bias (above candle)
                         </p>
                         <p>
-                          <span className="text-[#e879f9] font-bold">---</span> Dashed underline (spans multi-candle patterns)
+                          <span className="text-[#e879f9] font-bold">● / ---</span> Pivot dots &amp; dashed neckline, boundary, or multi-candle span
                         </p>
                         <p className="text-xs text-zinc-400 pt-1 border-t border-[#333]">
-                          Bias comes from the candle's shape and the trend before it, not from the candle's color. Closed bars only. Informational, not financial advice.
+                          Bias comes from pattern geometry and preceding trend, not candle color. Closed bars only. Informational, not financial advice.
+                        </p>
+                        <p className="text-xs text-zinc-300">
+                          Open the <span className="text-[#ff9900] font-bold">GLOSSARY</span> button (GP tab) in the header for full pattern definitions.
                         </p>
                       </div>
                     </div>
                   </div>
                 </div>
               )}
-              {showPatterns && chartType === 'candle' && hoveredPattern && (
-                <span className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-fuchsia-950/40 text-[#e879f9] border border-[#e879f9]/40">
-                  {formatPatternBadgeText(hoveredPattern.pattern)}
-                </span>
-              )}
             </div>
+            {showPatterns &&
+              chartType === 'candle' &&
+              (hoveredPatterns.structural || hoveredPatterns.candlestick) && (
+                <div className="pointer-events-none absolute top-full left-0 right-0 mt-0.5 flex flex-wrap items-center gap-1.5 z-20">
+                  {hoveredPatterns.structural && (
+                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
+                      {formatPatternBadgeText(hoveredPatterns.structural.pattern)}
+                    </span>
+                  )}
+                  {hoveredPatterns.candlestick && (
+                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
+                      {formatPatternBadgeText(hoveredPatterns.candlestick.pattern)}
+                    </span>
+                  )}
+                </div>
+              )}
             {shouldShowYScaleIndicator(yZoomFactor) && (
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[#ff9900] font-bold tabular-nums shrink-0">

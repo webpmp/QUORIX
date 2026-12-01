@@ -3,16 +3,15 @@ import assert from 'node:assert';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { GP_GLOSSARY_TERMS } from '../src/utils/patternGlossary';
-import { DEFAULT_CANDLESTICK_CONFIG, detectPatterns } from '../src/utils/patternDetection';
+import { DEFAULT_CANDLESTICK_CONFIG } from '../src/utils/patternDetection';
+import { DEFAULT_STRUCTURAL_CONFIG } from '../src/utils/structuralPatterns';
 import {
   TerminalGlossaryModal,
-  TERMINAL_GLOSSARY_TERMS,
   TERMINAL_GLOSSARY_TABS,
 } from '../src/components/PortfolioGlossaryModal';
 
-test('GP Glossary: every drawable candlestick pattern has exactly one glossary entry', () => {
-  // Pattern keys that the candlestick detector can emit and that the chart can draw
-  // Doji is excluded while its confidence (0.48) is below minConfidenceDisplayCutoff (0.50).
+test('GP Glossary: every drawable candlestick and structural pattern has exactly one glossary entry', () => {
+  // Drawable candlestick pattern keys (Doji excluded while showDoji defaults to false).
   const DRAWABLE_CANDLESTICK_PATTERN_KEYS = [
     'hammer',
     'inverted_hammer',
@@ -26,12 +25,22 @@ test('GP Glossary: every drawable candlestick pattern has exactly one glossary e
     'three_black_crows',
   ];
 
+  const DRAWABLE_STRUCTURAL_PATTERN_KEYS = [
+    'double_top',
+    'double_bottom',
+    'triple_top',
+    'triple_bottom',
+    'head_and_shoulders',
+    'inverse_head_and_shoulders',
+    'rectangle',
+  ];
+
   for (const key of DRAWABLE_CANDLESTICK_PATTERN_KEYS) {
     const matchingEntries = GP_GLOSSARY_TERMS.filter((entry) => entry.patternKey === key);
     assert.strictEqual(
       matchingEntries.length,
       1,
-      `Expected exactly 1 glossary entry for drawable pattern key '${key}', found ${matchingEntries.length}`
+      `Expected exactly 1 glossary entry for drawable candlestick key '${key}', found ${matchingEntries.length}`
     );
     assert.strictEqual(
       matchingEntries[0].category,
@@ -40,12 +49,27 @@ test('GP Glossary: every drawable candlestick pattern has exactly one glossary e
     );
   }
 
-  // Confirm Doji is not in the drawable list
+  for (const key of DRAWABLE_STRUCTURAL_PATTERN_KEYS) {
+    const matchingEntries = GP_GLOSSARY_TERMS.filter((entry) => entry.patternKey === key);
+    assert.strictEqual(
+      matchingEntries.length,
+      1,
+      `Expected exactly 1 glossary entry for drawable structural key '${key}', found ${matchingEntries.length}`
+    );
+    assert.strictEqual(
+      matchingEntries[0].category,
+      'STRUCTURAL',
+      `Expected category 'STRUCTURAL' for pattern key '${key}'`
+    );
+  }
+
+  // Confirm Doji has no glossary entry while showDoji defaults to false
+  assert.strictEqual(DEFAULT_CANDLESTICK_CONFIG.showDoji, false);
   const dojiEntry = GP_GLOSSARY_TERMS.find((entry) => entry.patternKey === 'doji');
-  assert.strictEqual(dojiEntry, undefined, 'Doji should not have an entry while it cannot draw');
+  assert.strictEqual(dojiEntry, undefined, 'Doji should not have an entry while showDoji defaults false');
 });
 
-test('GP Glossary: all term ids and terms are unique', () => {
+test('GP Glossary: all term ids and terms are unique and cover structural concepts', () => {
   const ids = new Set<string>();
   const terms = new Set<string>();
 
@@ -56,14 +80,20 @@ test('GP Glossary: all term ids and terms are unique', () => {
     terms.add(entry.term);
   }
 
-  assert.strictEqual(GP_GLOSSARY_TERMS.length, 16, 'Expected 16 GP glossary entries');
+  assert.strictEqual(GP_GLOSSARY_TERMS.length, 27, 'Expected 27 GP glossary entries (10 candlestick + 7 structural + 10 concept)');
   const candlestickCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'CANDLESTICK').length;
+  const structuralCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'STRUCTURAL').length;
   const conceptCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'CONCEPT').length;
   assert.strictEqual(candlestickCount, 10, 'Expected 10 CANDLESTICK entries');
-  assert.strictEqual(conceptCount, 6, 'Expected 6 CONCEPT entries');
+  assert.strictEqual(structuralCount, 7, 'Expected 7 STRUCTURAL entries');
+  assert.strictEqual(conceptCount, 10, 'Expected 10 CONCEPT entries');
+
+  for (const requiredId of ['gp-pivot', 'gp-neckline', 'gp-forming-vs-confirmed', 'gp-breakout']) {
+    assert.ok(ids.has(requiredId), `Missing required structural concept entry: ${requiredId}`);
+  }
 });
 
-test('GP Glossary: Preceding Trend dynamic config numbers match DEFAULT_CANDLESTICK_CONFIG', () => {
+test('GP Glossary: dynamic config numbers match DEFAULT_CANDLESTICK_CONFIG and DEFAULT_STRUCTURAL_CONFIG', () => {
   const precedingTrend = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-preceding-trend');
   assert.ok(precedingTrend, 'Expected gp-preceding-trend entry to exist');
   assert.ok(
@@ -82,9 +112,30 @@ test('GP Glossary: Preceding Trend dynamic config numbers match DEFAULT_CANDLEST
     atrEntry.definition.includes(`${DEFAULT_CANDLESTICK_CONFIG.atrPeriod} bars`),
     `Expected ATR definition to mention ${DEFAULT_CANDLESTICK_CONFIG.atrPeriod} bars`
   );
+
+  const pivotEntry = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-pivot');
+  assert.ok(pivotEntry, 'Expected gp-pivot entry to exist');
+  assert.ok(pivotEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.pivotStrength} closed bars`));
+  assert.ok(pivotEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minSwingAtr} ATR`));
+
+  const doubleTopEntry = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-double-top');
+  assert.ok(doubleTopEntry);
+  assert.ok(doubleTopEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR`));
+  assert.ok(doubleTopEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minBarsBetween} bars`));
+  assert.ok(doubleTopEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minDepthAtr} ATR`));
+
+  const hsEntry = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-head-and-shoulders');
+  assert.ok(hsEntry);
+  assert.ok(hsEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.headMinExcessAtr} ATR`));
+  assert.ok(hsEntry.definition.includes(`${Math.round(DEFAULT_STRUCTURAL_CONFIG.shoulderMaxDiffFraction * 100)}%`));
+
+  const rectEntry = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-rectangle');
+  assert.ok(rectEntry);
+  assert.ok(rectEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minRectangleBars} bars`));
+  assert.ok(rectEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minRectangleHeightAtr} ATR`));
 });
 
-test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays GP terms', () => {
+test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays candlestick + structural terms', () => {
   assert.deepStrictEqual(
     TERMINAL_GLOSSARY_TABS.map((t) => t.code),
     ['PRM', 'DES', 'SCR', 'GP'],
@@ -109,11 +160,16 @@ test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays
     'GP tab must render custom placeholder'
   );
 
-  // Confirms GP content is present
+  // Confirms GP candlestick, structural, and concept content is present
   assert.ok(gpHtml.includes('Hammer (Bullish)'), 'GP tab must include Hammer');
   assert.ok(gpHtml.includes('Three Black Crows (Bearish)'), 'GP tab must include Three Black Crows');
-  assert.ok(gpHtml.includes('Preceding Trend'), 'GP tab must include Preceding Trend');
+  assert.ok(gpHtml.includes('Double Top (Bearish)'), 'GP tab must include Double Top');
+  assert.ok(gpHtml.includes('Head and Shoulders (Bearish)'), 'GP tab must include Head and Shoulders');
+  assert.ok(gpHtml.includes('Rectangle (Neutral / Breakout)'), 'GP tab must include Rectangle');
+  assert.ok(gpHtml.includes('Pivot (Swing High/Low)'), 'GP tab must include Pivot concept');
+  assert.ok(gpHtml.includes('Forming vs Confirmed'), 'GP tab must include Forming vs Confirmed concept');
   assert.ok(gpHtml.includes('CANDLESTICK'), 'GP tab must display CANDLESTICK category badge');
+  assert.ok(gpHtml.includes('STRUCTURAL'), 'GP tab must display STRUCTURAL category badge');
   assert.ok(gpHtml.includes('CONCEPT'), 'GP tab must display CONCEPT category badge');
 
   // Confirms isolation from other screen tabs
@@ -123,19 +179,15 @@ test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays
 });
 
 test('TerminalGlossaryModal: Search filtering matches term name and description on GP tab', () => {
-  // Term name match
-  const nameQuery = 'hammer';
-  const nameMatches = GP_GLOSSARY_TERMS.filter(
-    (e) => e.term.toLowerCase().includes(nameQuery) || e.definition.toLowerCase().includes(nameQuery)
+  const matchingTerms = GP_GLOSSARY_TERMS.filter(
+    (e) =>
+      e.term.toLowerCase().includes('neckline') || e.definition.toLowerCase().includes('neckline')
   );
-  assert.ok(nameMatches.some((e) => e.term.includes('Hammer')));
-  assert.ok(nameMatches.some((e) => e.term.includes('Hanging Man'))); // mentions "hammer" in definition!
+  assert.ok(matchingTerms.length >= 6, 'Neckline query should match structural patterns and Neckline concept');
 
-  // Description text match
-  const descQuery = 'volatility';
-  const descMatches = GP_GLOSSARY_TERMS.filter(
-    (e) => e.term.toLowerCase().includes(descQuery) || e.definition.toLowerCase().includes(descQuery)
+  const closedBarsMatches = GP_GLOSSARY_TERMS.filter(
+    (e) =>
+      e.term.toLowerCase().includes('closed bars') || e.definition.toLowerCase().includes('closed bars')
   );
-  assert.ok(descMatches.some((e) => e.id === 'gp-atr'), 'Expected ATR term to match volatility description query');
-  assert.ok(!descMatches.some((e) => e.term.toLowerCase().includes('volatility')), 'Term name does not have volatility, only definition');
+  assert.ok(closedBarsMatches.some((e) => e.id === 'gp-closed-bars-only'), 'Should match Closed Bars Only');
 });

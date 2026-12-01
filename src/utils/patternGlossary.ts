@@ -1,17 +1,18 @@
 import { DEFAULT_CANDLESTICK_CONFIG } from './patternDetection';
+import { DEFAULT_STRUCTURAL_CONFIG } from './structuralPatterns';
 
 export interface GpGlossaryEntry {
   id: string;
   term: string;
   definition: string;
-  category: 'CANDLESTICK' | 'CONCEPT';
-  patternKey?: string; // Links entry to candlestick detector pattern key if applicable
+  category: 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT';
+  patternKey?: string; // Links entry to detector pattern key if applicable
 }
 
 /**
  * Graph Price (GP) Glossary Terms.
- * Covers candlestick patterns and core chart/volatility concepts.
- * Numbers for Preceding Trend are dynamically drawn from DEFAULT_CANDLESTICK_CONFIG.
+ * Covers candlestick patterns, structural patterns, and core chart/volatility concepts.
+ * Numeric thresholds are read directly from DEFAULT_CANDLESTICK_CONFIG and DEFAULT_STRUCTURAL_CONFIG.
  */
 export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
   // --- CANDLESTICK PATTERNS ---
@@ -85,7 +86,7 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     patternKey: 'three_white_soldiers',
     category: 'CANDLESTICK',
     definition:
-      'Three consecutive long up candles, each opening within the prior candle\'s body and closing higher. Shows persistent buying pressure.',
+      "Three consecutive long up candles, each opening within the prior candle's body and closing higher. Shows persistent buying pressure.",
   },
   {
     id: 'gp-three-black-crows',
@@ -93,7 +94,58 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     patternKey: 'three_black_crows',
     category: 'CANDLESTICK',
     definition:
-      'Three consecutive long down candles, each opening within the prior candle\'s body and closing lower. Shows persistent selling pressure.',
+      "Three consecutive long down candles, each opening within the prior candle's body and closing lower. Shows persistent selling pressure.",
+  },
+
+  // --- STRUCTURAL PATTERNS ---
+  {
+    id: 'gp-double-top',
+    term: 'Double Top (Bearish)',
+    patternKey: 'double_top',
+    category: 'STRUCTURAL',
+    definition: `Two swing highs near the same price (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), at least ${DEFAULT_STRUCTURAL_CONFIG.minBarsBetween} bars apart after an advance, with an intervening trough at least ${DEFAULT_STRUCTURAL_CONFIG.minDepthAtr} ATR deep. Confirms when a closed candle finishes below the neckline.`,
+  },
+  {
+    id: 'gp-double-bottom',
+    term: 'Double Bottom (Bullish)',
+    patternKey: 'double_bottom',
+    category: 'STRUCTURAL',
+    definition: `Two swing lows near the same price (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), at least ${DEFAULT_STRUCTURAL_CONFIG.minBarsBetween} bars apart after a decline, with an intervening peak at least ${DEFAULT_STRUCTURAL_CONFIG.minDepthAtr} ATR high. Confirms when a closed candle finishes above the neckline.`,
+  },
+  {
+    id: 'gp-triple-top',
+    term: 'Triple Top (Bearish)',
+    patternKey: 'triple_top',
+    category: 'STRUCTURAL',
+    definition: `Three swing highs near the same resistance level (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), each at least ${DEFAULT_STRUCTURAL_CONFIG.minBarsBetween} bars apart after an advance, separated by two troughs at least ${DEFAULT_STRUCTURAL_CONFIG.minDepthAtr} ATR deep. Confirms on a close below the neckline.`,
+  },
+  {
+    id: 'gp-triple-bottom',
+    term: 'Triple Bottom (Bullish)',
+    patternKey: 'triple_bottom',
+    category: 'STRUCTURAL',
+    definition: `Three swing lows near the same support level (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), each at least ${DEFAULT_STRUCTURAL_CONFIG.minBarsBetween} bars apart after a decline, separated by two peaks at least ${DEFAULT_STRUCTURAL_CONFIG.minDepthAtr} ATR high. Confirms on a close above the neckline.`,
+  },
+  {
+    id: 'gp-head-and-shoulders',
+    term: 'Head and Shoulders (Bearish)',
+    patternKey: 'head_and_shoulders',
+    category: 'STRUCTURAL',
+    definition: `After an advance, three peaks where the middle peak (head) rises at least ${DEFAULT_STRUCTURAL_CONFIG.headMinExcessAtr} ATR above both shoulders and the shoulders sit within ${Math.round(DEFAULT_STRUCTURAL_CONFIG.shoulderMaxDiffFraction * 100)}% of head height. Confirms on a close below the neckline linking the two troughs.`,
+  },
+  {
+    id: 'gp-inverse-head-and-shoulders',
+    term: 'Inverse Head and Shoulders (Bullish)',
+    patternKey: 'inverse_head_and_shoulders',
+    category: 'STRUCTURAL',
+    definition: `After a decline, three troughs where the middle trough (head) extends at least ${DEFAULT_STRUCTURAL_CONFIG.headMinExcessAtr} ATR below both shoulders and the shoulders sit within ${Math.round(DEFAULT_STRUCTURAL_CONFIG.shoulderMaxDiffFraction * 100)}% of head height. Confirms on a close above the neckline linking the two peaks.`,
+  },
+  {
+    id: 'gp-rectangle',
+    term: 'Rectangle (Neutral / Breakout)',
+    patternKey: 'rectangle',
+    category: 'STRUCTURAL',
+    definition: `A horizontal trading range with at least two touches on resistance and two on support (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), at least ${DEFAULT_STRUCTURAL_CONFIG.minRectangleBars} bars wide and ${DEFAULT_STRUCTURAL_CONFIG.minRectangleHeightAtr} ATR tall. Neutral while forming; bias follows a closing breakout.`,
   },
 
   // --- CONCEPT TERMS ---
@@ -122,19 +174,46 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     term: 'Confirmation',
     category: 'CONCEPT',
     definition:
-      'Many patterns are stronger when the next candle moves in the expected direction. QUORIX marks a pattern when its last candle closes, not after confirmation.',
+      'Many patterns are stronger when the next candle moves in the expected direction. QUORIX marks a candlestick pattern when its last candle closes, and marks structural patterns as Confirmed once a closed bar breaks the neckline or boundary.',
   },
   {
     id: 'gp-atr',
     term: 'ATR (Average True Range)',
     category: 'CONCEPT',
-    definition: `The average size of a bar's trading range over ${DEFAULT_CANDLESTICK_CONFIG.atrPeriod} bars. QUORIX uses it to judge whether a move or a candle is large relative to recent volatility.`,
+    definition: `The average size of a bar's trading range over ${DEFAULT_CANDLESTICK_CONFIG.atrPeriod} bars. QUORIX uses it to judge whether a move, swing, or candle is large relative to recent volatility.`,
   },
   {
     id: 'gp-pattern-markers',
     term: 'Pattern Markers',
     category: 'CONCEPT',
     definition:
-      '▲ below a candle marks a bullish bias, ▼ above a candle marks a bearish bias. A dashed underline spans multi-candle patterns. Informational only, not financial advice.',
+      '▲ below a candle marks a bullish bias, ▼ above a candle marks a bearish bias. Dots mark structural pivots and dashed lines mark necklines, range boundaries, or multi-candle spans. Informational only, not financial advice.',
+  },
+  {
+    id: 'gp-pivot',
+    term: 'Pivot (Swing High/Low)',
+    category: 'CONCEPT',
+    definition: `A closed bar whose high is the highest (or low is the lowest) across ${DEFAULT_STRUCTURAL_CONFIG.pivotStrength} closed bars on each side, with a swing of at least ${DEFAULT_STRUCTURAL_CONFIG.minSwingAtr} ATR from the prior opposite pivot. A pivot is only available after those ${DEFAULT_STRUCTURAL_CONFIG.pivotStrength} following bars close.`,
+  },
+  {
+    id: 'gp-neckline',
+    term: 'Neckline',
+    category: 'CONCEPT',
+    definition:
+      'The support or resistance line connecting the intervening pivot(s) between the peaks or troughs of a Double, Triple, or Head and Shoulders pattern. Necklines can be horizontal or sloped.',
+  },
+  {
+    id: 'gp-forming-vs-confirmed',
+    term: 'Forming vs Confirmed',
+    category: 'CONCEPT',
+    definition:
+      'A structural pattern is Forming once all of its key pivots have closed, and becomes Confirmed only when a later completed candle closes beyond its neckline or range boundary.',
+  },
+  {
+    id: 'gp-breakout',
+    term: 'Breakout',
+    category: 'CONCEPT',
+    definition:
+      'A completed candle closing beyond a structural neckline, resistance, or support level. Wicks that briefly cross and pull back before the close do not confirm a breakout.',
   },
 ];

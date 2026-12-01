@@ -18,8 +18,17 @@ import {
 import {
   DEFAULT_CANDLESTICK_CONFIG,
   detectPatterns,
+  mapDetectedPatternsToDisplay,
+  findHoveredPatternsByFamily,
+  formatPatternBadgeText,
+  getPatternPlacementSide,
   type DetectedPattern,
 } from '../src/utils/patternDetection.ts';
+import {
+  SHORT_PATTERN_NAMES,
+  PATTERN_RARITY_PRIORITY,
+  computePatternLabelPlacement,
+} from '../src/components/PatternOverlayLayer.tsx';
 import type { DetectionBar } from '../src/utils/detectionSeries.ts';
 
 function makeBar(
@@ -701,4 +710,116 @@ test('Part E4/F: Rectangle neutral-forming, bullish/bearish breakouts, near-miss
   assert.equal(DEFAULT_STRUCTURAL_CONFIG.atrPeriod, DEFAULT_CANDLESTICK_CONFIG.atrPeriod);
   assert.equal(DEFAULT_STRUCTURAL_CONFIG.trendLookback, DEFAULT_CANDLESTICK_CONFIG.trendLookback);
   assert.equal(DEFAULT_STRUCTURAL_CONFIG.trendAtrMultiplier, DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier);
+});
+
+test('Part G: full-window exact-timestamp mapping drops partial structural patterns, formats structural badges, and ranks structural labels above candlestick', () => {
+  const { bars } = buildDoubleTopBars({ breakNeckline: true });
+  const detected = detectStructuralPatterns(bars);
+  const dt = detected.find((p) => p.key === 'double_top');
+  assert.ok(dt);
+
+  // Full displayed window containing all key points and breakout bar -> mapped
+  const fullMapped = mapDetectedPatternsToDisplay([dt], bars, bars, '15m');
+  assert.equal(fullMapped.length, 1);
+  assert.equal(fullMapped[0].displayKeyPoints?.length, 3);
+  assert.equal(fullMapped[0].displayLines?.length, 1);
+
+  // Partial window cutting off Top 1 -> dropped completely (no partial clipping)
+  const partialDisplay = bars.slice(dt.startIndex + 1);
+  const partialMapped = mapDetectedPatternsToDisplay([dt], bars, partialDisplay, '15m');
+  assert.equal(partialMapped.length, 0, 'Partial structural pattern outside visible window must be dropped');
+
+  // Missing interior pivot bar (exact timestamp match, no snapping) -> dropped completely
+  const midPivotIdx = dt.keyPoints![1].index;
+  const gappedDisplay = bars.filter((_, idx) => idx !== midPivotIdx);
+  const gappedMapped = mapDetectedPatternsToDisplay([dt], bars, gappedDisplay, '15m');
+  assert.equal(gappedMapped.length, 0, 'Pattern with missing interior key point must not snap or draw');
+
+  // Hover badge formatting: structural includes status, never truncated
+  assert.equal(
+    formatPatternBadgeText({ name: 'Double Top', sentiment: 'bearish', family: 'structural', status: 'forming' }),
+    'DOUBLE TOP (BEARISH, FORMING)'
+  );
+  assert.equal(
+    formatPatternBadgeText({
+      name: 'Inverse Head and Shoulders',
+      sentiment: 'bullish',
+      family: 'structural',
+      status: 'confirmed',
+    }),
+    'INVERSE HEAD AND SHOULDERS (BULLISH, CONFIRMED)'
+  );
+  assert.equal(
+    formatPatternBadgeText({ name: 'Rectangle', sentiment: 'neutral', family: 'structural', status: 'forming' }),
+    'RECTANGLE (NEUTRAL, FORMING)'
+  );
+
+  // findHoveredPatternsByFamily returns up to 1 structural + 1 candlestick simultaneously
+  const dummyCandle: DetectedPattern = {
+    id: 'hammer-test',
+    key: 'hammer',
+    name: 'Hammer',
+    family: 'candlestick',
+    sentiment: 'bullish',
+    startIndex: dt.endIndex,
+    endIndex: dt.endIndex,
+    confirmedAtIndex: dt.endIndex,
+    confidence: 0.8,
+    supportedChartTypes: ['candle'],
+  };
+  const hoveredBoth = findHoveredPatternsByFamily(
+    [
+      fullMapped[0],
+      { pattern: dummyCandle, displayStartIndex: dt.endIndex, displayEndIndex: dt.endIndex },
+    ],
+    dt.endIndex
+  );
+  assert.equal(hoveredBoth.structural?.pattern.key, 'double_top');
+  assert.equal(hoveredBoth.candlestick?.pattern.key, 'hammer');
+
+  // Short names & structural priority strictly above all candlestick patterns
+  assert.equal(SHORT_PATTERN_NAMES.double_top, 'DBL TOP');
+  assert.equal(SHORT_PATTERN_NAMES.double_bottom, 'DBL BTM');
+  assert.equal(SHORT_PATTERN_NAMES.triple_top, 'TRI TOP');
+  assert.equal(SHORT_PATTERN_NAMES.triple_bottom, 'TRI BTM');
+  assert.equal(SHORT_PATTERN_NAMES.head_and_shoulders, 'H&S');
+  assert.equal(SHORT_PATTERN_NAMES.inverse_head_and_shoulders, 'INV H&S');
+  assert.equal(SHORT_PATTERN_NAMES.rectangle, 'RECTANGLE');
+
+  const minStructuralPrio = Math.min(
+    PATTERN_RARITY_PRIORITY.head_and_shoulders,
+    PATTERN_RARITY_PRIORITY.inverse_head_and_shoulders,
+    PATTERN_RARITY_PRIORITY.triple_top,
+    PATTERN_RARITY_PRIORITY.triple_bottom,
+    PATTERN_RARITY_PRIORITY.double_top,
+    PATTERN_RARITY_PRIORITY.double_bottom,
+    PATTERN_RARITY_PRIORITY.rectangle
+  );
+  const maxCandlePrio = Math.max(
+    PATTERN_RARITY_PRIORITY.morning_star,
+    PATTERN_RARITY_PRIORITY.evening_star,
+    PATTERN_RARITY_PRIORITY.three_white_soldiers,
+    PATTERN_RARITY_PRIORITY.three_black_crows
+  );
+  assert.ok(minStructuralPrio > maxCandlePrio, 'Every structural pattern must rank above candlestick patterns');
+
+  // Neutral forming Rectangle stacks ABOVE candle envelope (never overlaps candle)
+  assert.equal(getPatternPlacementSide({ family: 'structural', sentiment: 'neutral' }), 'above');
+  const rectPlace = computePatternLabelPlacement({
+    text: 'RECTANGLE',
+    candleX: 250,
+    signalHighY: 120,
+    signalLowY: 160,
+    envelopeHighY: 110,
+    envelopeLowY: 170,
+    sentiment: 'neutral',
+    placementSide: 'above',
+    plotLeft: 74,
+    plotRight: 574,
+    plotTop: 18,
+    plotBottom: 258,
+  });
+  assert.equal(rectPlace.renderMarker, true);
+  assert.equal(rectPlace.renderLabel, true);
+  assert.ok(rectPlace.markerY + 5 <= 110 - 6, 'Forming Rectangle marker must keep >= 6px gap above envelope');
 });

@@ -1,12 +1,12 @@
 import React from 'react';
-import type { DetectedPattern } from '../utils/patternDetection';
+import {
+  getPatternAnchorDisplayIndex,
+  getPatternPlacementSide,
+  type DisplayMappedPattern,
+} from '../utils/patternDetection';
 import type { DetectionBar, DisplayBar } from '../utils/detectionSeries';
 
-export interface DisplayMappedPattern {
-  pattern: DetectedPattern;
-  displayStartIndex: number;
-  displayEndIndex: number;
-}
+export type { DisplayMappedPattern };
 
 export interface PatternOverlayLayerProps {
   mappedPatterns: DisplayMappedPattern[];
@@ -22,6 +22,15 @@ export interface PatternOverlayLayerProps {
 }
 
 export const SHORT_PATTERN_NAMES: Record<string, string> = {
+  // Structural patterns (Stage 2)
+  double_top: 'DBL TOP',
+  double_bottom: 'DBL BTM',
+  triple_top: 'TRI TOP',
+  triple_bottom: 'TRI BTM',
+  head_and_shoulders: 'H&S',
+  inverse_head_and_shoulders: 'INV H&S',
+  rectangle: 'RECTANGLE',
+  // Candlestick patterns (Stage 1)
   three_white_soldiers: '3 SOLDIERS',
   three_black_crows: '3 CROWS',
   bullish_engulfing: 'BULL ENGULF',
@@ -36,11 +45,20 @@ export const SHORT_PATTERN_NAMES: Record<string, string> = {
 };
 
 /**
- * Pattern rarity ranking: higher number = rarer / higher priority for on-chart text labels.
- * Ensures rare patterns (stars, soldiers/crows, hammers, shooting star, hanging man) take precedence
- * over frequent patterns (engulfing, doji) so common patterns cannot crowd out the 6 label slots.
+ * Pattern rarity / priority ranking for on-chart text labels (capped at 6 total).
+ * Structural patterns rank strictly above candlestick patterns (7..10 vs 1..5),
+ * following structural precedence (H&S > triple > double > rectangle) and candlestick rarity.
  */
 export const PATTERN_RARITY_PRIORITY: Record<string, number> = {
+  // Structural patterns (ranked above candlestick)
+  head_and_shoulders: 10,
+  inverse_head_and_shoulders: 10,
+  triple_top: 9,
+  triple_bottom: 9,
+  double_top: 8,
+  double_bottom: 8,
+  rectangle: 7,
+  // Candlestick patterns
   morning_star: 5,
   evening_star: 5,
   three_white_soldiers: 5,
@@ -75,7 +93,7 @@ export interface LabelPlacement {
 /**
  * Pure envelope-aware layout calculation for placing pattern marker and text label.
  * - Horizontal extent calculated after edge clamping.
- * - Anchor clears highest high (bearish) or lowest low (bullish) across all displayed candles intersecting horizontal extent.
+ * - Anchor clears highest high ('above') or lowest low ('below') across all displayed candles intersecting horizontal extent.
  * - Never flips to the other side of the candle/marker.
  * - If stack does not fit: drops label first, then drops marker if marker doesn't fit either.
  */
@@ -87,6 +105,7 @@ export function computePatternLabelPlacement(params: {
   envelopeHighY?: number; // Highest price Y (min Y coordinate) among candles intersecting label extent
   envelopeLowY?: number; // Lowest price Y (max Y coordinate) among candles intersecting label extent
   sentiment: 'bullish' | 'bearish' | 'neutral';
+  placementSide?: 'above' | 'below' | 'center';
   plotLeft: number;
   plotRight: number;
   plotTop: number;
@@ -101,6 +120,7 @@ export function computePatternLabelPlacement(params: {
     envelopeHighY = signalHighY,
     envelopeLowY = signalLowY,
     sentiment,
+    placementSide,
     plotLeft,
     plotRight,
     plotTop,
@@ -115,9 +135,9 @@ export function computePatternLabelPlacement(params: {
     labelHeight,
   } = PATTERN_SPACING;
 
-  const isBullish = sentiment === 'bullish';
-  const isBearish = sentiment === 'bearish';
-  const isNeutral = sentiment === 'neutral';
+  const side =
+    placementSide ??
+    (sentiment === 'bearish' ? 'above' : sentiment === 'bullish' ? 'below' : 'center');
 
   const estimatedWidth = text.length * 5.7; // ~5.7px per char for 9.5px monospace
   const halfWidth = estimatedWidth / 2;
@@ -148,7 +168,7 @@ export function computePatternLabelPlacement(params: {
   let markerTop = 0;
   let markerBottom = 0;
 
-  if (isBearish) {
+  if (side === 'above') {
     // Stacks upward above highest candle high in envelope
     const anchorY = Math.min(signalHighY, envelopeHighY);
     markerBottom = anchorY - candleToMarkerGap;
@@ -158,7 +178,7 @@ export function computePatternLabelPlacement(params: {
     labelBottom = markerTop - markerToLabelGap;
     labelTop = labelBottom - labelHeight;
     labelY = labelBottom; // baseline for SVG text
-  } else if (isBullish) {
+  } else if (side === 'below') {
     // Stacks downward below lowest candle low in envelope
     const anchorY = Math.max(signalLowY, envelopeLowY);
     markerTop = anchorY + candleToMarkerGap;
@@ -169,7 +189,7 @@ export function computePatternLabelPlacement(params: {
     labelBottom = labelTop + labelHeight;
     labelY = labelBottom - 2; // baseline for SVG text
   } else {
-    // Neutral (doji): placed at candle midpoint
+    // Neutral candlestick (doji): placed at candle midpoint
     markerY = (signalHighY + signalLowY) / 2;
     markerTop = markerY - markerHeight / 2;
     markerBottom = markerY + markerHeight / 2;
@@ -237,7 +257,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     return null;
   }
 
-  // Label cap: prioritize rarity first, then confidence, then recency (max 6 text labels)
+  // Label cap: prioritize structural over candlestick, then rarity, confidence, recency (max 6 text labels)
   const sortedForLabels = [...mappedPatterns].sort((a, b) => {
     const rarityA = PATTERN_RARITY_PRIORITY[a.pattern.key] ?? 2;
     const rarityB = PATTERN_RARITY_PRIORITY[b.pattern.key] ?? 2;
@@ -255,12 +275,11 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   let labeledCount = 0;
 
   for (const item of sortedForLabels) {
-    if (labeledCount >= 6) break;
-
-    const bar = displayBars[item.displayEndIndex];
+    const anchorIdx = getPatternAnchorDisplayIndex(item);
+    const bar = displayBars[anchorIdx];
     if (!bar) continue;
 
-    const x = getX(item.displayEndIndex);
+    const x = getX(anchorIdx);
     const shortName = SHORT_PATTERN_NAMES[item.pattern.key] || item.pattern.name.toUpperCase();
     const estWidth = shortName.length * 5.7;
     const halfWidth = estWidth / 2;
@@ -295,6 +314,19 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
       }
     }
 
+    // For structural patterns, also ensure envelope clears any pivot prices within the horizontal span
+    if (item.pattern.family === 'structural' && item.displayKeyPoints) {
+      for (const kp of item.displayKeyPoints) {
+        const kpX = getX(kp.displayIndex);
+        if (kpX >= candLeft - 4 && kpX <= candRight + 4) {
+          const kpY = getY(kp.price);
+          envelopeHighY = Math.min(envelopeHighY, kpY);
+          envelopeLowY = Math.max(envelopeLowY, kpY);
+        }
+      }
+    }
+
+    const placementSide = getPatternPlacementSide(item.pattern);
     const placement = computePatternLabelPlacement({
       text: shortName,
       candleX: x,
@@ -303,6 +335,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
       envelopeHighY,
       envelopeLowY,
       sentiment: item.pattern.sentiment,
+      placementSide,
       plotLeft,
       plotRight,
       plotTop,
@@ -310,23 +343,27 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
       existingLabels: placedBoxes,
     });
 
-    labelPlacements.set(item.pattern.id, placement);
+    // Enforce global 6-label cap while still preserving marker placement eligibility
+    const effectivePlacement: LabelPlacement =
+      labeledCount >= 6 ? { ...placement, renderLabel: false } : placement;
 
-    if (placement.renderLabel) {
-      let bLeft = placement.x - estWidth / 2;
-      let bRight = placement.x + estWidth / 2;
-      if (placement.textAnchor === 'start') {
-        bLeft = placement.x;
-        bRight = placement.x + estWidth;
-      } else if (placement.textAnchor === 'end') {
-        bRight = placement.x;
-        bLeft = placement.x - estWidth;
+    labelPlacements.set(item.pattern.id, effectivePlacement);
+
+    if (effectivePlacement.renderLabel) {
+      let bLeft = effectivePlacement.x - estWidth / 2;
+      let bRight = effectivePlacement.x + estWidth / 2;
+      if (effectivePlacement.textAnchor === 'start') {
+        bLeft = effectivePlacement.x;
+        bRight = effectivePlacement.x + estWidth;
+      } else if (effectivePlacement.textAnchor === 'end') {
+        bRight = effectivePlacement.x;
+        bLeft = effectivePlacement.x - estWidth;
       }
       placedBoxes.push({
         left: bLeft,
         right: bRight,
-        top: placement.y - PATTERN_SPACING.labelHeight,
-        bottom: placement.y + 2,
+        top: effectivePlacement.y - PATTERN_SPACING.labelHeight,
+        bottom: effectivePlacement.y + 2,
       });
       labeledCount++;
     }
@@ -335,22 +372,134 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   return (
     <g className="gp-patterns-overlay pointer-events-none select-none">
       {mappedPatterns.map((item) => {
-        const { pattern, displayStartIndex, displayEndIndex } = item;
-        // Anchored on the LAST candle of the pattern (the confirming bar)
+        const { pattern, displayStartIndex, displayEndIndex, displayKeyPoints, displayLines } = item;
+        const color = '#e879f9';
+        const placement = labelPlacements.get(pattern.id);
+        const isBullish = pattern.sentiment === 'bullish';
+        const isBearish = pattern.sentiment === 'bearish';
+        const isNeutral = pattern.sentiment === 'neutral';
+        const glyphSize = PATTERN_SPACING.markerHeight / 2;
+
+        if (pattern.family === 'structural') {
+          const anchorIdx = getPatternAnchorDisplayIndex(item);
+          const anchorBar = displayBars[anchorIdx];
+          if (!anchorBar) return null;
+
+          const x = getX(anchorIdx);
+          const isConfirmed = pattern.status === 'confirmed';
+          const lineOpacity = isConfirmed ? 0.9 : 0.55;
+          const lineWidth = isConfirmed ? 1.5 : 1.15;
+          const dotRadius = isConfirmed ? 3 : 2.5;
+          const dotOpacity = isConfirmed ? 0.95 : 0.7;
+
+          // Subtle shaded region for 2-line horizontal channels (Rectangle), never hiding candles
+          const shadeRect =
+            displayLines && displayLines.length === 2
+              ? (() => {
+                  const x1 = Math.min(getX(displayLines[0].from.displayIndex), getX(displayLines[0].to.displayIndex));
+                  const x2 = Math.max(getX(displayLines[0].from.displayIndex), getX(displayLines[0].to.displayIndex));
+                  const y1 = Math.min(getY(displayLines[0].from.price), getY(displayLines[1].from.price));
+                  const y2 = Math.max(getY(displayLines[0].from.price), getY(displayLines[1].from.price));
+                  return { x: x1, y: y1, width: Math.max(0, x2 - x1), height: Math.max(0, y2 - y1) };
+                })()
+              : null;
+
+          return (
+            <g key={pattern.id} className="pointer-events-none">
+              {shadeRect && shadeRect.width > 0 && shadeRect.height > 0 && (
+                <rect
+                  x={shadeRect.x}
+                  y={shadeRect.y}
+                  width={shadeRect.width}
+                  height={shadeRect.height}
+                  fill={color}
+                  fillOpacity={isConfirmed ? 0.08 : 0.04}
+                  className="pointer-events-none"
+                />
+              )}
+
+              {/* Dashed (2,2) neckline / support / resistance lines */}
+              {(displayLines ?? []).map((line, lIdx) => (
+                <line
+                  key={`${pattern.id}-line-${lIdx}`}
+                  x1={getX(line.from.displayIndex)}
+                  y1={getY(line.from.price)}
+                  x2={getX(line.to.displayIndex)}
+                  y2={getY(line.to.price)}
+                  stroke={color}
+                  strokeWidth={lineWidth}
+                  strokeDasharray="2,2"
+                  opacity={lineOpacity}
+                  className="pointer-events-none"
+                />
+              ))}
+
+              {/* Key pivot dots at exact pivot prices */}
+              {(displayKeyPoints ?? []).map((kp, kIdx) => (
+                <circle
+                  key={`${pattern.id}-kp-${kIdx}`}
+                  cx={getX(kp.displayIndex)}
+                  cy={getY(kp.price)}
+                  r={dotRadius}
+                  fill={color}
+                  opacity={dotOpacity}
+                  className="pointer-events-none"
+                />
+              ))}
+
+              {/* Directional marker + short label following envelope placement rules */}
+              {placement && placement.renderMarker && (
+                <>
+                  {isBullish && (
+                    <polygon
+                      points={`${x},${placement.markerY - glyphSize} ${x - glyphSize},${placement.markerY + glyphSize} ${x + glyphSize},${placement.markerY + glyphSize}`}
+                      fill={color}
+                      opacity={dotOpacity}
+                    />
+                  )}
+                  {isBearish && (
+                    <polygon
+                      points={`${x},${placement.markerY + glyphSize} ${x - glyphSize},${placement.markerY - glyphSize} ${x + glyphSize},${placement.markerY - glyphSize}`}
+                      fill={color}
+                      opacity={dotOpacity}
+                    />
+                  )}
+                  {isNeutral && (
+                    <circle
+                      cx={x}
+                      cy={placement.markerY}
+                      r={glyphSize * 0.75}
+                      fill={color}
+                      opacity={dotOpacity}
+                    />
+                  )}
+                </>
+              )}
+
+              {placement && placement.renderLabel && (
+                <text
+                  x={placement.x}
+                  y={placement.y}
+                  textAnchor={placement.textAnchor}
+                  fill={color}
+                  opacity={isConfirmed ? 1 : 0.85}
+                  fontSize="9.5"
+                  fontFamily="monospace"
+                  fontWeight="bold"
+                  className="pointer-events-none"
+                >
+                  {placement.text}
+                </text>
+              )}
+            </g>
+          );
+        }
+
+        // Candlestick patterns (Stage 1 — unchanged visual geometry)
         const targetBar = displayBars[displayEndIndex];
         if (!targetBar) return null;
 
         const x = getX(displayEndIndex);
-        const isBullish = pattern.sentiment === 'bullish';
-        const isBearish = pattern.sentiment === 'bearish';
-        const isNeutral = pattern.sentiment === 'neutral';
-
-        // Stage 1.11: Candlestick pattern markers, labels, and underlines use the PATTERNS study color (#e879f9).
-        // Sentiment is conveyed by direction (bullish = triangle below, bearish = triangle above).
-        const color = '#e879f9';
-        const placement = labelPlacements.get(pattern.id);
-
-        // Fallback default marker calculation if not in map
         const highY = getY(targetBar.high);
         const lowY = getY(targetBar.low);
         const defaultMarkerY = isBullish
@@ -361,20 +510,18 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
 
         const markerY = placement ? placement.markerY : defaultMarkerY;
         const renderMarker = placement ? placement.renderMarker : true;
-        const glyphSize = PATTERN_SPACING.markerHeight / 2; // 5px radius / half-height = 10px marker height
 
         if (!renderMarker) {
           return null;
         }
 
         return (
-          <g key={pattern.id}>
+          <g key={pattern.id} className="pointer-events-none">
             {/* Multi-candle span bracket/underline spanning from first to last candle */}
             {displayEndIndex > displayStartIndex && (
               (() => {
                 const startX = getX(displayStartIndex);
                 const endX = getX(displayEndIndex);
-                // Baseline anchored at candleToMarkerGap from high/low
                 const spanY = isBullish
                   ? lowY + PATTERN_SPACING.candleToMarkerGap
                   : highY - PATTERN_SPACING.candleToMarkerGap;
@@ -391,7 +538,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
               })()
             )}
 
-            {/* Glyph: Bullish triangle pointing up (height = 10px: markerY + 5 to markerY - 5) */}
+            {/* Glyph: Bullish triangle pointing up */}
             {isBullish && (
               <polygon
                 points={`${x},${markerY - glyphSize} ${x - glyphSize},${markerY + glyphSize} ${x + glyphSize},${markerY + glyphSize}`}
@@ -399,7 +546,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
               />
             )}
 
-            {/* Glyph: Bearish triangle pointing down (height = 10px: markerY - 5 to markerY + 5) */}
+            {/* Glyph: Bearish triangle pointing down */}
             {isBearish && (
               <polygon
                 points={`${x},${markerY + glyphSize} ${x - glyphSize},${markerY - glyphSize} ${x + glyphSize},${markerY - glyphSize}`}

@@ -1,6 +1,7 @@
-import type { DetectionBar } from './detectionSeries';
+import { mapDetectionBarToDisplayIndex, type DetectionBar, type DisplayBar } from './detectionSeries';
 import {
   detectStructuralPatterns,
+  STRUCTURAL_PRECEDENCE,
   type StructuralPatternConfig,
 } from './structuralPatterns';
 
@@ -674,6 +675,205 @@ export function filterVisiblePatterns<T extends { pattern: DetectedPattern }>(
   return patterns.filter((item) => item.pattern.supportedChartTypes.includes(chartType));
 }
 
+export interface DisplayMappedKeyPoint {
+  displayIndex: number;
+  price: number;
+  label?: string;
+}
+
+export interface DisplayMappedLine {
+  from: { displayIndex: number; price: number };
+  to: { displayIndex: number; price: number };
+  label?: string;
+}
+
+export interface DisplayMappedPattern {
+  pattern: DetectedPattern;
+  displayStartIndex: number;
+  displayEndIndex: number;
+  displayKeyPoints?: DisplayMappedKeyPoint[];
+  displayLines?: DisplayMappedLine[];
+}
+
+/**
+ * Maps detected candlestick and structural patterns from the contiguous detection series
+ * onto the displayed chart history using exact timestamp matching (zero snapping).
+ *
+ * Visibility rules:
+ * - Display eligibility enforced via `shouldDisplayPattern` (confidence cutoff + showDoji gate).
+ * - Candlestick patterns: every constituent bar in [startIndex, endIndex] must map to exact,
+ *   consecutive displayed bars.
+ * - Structural patterns: startIndex, endIndex, EVERY keyPoint, and EVERY line endpoint must map
+ *   to exact displayed bars inside the visible window. Partial patterns are dropped completely.
+ */
+export function mapDetectedPatternsToDisplay(
+  detectedPatterns: DetectedPattern[],
+  detectionBars: DetectionBar[],
+  displayBars: DisplayBar[],
+  interval: string,
+  config: Pick<CandlestickConfig, 'minConfidenceDisplayCutoff' | 'showDoji'> = DEFAULT_CANDLESTICK_CONFIG
+): DisplayMappedPattern[] {
+  if (detectedPatterns.length === 0 || detectionBars.length === 0 || displayBars.length === 0) {
+    return [];
+  }
+
+  const mapped: DisplayMappedPattern[] = [];
+
+  for (const pat of detectedPatterns) {
+    if (!shouldDisplayPattern(pat, config)) {
+      continue;
+    }
+
+    if (pat.family === 'structural') {
+      const startBar = detectionBars[pat.startIndex];
+      const endBar = detectionBars[pat.endIndex];
+      if (!startBar || !endBar) continue;
+
+      const displayStartIndex = mapDetectionBarToDisplayIndex(startBar.timestamp, displayBars, interval, true);
+      const displayEndIndex = mapDetectionBarToDisplayIndex(endBar.timestamp, displayBars, interval, true);
+      if (displayStartIndex === null || displayEndIndex === null || displayEndIndex < displayStartIndex) {
+        continue;
+      }
+
+      const keyPoints = pat.keyPoints ?? [];
+      if (keyPoints.length === 0) continue;
+
+      const displayKeyPoints: DisplayMappedKeyPoint[] = [];
+      let allMapped = true;
+
+      for (const kp of keyPoints) {
+        const kpBar = detectionBars[kp.index];
+        if (!kpBar) {
+          allMapped = false;
+          break;
+        }
+        const kpDisplayIdx = mapDetectionBarToDisplayIndex(kpBar.timestamp, displayBars, interval, true);
+        if (kpDisplayIdx === null) {
+          allMapped = false;
+          break;
+        }
+        displayKeyPoints.push({
+          displayIndex: kpDisplayIdx,
+          price: kp.price,
+          label: kp.label,
+        });
+      }
+      if (!allMapped) continue;
+
+      const displayLines: DisplayMappedLine[] = [];
+      for (const line of pat.lines ?? []) {
+        const fromBar = detectionBars[line.from.index];
+        const toBar = detectionBars[line.to.index];
+        if (!fromBar || !toBar) {
+          allMapped = false;
+          break;
+        }
+        const fromIdx = mapDetectionBarToDisplayIndex(fromBar.timestamp, displayBars, interval, true);
+        const toIdx = mapDetectionBarToDisplayIndex(toBar.timestamp, displayBars, interval, true);
+        if (fromIdx === null || toIdx === null) {
+          allMapped = false;
+          break;
+        }
+        displayLines.push({
+          from: { displayIndex: fromIdx, price: line.from.price },
+          to: { displayIndex: toIdx, price: line.to.price },
+          label: line.label,
+        });
+      }
+      if (!allMapped) continue;
+
+      mapped.push({
+        pattern: pat,
+        displayStartIndex,
+        displayEndIndex,
+        displayKeyPoints,
+        displayLines,
+      });
+      continue;
+    }
+
+    // Candlestick patterns: require complete, consecutive displayed bars
+    const patternLength = pat.endIndex - pat.startIndex + 1;
+    let displayStartIndex: number | null = null;
+    let displayEndIndex: number | null = null;
+    let isComplete = true;
+
+    if (patternLength === 1) {
+      const bar = detectionBars[pat.endIndex];
+      if (!bar) continue;
+      displayEndIndex = mapDetectionBarToDisplayIndex(bar.timestamp, displayBars, interval, true);
+      displayStartIndex = displayEndIndex;
+      if (displayEndIndex === null) {
+        isComplete = false;
+      }
+    } else {
+      const firstBar = detectionBars[pat.startIndex];
+      if (!firstBar) continue;
+      displayStartIndex = mapDetectionBarToDisplayIndex(firstBar.timestamp, displayBars, interval, true);
+      if (displayStartIndex === null) {
+        isComplete = false;
+      } else {
+        for (let k = 1; k < patternLength; k++) {
+          const bar = detectionBars[pat.startIndex + k];
+          if (!bar) {
+            isComplete = false;
+            break;
+          }
+          const expectedIdx = displayStartIndex + k;
+          const mappedIdx = mapDetectionBarToDisplayIndex(bar.timestamp, displayBars, interval, true);
+          if (mappedIdx === null || mappedIdx !== expectedIdx) {
+            isComplete = false;
+            break;
+          }
+        }
+        if (isComplete) {
+          displayEndIndex = displayStartIndex + patternLength - 1;
+        }
+      }
+    }
+
+    if (isComplete && displayStartIndex !== null && displayEndIndex !== null) {
+      mapped.push({
+        pattern: pat,
+        displayStartIndex,
+        displayEndIndex,
+      });
+    }
+  }
+
+  return mapped;
+}
+
+/**
+ * Returns the displayed bar index used to anchor a pattern's on-chart label and marker.
+ */
+export function getPatternAnchorDisplayIndex(item: DisplayMappedPattern): number {
+  if (item.pattern.family === 'structural') {
+    if (
+      (item.pattern.key === 'head_and_shoulders' || item.pattern.key === 'inverse_head_and_shoulders') &&
+      item.displayKeyPoints &&
+      item.displayKeyPoints.length >= 3
+    ) {
+      return item.displayKeyPoints[2].displayIndex;
+    }
+    return Math.round((item.displayStartIndex + item.displayEndIndex) / 2);
+  }
+  return item.displayEndIndex;
+}
+
+/**
+ * Returns which side of the candle envelope the pattern label/marker stacks on.
+ * Bearish patterns and neutral structural patterns (forming Rectangle) stack above;
+ * bullish patterns stack below; neutral candlestick (Doji) uses center midpoint.
+ */
+export function getPatternPlacementSide(
+  pattern: Pick<DetectedPattern, 'family' | 'sentiment'>
+): 'above' | 'below' | 'center' {
+  if (pattern.sentiment === 'bearish') return 'above';
+  if (pattern.sentiment === 'bullish') return 'below';
+  return pattern.family === 'structural' ? 'above' : 'center';
+}
+
 /**
  * Finds the pattern under active index among the visible patterns list.
  * Works independently of whether markers or labels were dropped due to lack of plot headroom.
@@ -691,11 +891,74 @@ export function findHoveredPattern<T extends { pattern: DetectedPattern; display
 }
 
 /**
- * Formats the full display text for a pattern badge in the header, e.g. "THREE WHITE SOLDIERS (BULLISH)".
- * Never truncates or shortens the name or sentiment.
+ * Finds up to one candlestick pattern and up to one structural pattern covering `activeIndex`.
+ * When multiple patterns of the same family cover the bar, selects the highest-precedence / highest-confidence one.
  */
-export function formatPatternBadgeText(pattern: { name: string; sentiment: string }): string {
-  return `${pattern.name.toUpperCase()} (${pattern.sentiment.toUpperCase()})`;
+export function findHoveredPatternsByFamily<
+  T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }
+>(
+  visiblePatterns: T[],
+  activeIndex: number
+): { candlestick: T | null; structural: T | null } {
+  if (activeIndex < 0 || visiblePatterns.length === 0) {
+    return { candlestick: null, structural: null };
+  }
+
+  let candlestick: T | null = null;
+  let structural: T | null = null;
+
+  for (const item of visiblePatterns) {
+    if (activeIndex < item.displayStartIndex || activeIndex > item.displayEndIndex) continue;
+
+    if (item.pattern.family === 'structural') {
+      if (!structural) {
+        structural = item;
+      } else {
+        const curPrec = STRUCTURAL_PRECEDENCE[structural.pattern.key] ?? 0;
+        const nextPrec = STRUCTURAL_PRECEDENCE[item.pattern.key] ?? 0;
+        if (
+          nextPrec > curPrec ||
+          (nextPrec === curPrec && item.pattern.confidence > structural.pattern.confidence) ||
+          (nextPrec === curPrec &&
+            item.pattern.confidence === structural.pattern.confidence &&
+            item.displayEndIndex > structural.displayEndIndex)
+        ) {
+          structural = item;
+        }
+      }
+    } else {
+      if (
+        !candlestick ||
+        item.pattern.confidence > candlestick.pattern.confidence ||
+        (item.pattern.confidence === candlestick.pattern.confidence &&
+          item.displayEndIndex > candlestick.displayEndIndex)
+      ) {
+        candlestick = item;
+      }
+    }
+  }
+
+  return { candlestick, structural };
+}
+
+/**
+ * Formats the full display text for a pattern badge in the header:
+ * - Candlestick: "THREE WHITE SOLDIERS (BULLISH)"
+ * - Structural: "DOUBLE TOP (BEARISH, FORMING)" / "RECTANGLE (NEUTRAL, FORMING)"
+ * Never truncates or shortens the name, sentiment, or status.
+ */
+export function formatPatternBadgeText(pattern: {
+  name: string;
+  sentiment: string;
+  family?: 'candlestick' | 'structural';
+  status?: PatternStatus;
+}): string {
+  const nameUpper = pattern.name.toUpperCase();
+  const sentimentUpper = pattern.sentiment.toUpperCase();
+  if (pattern.family === 'structural' && pattern.status) {
+    return `${nameUpper} (${sentimentUpper}, ${pattern.status.toUpperCase()})`;
+  }
+  return `${nameUpper} (${sentimentUpper})`;
 }
 
 /**
