@@ -147,6 +147,69 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     category: 'STRUCTURAL',
     definition: `A horizontal trading range with at least two touches on resistance and two on support (within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR), at least ${DEFAULT_STRUCTURAL_CONFIG.minRectangleBars} bars wide and ${DEFAULT_STRUCTURAL_CONFIG.minRectangleHeightAtr} ATR tall. Neutral while forming; bias follows a closing breakout.`,
   },
+  {
+    id: 'gp-ascending-triangle',
+    term: 'Ascending Triangle (Bullish)',
+    patternKey: 'ascending_triangle',
+    category: 'STRUCTURAL',
+    definition: `Converging consolidation (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) with a flat upper line (drift within ${DEFAULT_STRUCTURAL_CONFIG.flatDriftAtr} ATR) and rising lower line. Confirms on a close above resistance; a close below support invalidates it.`,
+  },
+  {
+    id: 'gp-descending-triangle',
+    term: 'Descending Triangle (Bearish)',
+    patternKey: 'descending_triangle',
+    category: 'STRUCTURAL',
+    definition: `Converging consolidation (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) with a flat lower line (drift within ${DEFAULT_STRUCTURAL_CONFIG.flatDriftAtr} ATR) and falling upper line. Confirms on a close below support; a close above resistance invalidates it.`,
+  },
+  {
+    id: 'gp-symmetrical-triangle',
+    term: 'Symmetrical Triangle (Neutral / Breakout)',
+    patternKey: 'symmetrical_triangle',
+    category: 'STRUCTURAL',
+    definition: `Converging consolidation (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) with a falling upper line and rising lower line. Neutral while forming; sentiment follows the closing breakout direction.`,
+  },
+  {
+    id: 'gp-rising-wedge',
+    term: 'Rising Wedge (Bearish)',
+    patternKey: 'rising_wedge',
+    category: 'STRUCTURAL',
+    definition: `Converging upward-sloping boundaries (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) where support rises steeper than resistance. Confirms on a close below support; a close above resistance invalidates it.`,
+  },
+  {
+    id: 'gp-falling-wedge',
+    term: 'Falling Wedge (Bullish)',
+    patternKey: 'falling_wedge',
+    category: 'STRUCTURAL',
+    definition: `Converging downward-sloping boundaries (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) where resistance falls steeper than support. Confirms on a close above resistance; a close below support invalidates it.`,
+  },
+  {
+    id: 'gp-broadening',
+    term: 'Broadening Formation / Megaphone (Neutral / Breakout)',
+    patternKey: 'broadening',
+    category: 'STRUCTURAL',
+    definition: `Diverging range (${DEFAULT_STRUCTURAL_CONFIG.trendlineMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.trendlineMaxSpanBars} bars) with a rising upper line and falling lower line, at least two touches per side. Neutral while forming; sentiment follows the closing breakout.`,
+  },
+  {
+    id: 'gp-bull-flag',
+    term: 'Bull Flag (Bullish)',
+    patternKey: 'bull_flag',
+    category: 'STRUCTURAL',
+    definition: `A sharp upward flagpole followed by a parallel flat or downward channel (${DEFAULT_STRUCTURAL_CONFIG.flagMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.flagMaxSpanBars} bars) retracing at most ${Math.round(DEFAULT_STRUCTURAL_CONFIG.flagMaxRetracement * 100)}% of the pole. Confirms on a close above the channel.`,
+  },
+  {
+    id: 'gp-bear-flag',
+    term: 'Bear Flag (Bearish)',
+    patternKey: 'bear_flag',
+    category: 'STRUCTURAL',
+    definition: `A sharp downward flagpole followed by a parallel flat or upward channel (${DEFAULT_STRUCTURAL_CONFIG.flagMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.flagMaxSpanBars} bars) retracing at most ${Math.round(DEFAULT_STRUCTURAL_CONFIG.flagMaxRetracement * 100)}% of the pole. Confirms on a close below the channel.`,
+  },
+  {
+    id: 'gp-pennant',
+    term: 'Pennant (Continuation)',
+    patternKey: 'pennant',
+    category: 'STRUCTURAL',
+    definition: `A sharp flagpole followed by a small converging triangle (${DEFAULT_STRUCTURAL_CONFIG.flagMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.pennantMaxSpanBars} bars) retracing at most ${Math.round(DEFAULT_STRUCTURAL_CONFIG.flagMaxRetracement * 100)}% of the pole. Sentiment follows the pole and confirms on a closing breakout.`,
+  },
 
   // --- CONCEPT TERMS ---
   {
@@ -215,5 +278,23 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     category: 'CONCEPT',
     definition:
       'A completed candle closing beyond a structural neckline, resistance, or support level. Wicks that briefly cross and pull back before the close do not confirm a breakout.',
+  },
+  {
+    id: 'gp-trendline',
+    term: 'Trendline',
+    category: 'CONCEPT',
+    definition: `A straight boundary fitted through at least two swing highs or two swing lows, with every pivot within ${DEFAULT_STRUCTURAL_CONFIG.levelToleranceAtr} ATR and no interior close breaching it. Slope is classified as flat when net drift over the span is within ${DEFAULT_STRUCTURAL_CONFIG.flatDriftAtr} ATR.`,
+  },
+  {
+    id: 'gp-convergence-apex',
+    term: 'Convergence / Apex',
+    category: 'CONCEPT',
+    definition: `Converging patterns narrow to at most ${Math.round(DEFAULT_STRUCTURAL_CONFIG.convergenceRatio * 100)}% of their starting width (minimum ${DEFAULT_STRUCTURAL_CONFIG.minWidthAtr} ATR) and meet at an apex ahead of the last pivot. Patterns past ${Math.round(DEFAULT_STRUCTURAL_CONFIG.maxApexProgress * 100)}% of the distance to the apex expire.`,
+  },
+  {
+    id: 'gp-flagpole',
+    term: 'Flagpole',
+    category: 'CONCEPT',
+    definition: `A sharp impulse move of at least ${DEFAULT_STRUCTURAL_CONFIG.flagpoleMinAtr} ATR within at most ${DEFAULT_STRUCTURAL_CONFIG.flagpoleMaxBars} bars ending right where a flag or pennant consolidation begins.`,
   },
 ];
