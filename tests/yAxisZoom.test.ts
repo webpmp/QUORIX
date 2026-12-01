@@ -713,7 +713,9 @@ test('ChartWidget renders expanded 260px Price Chart, compact 75px Volume Study,
   assert.equal(html.includes('gp-price-plot-clip'), true);
   assert.equal(html.includes('gp-vol-plot-clip'), true);
   assert.equal(html.includes('gp-rsi-plot-clip'), true);
-  assert.equal(html.includes(`height="${BASE_PRICE_HEIGHT}" viewBox="0 0 600 ${BASE_PRICE_HEIGHT}"`), true);
+  // Price Chart SVG adds +4px bottom clearance (priceSvgHeight = priceHeight + 4) for time-axis ticks/labels
+  const expectedPriceSvgHeight = BASE_PRICE_HEIGHT + 4;
+  assert.equal(html.includes(`height="${expectedPriceSvgHeight}" viewBox="0 0 600 ${expectedPriceSvgHeight}"`), true);
   assert.equal(html.includes('height="75" viewBox="0 0 600 75"'), true);
   assert.equal(html.includes('70 OB'), true);
   assert.equal(html.includes('30 OS'), true);
