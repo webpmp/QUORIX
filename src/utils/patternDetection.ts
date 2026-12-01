@@ -4,9 +4,17 @@ export type PatternSentiment = 'bullish' | 'bearish' | 'neutral';
 
 export type ChartType = 'candle' | 'line' | 'area';
 
+export type PatternStatus = 'forming' | 'confirmed';
+
+export interface PatternLine {
+  from: { index: number; price: number };
+  to: { index: number; price: number };
+  label?: string;
+}
+
 export interface DetectedPattern {
   id: string; // stable, e.g. `${key}-${endTimestamp}`
-  key: string; // e.g. 'hammer', 'bullish_engulfing'
+  key: string; // e.g. 'hammer', 'bullish_engulfing', 'double_top'
   name: string; // short display name
   family: 'candlestick' | 'structural';
   sentiment: PatternSentiment;
@@ -16,6 +24,8 @@ export interface DetectedPattern {
   confidence: number; // 0..1
   supportedChartTypes: ChartType[];
   keyPoints?: Array<{ index: number; price: number; label?: string }>;
+  lines?: PatternLine[];
+  status?: PatternStatus;
 }
 
 export interface CandlestickConfig {
