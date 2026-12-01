@@ -2,6 +2,13 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent 
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import {
+  filterPatternsBySettings,
+  getStructuralConfigForSensitivity,
+  loadPatternSettings,
+  savePatternSettings,
+  type PatternSettings,
+} from '../utils/patternSettings';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
 import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
@@ -155,6 +162,11 @@ export default function ChartWidget({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [activeStudies, setActiveStudies] = useState<StudyId[]>(loadSavedStudies);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState<boolean>(false);
+  const [patternSettings, setPatternSettings] = useState<PatternSettings>(() => loadPatternSettings());
+
+  useEffect(() => {
+    savePatternSettings(patternSettings);
+  }, [patternSettings]);
   const [isGlossaryModalOpen, setIsGlossaryModalOpen] = useState<boolean>(false);
   const [interval, setInterval] = useState<IntervalType>(() =>
     initialInterval ?? loadSavedChartInterval('1h')
@@ -646,11 +658,19 @@ export default function ChartWidget({
   // Stage 0/1: Hook to retrieve contiguous detection series when PATTERNS study is active
   const { bars: detectionBars } = useDetectionBars(sym, interval, showPatterns);
 
+  const structuralConfig = useMemo(
+    () => getStructuralConfigForSensitivity(patternSettings.sensitivity),
+    [patternSettings.sensitivity]
+  );
+
   // Compute detected patterns strictly over the contiguous detection series (memoized)
   const detectedPatterns = useMemo<DetectedPattern[]>(() => {
     if (!showPatterns || detectionBars.length === 0) return [];
-    return detectPatterns(detectionBars);
-  }, [showPatterns, detectionBars]);
+    return detectPatterns(detectionBars, {
+      candlestickConfig: DEFAULT_CANDLESTICK_CONFIG,
+      structuralConfig,
+    });
+  }, [showPatterns, detectionBars, structuralConfig]);
 
   // Map detected patterns from detection series indices to displayed history indices (memoized)
   // Exact timestamp matching only (no snapping); partial patterns outside the visible window are dropped.
@@ -670,8 +690,15 @@ export default function ChartWidget({
   // (neither drawn nor counted), while structural patterns continue to render.
   const visiblePatterns = useMemo<DisplayMappedPattern[]>(() => {
     if (!showPatterns || mappedPatterns.length === 0) return [];
-    return filterVisiblePatterns(mappedPatterns, chartType, barSpacingPx, DEFAULT_CANDLESTICK_CONFIG);
-  }, [showPatterns, mappedPatterns, chartType, barSpacingPx]);
+    const baseVisible = filterVisiblePatterns(mappedPatterns, chartType, barSpacingPx, DEFAULT_CANDLESTICK_CONFIG);
+    const allowed = new Set(
+      filterPatternsBySettings(
+        baseVisible.map((v) => v.pattern),
+        patternSettings
+      ).map((p) => p.id)
+    );
+    return baseVisible.filter((v) => allowed.has(v.pattern.id));
+  }, [showPatterns, mappedPatterns, chartType, barSpacingPx, patternSettings]);
 
   // Up to one candlestick and one structural pattern covering activeIndex (independent of marker/label dropping)
   const hoveredPatterns = useMemo(() => {
@@ -4909,6 +4936,8 @@ export default function ChartWidget({
       <StudiesModal
         isOpen={isStudiesModalOpen}
         onClose={() => setIsStudiesModalOpen(false)}
+        patternSettings={patternSettings}
+        onPatternSettingsChange={setPatternSettings}
         activeStudies={activeStudies}
         onToggleStudy={toggleStudy}
         onResetDefaults={handleResetStudies}

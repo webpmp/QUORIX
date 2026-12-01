@@ -1,10 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Fragment } from 'react';
 import { X, Search, Check, RotateCcw } from 'lucide-react';
 import {
   STUDY_CATALOG,
   StudyCategory,
   StudyId,
 } from '../utils/technicalStudies';
+import {
+  DEFAULT_PATTERN_SETTINGS,
+  type PatternSensitivity,
+  type PatternSettings,
+} from '../utils/patternSettings';
 
 interface StudiesModalProps {
   isOpen: boolean;
@@ -13,6 +18,8 @@ interface StudiesModalProps {
   onToggleStudy: (id: StudyId) => void;
   onResetDefaults: () => void;
   onClearAll: () => void;
+  patternSettings?: PatternSettings;
+  onPatternSettingsChange?: (next: PatternSettings) => void;
 }
 
 type FilterTab = 'all' | StudyCategory;
@@ -24,6 +31,8 @@ export default function StudiesModal({
   onToggleStudy,
   onResetDefaults,
   onClearAll,
+  patternSettings,
+  onPatternSettingsChange,
 }: StudiesModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<FilterTab>('all');
@@ -164,8 +173,8 @@ export default function StudiesModal({
               {filteredStudies.map((study) => {
                 const isActive = activeSet.has(study.id);
                 return (
+                  <Fragment key={study.id}>
                   <button
-                    key={study.id}
                     type="button"
                     onClick={() => onToggleStudy(study.id)}
                     aria-pressed={isActive}
@@ -208,6 +217,105 @@ export default function StudiesModal({
                       </p>
                     </div>
                   </button>
+                  {study.id === 'patterns' &&
+                    isActive &&
+                    patternSettings &&
+                    onPatternSettingsChange && (
+                      <div
+                        data-testid="pattern-settings-subrow"
+                        className="col-span-full flex flex-wrap items-center gap-1.5 px-3 py-2 rounded border border-[#3a3a3a] bg-[#0a0a0a]"
+                      >
+                        {(
+                          [
+                            ['candles', 'CANDLES', 'Toggle candlestick patterns'],
+                            ['structure', 'STRUCTURE', 'Toggle Double, Triple, Head & Shoulders, Rectangle'],
+                            ['trendlines', 'TRENDLINES', 'Toggle Triangles, Wedges, Broadening, Flags, Pennants'],
+                          ] as const
+                        ).map(([famKey, label, tip]) => {
+                          const on = patternSettings.families[famKey];
+                          return (
+                            <button
+                              key={famKey}
+                              type="button"
+                              title={tip}
+                              onClick={() =>
+                                onPatternSettingsChange({
+                                  ...patternSettings,
+                                  families: {
+                                    ...patternSettings.families,
+                                    [famKey]: !on,
+                                  },
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                on
+                                  ? 'bg-[#ff9900] border-[#ff9900] text-black'
+                                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-[#555]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+
+                        <span className="h-3.5 w-px bg-[#3a3a3a] mx-0.5" aria-hidden="true" />
+
+                        {(['ALL', 'CONFIRMED'] as const).map((st) => {
+                          const active = patternSettings.statusFilter === st;
+                          return (
+                            <button
+                              key={st}
+                              type="button"
+                              title={
+                                st === 'ALL'
+                                  ? 'Show forming and confirmed patterns'
+                                  : 'Show confirmed patterns only'
+                              }
+                              onClick={() =>
+                                onPatternSettingsChange({
+                                  ...patternSettings,
+                                  statusFilter: st,
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#ff9900] border-[#ff9900] text-black'
+                                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-[#555]'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          );
+                        })}
+
+                        <span className="h-3.5 w-px bg-[#3a3a3a] mx-0.5" aria-hidden="true" />
+
+                        {(['LOW', 'MED', 'HIGH'] as const).map((sens: PatternSensitivity) => {
+                          const active = patternSettings.sensitivity === sens;
+                          return (
+                            <button
+                              key={sens}
+                              type="button"
+                              title={`Sensitivity: ${sens}`}
+                              onClick={() =>
+                                onPatternSettingsChange({
+                                  ...patternSettings,
+                                  sensitivity: sens,
+                                })
+                              }
+                              className={`px-2 py-0.5 rounded border text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#ff9900] border-[#ff9900] text-black'
+                                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-[#555]'
+                              }`}
+                            >
+                              {sens}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                </Fragment>
                 );
               })}
             </div>
@@ -219,7 +327,13 @@ export default function StudiesModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onResetDefaults}
+              onClick={() => {
+                onResetDefaults();
+                onPatternSettingsChange?.({
+                  ...DEFAULT_PATTERN_SETTINGS,
+                  families: { ...DEFAULT_PATTERN_SETTINGS.families },
+                });
+              }}
               className="px-3 py-1.5 rounded border border-[#333] text-xs font-bold text-zinc-300 hover:text-[#ff9900] hover:border-[#ff9900] flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <RotateCcw size={12} />
