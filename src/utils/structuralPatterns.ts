@@ -7,6 +7,10 @@ import {
   type PatternStatus,
   type PrecedingTrendInfo,
 } from './patternDetection';
+import {
+  detectFlagsAndPennants,
+  detectTrianglesAndWedges,
+} from './trendlinePatterns';
 
 export type PivotType = 'high' | 'low';
 
@@ -62,6 +66,30 @@ export interface StructuralPatternConfig {
   maxBreakoutLookaheadBars: number;
   /** Maximum bar span from the first key pivot to the last key pivot of a structural pattern (default: 80) */
   maxPatternSpanBars: number;
+  /** Maximum |drift| in ATR(14) multiples for a trendline to be classified as flat (default: 0.75) */
+  flatDriftAtr: number;
+  /** Maximum ratio of end width to start width for converging trendlines (default: 0.7) */
+  convergenceRatio: number;
+  /** Minimum starting width between upper and lower trendlines in ATR(14) multiples (default: 2.0) */
+  minWidthAtr: number;
+  /** Maximum span / distance-to-apex ratio before a converging pattern is expired (default: 0.85) */
+  maxApexProgress: number;
+  /** Minimum bar span for trendline patterns: triangles, wedges, broadening (default: 12) */
+  trendlineMinSpanBars: number;
+  /** Maximum bar span for trendline patterns: triangles, wedges, broadening (default: 120) */
+  trendlineMaxSpanBars: number;
+  /** Minimum flagpole net move in ATR(14) multiples (default: 4.0) */
+  flagpoleMinAtr: number;
+  /** Maximum bars for the flagpole impulse move (default: 8) */
+  flagpoleMaxBars: number;
+  /** Maximum retracement of the flagpole height during flag/pennant consolidation (default: 0.5) */
+  flagMaxRetracement: number;
+  /** Minimum consolidation span in bars for flags and pennants (default: 5) */
+  flagMinSpanBars: number;
+  /** Maximum consolidation span in bars for flags (default: 25) */
+  flagMaxSpanBars: number;
+  /** Maximum consolidation span in bars for pennants (default: 15) */
+  pennantMaxSpanBars: number;
 }
 
 export const DEFAULT_STRUCTURAL_CONFIG: StructuralPatternConfig = {
@@ -85,6 +113,18 @@ export const DEFAULT_STRUCTURAL_CONFIG: StructuralPatternConfig = {
   minRectangleHeightAtr: 1.2,
   maxBreakoutLookaheadBars: 20,
   maxPatternSpanBars: 80,
+  flatDriftAtr: 0.75,
+  convergenceRatio: 0.7,
+  minWidthAtr: 2.0,
+  maxApexProgress: 0.85,
+  trendlineMinSpanBars: 12,
+  trendlineMaxSpanBars: 120,
+  flagpoleMinAtr: 4.0,
+  flagpoleMaxBars: 8,
+  flagMaxRetracement: 0.5,
+  flagMinSpanBars: 5,
+  flagMaxSpanBars: 25,
+  pennantMaxSpanBars: 15,
 };
 
 /**
@@ -255,15 +295,25 @@ function clampConfidence(val: number, min = 0.55, max = 0.95): number {
 
 /**
  * Precedence order when structural patterns share 2 or more key pivots:
- * Head & Shoulders (4) > Triple Top/Bottom (3) > Double Top/Bottom (2) > Rectangle (1).
+ * Head & Shoulders (8) > Triple (7) > Double (6) > Flag/Pennant (5) >
+ * Wedge (4) > Triangle (3) > Broadening (2) > Rectangle (1).
  */
 export const STRUCTURAL_PRECEDENCE: Record<string, number> = {
-  head_and_shoulders: 4,
-  inverse_head_and_shoulders: 4,
-  triple_top: 3,
-  triple_bottom: 3,
-  double_top: 2,
-  double_bottom: 2,
+  head_and_shoulders: 8,
+  inverse_head_and_shoulders: 8,
+  triple_top: 7,
+  triple_bottom: 7,
+  double_top: 6,
+  double_bottom: 6,
+  bull_flag: 5,
+  bear_flag: 5,
+  pennant: 5,
+  rising_wedge: 4,
+  falling_wedge: 4,
+  ascending_triangle: 3,
+  descending_triangle: 3,
+  symmetrical_triangle: 3,
+  broadening: 2,
   rectangle: 1,
 };
 
@@ -862,6 +912,8 @@ export function detectStructuralPatterns(
     ...detectTripleTopBottom(bars, pivots, config),
     ...detectHeadAndShoulders(bars, pivots, config),
     ...detectRectangles(bars, pivots, config),
+    ...detectTrianglesAndWedges(bars, pivots, config),
+    ...detectFlagsAndPennants(bars, pivots, config),
   ];
 
   return dedupeStructuralPatterns(candidates);

@@ -15,6 +15,7 @@ export interface PatternLine {
   from: { index: number; price: number };
   to: { index: number; price: number };
   label?: string;
+  kind?: 'boundary' | 'neckline' | 'flagpole';
 }
 
 export interface DetectedPattern {
