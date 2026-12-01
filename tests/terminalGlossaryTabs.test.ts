@@ -10,12 +10,12 @@ import {
 
 console.log('--- RUNNING TERMINAL GLOSSARY TABS TEST SUITE ---');
 
-// 1. PRM, DES, and SCR appear as the initial tabs
-console.log('Test 1: Verify PRM, DES, and SCR tabs exist in initial configuration');
+// 1. PRM, DES, SCR, and GP appear as tabs
+console.log('Test 1: Verify PRM, DES, SCR, and GP tabs exist in configuration');
 assert.deepStrictEqual(
   TERMINAL_GLOSSARY_TABS.map((t) => t.code),
-  ['PRM', 'DES', 'SCR'],
-  'Expected tabs strictly in order: PRM, DES, SCR'
+  ['PRM', 'DES', 'SCR', 'GP'],
+  'Expected tabs strictly in order: PRM, DES, SCR, GP'
 );
 
 const renderedHtml = renderToStaticMarkup(
@@ -28,11 +28,12 @@ const renderedHtml = renderToStaticMarkup(
 assert.ok(renderedHtml.includes('id="glossary-tab-PRM"'), 'PRM tab must be rendered');
 assert.ok(renderedHtml.includes('id="glossary-tab-DES"'), 'DES tab must be rendered');
 assert.ok(renderedHtml.includes('id="glossary-tab-SCR"'), 'SCR tab must be rendered');
-console.log('✓ Test 1 passed: PRM, DES, and SCR appear in order in tab strip.');
+assert.ok(renderedHtml.includes('id="glossary-tab-GP"'), 'GP tab must be rendered');
+console.log('✓ Test 1 passed: PRM, DES, SCR, and GP appear in order in tab strip.');
 
 // 2. No tabs appear for screens without glossary content
 console.log('Test 2: Verify no tabs appear for screens without glossary content');
-const futureCodes = ['GP', 'CORR', 'HP', 'ANR', 'US', 'INST', 'CRNC', 'ECO'];
+const futureCodes = ['CORR', 'HP', 'ANR', 'US', 'INST', 'CRNC', 'ECO'];
 futureCodes.forEach((code) => {
   assert.ok(
     !TERMINAL_GLOSSARY_TABS.some((t) => t.code === (code as any)),

@@ -31,6 +31,14 @@ import {
   type HistoricalPriceBar,
 } from "./src/utils/historicalPricing";
 import {
+  aggregateBarsIntoInterval,
+  filterClosedDetectionBars,
+  filterPreSplitBars,
+  INTERVAL_SECONDS,
+  type DetectionBar,
+} from "./src/utils/detectionSeries";
+import { resolveYahooPriorRegularClose } from "./src/utils/priceChange";
+import {
   CENTRAL_BANK_DIRECTORY,
   deriveCentralBankPolicySummary,
   normalizeObservations as normalizeFxObservations,
@@ -1881,14 +1889,7 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
           const price = typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice)
             ? meta.regularMarketPrice
             : 0;
-          const rawPrevClose =
-            typeof meta.regularMarketPreviousClose === 'number'
-              ? meta.regularMarketPreviousClose
-              : typeof meta.previousClose === 'number'
-              ? meta.previousClose
-              : typeof meta.chartPreviousClose === 'number'
-              ? meta.chartPreviousClose
-              : null;
+          const rawPrevClose = resolveYahooPriorRegularClose(result);
           const prevClose = rawPrevClose !== null ? rawPrevClose : 0;
           const decimals = cacheKey === 'TNX' ? 3 : 2;
           const change = rawPrevClose !== null && price > 0 ? parseFloat((price - rawPrevClose).toFixed(decimals)) : 0;
@@ -2848,6 +2849,7 @@ app.get("/api/market/history", async (req, res) => {
     const symbol = ((req.query.symbol as string) || "").toUpperCase().trim();
     const interval = ((req.query.interval as string) || "1h").trim();
     const force = req.query.force === "true";
+    const isDetection = req.query.detect === "1" || req.query.detect === "true";
     if (!symbol) {
       return res.status(400).json({ success: false, error: "Symbol is required" });
     }
@@ -3288,7 +3290,26 @@ app.get("/api/market/history", async (req, res) => {
       "1M": { yfInterval: "1d", yfRange: "6mo", windowSeconds: 31 * 24 * 60 * 60, todayOnly: false, maxBars: 35 },
     };
 
-    const cfg = intervalMap[interval] || intervalMap["1h"];
+    // Detection series configurations: un-sampled contiguous bars at the SAME granularity as the displayed candles (120-180 bars)
+    // 5m view -> 1-minute bars; 15m view -> 1-minute bars; 30m view -> 1-minute bars; 1h view -> 2-minute bars;
+    // 1D view -> 15-minute bars; 1W view -> 1-hour (60m) bars; 1M view -> 1-day daily bars.
+    const detectionIntervalMap: Record<
+      string,
+      { yfInterval: string; yfRange: string; bucketSec: number; targetBars: number }
+    > = {
+      "5m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "15m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "30m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+      "1h": { yfInterval: "2m", yfRange: "5d", bucketSec: 120, targetBars: 180 },
+      "1D": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
+      "1W": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
+      "1M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
+    };
+
+    const cfg = isDetection
+      ? detectionIntervalMap[interval] || detectionIntervalMap["1h"]
+      : intervalMap[interval] || intervalMap["1h"];
+
     const fetchChartForSymbol = async (targetYfSymbol: string) => {
       const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetYfSymbol)}?interval=${cfg.yfInterval}&range=${cfg.yfRange}&events=splits`;
       return fetch(yfUrl, {
@@ -3415,10 +3436,45 @@ app.get("/api/market/history", async (req, res) => {
       }
     }
 
+    if (isDetection) {
+      // 1. Extract raw continuous bars (extractYahooBars returns newest first)
+      const rawDetectionBars = extractYahooBars(result, interval, {
+        preserveAll: true,
+      });
+
+      // 2. Sort strictly chronologically (oldest first)
+      const chronBars = [...rawDetectionBars].reverse();
+
+      // 3. Drop pre-split bars so detection never encounters artificial split gaps
+      const postSplitBars = filterPreSplitBars(chronBars, splits);
+
+      // 4. Exclude isMarketCloseSnapshot and the unclosed/forming final bar
+      const closedBars = filterClosedDetectionBars(postSplitBars, result.meta, interval);
+
+      // 5. Cap at targetBars (taking the most recent 120-200 contiguous bars)
+      const targetCount = (cfg as any).targetBars || 180;
+      const slicedBars =
+        closedBars.length > targetCount
+          ? closedBars.slice(closedBars.length - targetCount)
+          : closedBars;
+
+      return res.json({
+        success: true,
+        symbol,
+        interval,
+        isDetection: true,
+        history: slicedBars,
+        dataQuality: 'complete',
+        dataNotice: null,
+        splits,
+        provider: 'Yahoo Finance (Contiguous Detection)',
+      });
+    }
+
     const history = extractYahooBars(result, interval, {
-      windowSeconds: cfg.windowSeconds,
-      todayOnly: cfg.todayOnly,
-      maxBars: cfg.maxBars,
+      windowSeconds: (cfg as any).windowSeconds,
+      todayOnly: (cfg as any).todayOnly,
+      maxBars: (cfg as any).maxBars,
       evenlySample: true,
       supplementalBars,
     });

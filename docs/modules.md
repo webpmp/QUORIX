@@ -34,9 +34,10 @@ The News Hub provides a consolidated, real-time stream of financial and market n
 
 ### 3. Graph Price (`GP`)
 
-Graph Price is the primary technical analysis and chart workspace in QUORIX. It includes interactive charting, technical indicators, company logo header display, and SEC insider ownership disclosures.
+Graph Price is the primary technical analysis and chart workspace in QUORIX. It includes interactive charting, technical indicators, automated chart pattern recognition, a dedicated terminal glossary modal, company logo header display, and SEC insider ownership disclosures.
 
-- **Company Logo Header**: Real-time equity logo rendered alongside ticker symbol, corporate name, and exchange.
+- **Company Logo Header & Stats Strip**: Real-time equity logo rendered alongside ticker symbol, corporate name, exchange, and a layout-stable stats strip showing `LAST PRICE` (with regular-session change and percent vs. prior trading day's close), `EXT HOURS`, `OPEN`, `HIGH`, `LOW`, `DAY TOTAL`, and `RSI`.
+- **Terminal Glossary (`GLOSSARY`)**: Opens the unified QUORIX Terminal Glossary pre-filtered to the `GP` tab, defining classic candlestick formations (Hammer, Engulfing, Stars, Soldiers/Crows), structural patterns (Double Top/Bottom, Triple Top/Bottom, Head and Shoulders / Inverse, Rectangle), and core concepts (Bullish/Bearish Bias, Preceding Trend, Closed Bars Only, Confirmation, ATR, Pattern Markers, Pivot, Neckline, Forming vs Confirmed, Breakout) with real-time text and definition search.
 
 #### Technical Studies & Indicators
 
@@ -51,6 +52,7 @@ Click **STUDIES** in the Graph Price (`GP`) toolbar to toggle technical indicato
 - **BB (20,2)**: *Bollinger Bands (20, 2σ)* (`OVERLAY`): 20-bar SMA envelope with ±2 standard deviation upper and lower volatility bands.
 - **PSAR**: *Parabolic SAR (0.02, 0.2)* (`OVERLAY`): Trailing stop-and-reverse dots above/below candles indicating trend shifts.
 - **HI/LO/PC**: *Window High / Low & Prev Close* (`OVERLAY`): Horizontal reference lines for visible high, low, and previous close.
+- **PATTERNS**: *Chart Pattern Recognition* (`OVERLAY`, off by default): Automated, zero-look-ahead detection evaluated strictly on completed closed bars using contiguous detection series. Includes both Stage 1 candlestick patterns (Hammer, Inverted Hammer, Shooting Star, Hanging Man, Bullish/Bearish Engulfing, Morning/Evening Star, Three White Soldiers/Black Crows; Doji opt-in via `showDoji` config) and Stage 2 pivot-based structural patterns (Double Top/Bottom, Triple Top/Bottom, Head and Shoulders / Inverse, Rectangle) with forming vs. confirmed breakout states, dashed necklines/boundaries, pivot dots, and dual-family hover badges.
 
 ##### Volume & Volatility
 - **VOLUME**: *Volume Histogram* (`SUB-PANEL`): Bar-by-bar share volume colored green on up closes and red on down closes.

@@ -1,7 +1,23 @@
-import { useState, useEffect, useRef, type MouseEvent as ReactMouseEvent } from 'react';
+import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import TerminalGlossaryModal from './PortfolioGlossaryModal';
+import TerminalGlossaryButton from './TerminalGlossaryButton';
+import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
+import { useDetectionBars } from '../hooks/useDetectionBars';
+import {
+  detectPatterns,
+  filterVisiblePatterns,
+  findHoveredPatternsByFamily,
+  formatPatternBadgeText,
+  getPatternAnchorDisplayIndex,
+  getPatternPlacementSide,
+  mapDetectedPatternsToDisplay,
+  DEFAULT_CANDLESTICK_CONFIG,
+  type DetectedPattern,
+  type ChartType,
+} from '../utils/patternDetection';
 import {
   DEFAULT_STUDY_IDS,
   STUDIES_STORAGE_KEY,
@@ -17,6 +33,12 @@ import {
   setCachedMarketHistory,
 } from '../utils/marketHistoryCache';
 import { getHistoricalBarEasternIsoDate } from '../utils/historicalPricing';
+import {
+  PRICE_CHANGE_LINE_CLASS,
+  computePriceChange,
+  formatPriceChangeLine,
+  getPriceChangeColorClass,
+} from '../utils/priceChange';
 import {
   ATR_PADDING_BOTTOM,
   ATR_PADDING_TOP,
@@ -77,7 +99,6 @@ interface ChartWidgetProps {
   initialResolvedEmptyKey?: string | null;
 }
 
-type ChartType = 'candle' | 'line' | 'area';
 type IntervalType = '5m' | '15m' | '30m' | '1h' | '1D' | '1W' | '1M';
 type HistoryBar = StockData['history'][number];
 
@@ -114,6 +135,7 @@ export default function ChartWidget({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
   const [activeStudies, setActiveStudies] = useState<StudyId[]>(loadSavedStudies);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState<boolean>(false);
+  const [isGlossaryModalOpen, setIsGlossaryModalOpen] = useState<boolean>(false);
   const [interval, setInterval] = useState<IntervalType>('1h');
   const [historyState, setHistoryState] = useState<{
     key: string;
@@ -503,6 +525,7 @@ export default function ChartWidget({
   const showBb = hasStudy('bb');
   const showPsar = hasStudy('psar');
   const showLevels = hasStudy('levels');
+  const showPatterns = hasStudy('patterns');
 
   const showVolumeStudy = hasStudy('volume');
   const showVolMaStudy = hasStudy('volMa') && showVolumeStudy;
@@ -548,6 +571,42 @@ export default function ChartWidget({
   const formattedHoveredDate = hoveredData ? formatBarLabel(hoveredData, true) : '';
 
   const isChartReady = Boolean(stock && chartDataPhase === 'ready' && activeBars.length > 0 && hoveredData);
+
+  // Stage 0/1: Hook to retrieve contiguous detection series when PATTERNS study is active
+  const { bars: detectionBars } = useDetectionBars(sym, interval, showPatterns);
+
+  // Compute detected patterns strictly over the contiguous detection series (memoized)
+  const detectedPatterns = useMemo<DetectedPattern[]>(() => {
+    if (!showPatterns || detectionBars.length === 0) return [];
+    return detectPatterns(detectionBars);
+  }, [showPatterns, detectionBars]);
+
+  // Map detected patterns from detection series indices to displayed history indices (memoized)
+  // Exact timestamp matching only (no snapping); partial patterns outside the visible window are dropped.
+  const mappedPatterns = useMemo<DisplayMappedPattern[]>(() => {
+    if (!showPatterns || detectedPatterns.length === 0 || history.length === 0) return [];
+    return mapDetectedPatternsToDisplay(
+      detectedPatterns,
+      detectionBars,
+      history,
+      interval,
+      DEFAULT_CANDLESTICK_CONFIG
+    );
+  }, [showPatterns, detectedPatterns, detectionBars, history, interval]);
+
+  // Stage 1.8 / Stage 2: Mode-aware single "visible patterns" list, filtered by supportedChartTypes
+  const visiblePatterns = useMemo<DisplayMappedPattern[]>(() => {
+    if (!showPatterns || mappedPatterns.length === 0) return [];
+    return filterVisiblePatterns(mappedPatterns, chartType);
+  }, [showPatterns, mappedPatterns, chartType]);
+
+  // Up to one candlestick and one structural pattern covering activeIndex (independent of marker/label dropping)
+  const hoveredPatterns = useMemo(() => {
+    if (!showPatterns || chartType !== 'candle' || activeIndex < 0 || visiblePatterns.length === 0) {
+      return { candlestick: null, structural: null };
+    }
+    return findHoveredPatternsByFamily(visiblePatterns, activeIndex);
+  }, [showPatterns, chartType, activeIndex, visiblePatterns]);
 
   useEffect(() => {
     onTickTimeChange?.(isChartReady ? formattedHoveredDate : '');
@@ -1262,8 +1321,112 @@ export default function ChartWidget({
     prevClose: showLevels ? prevCloseRef : null,
   });
 
-  const autoMinPrice = autoPriceResult.min;
-  const autoMaxPrice = autoPriceResult.max;
+  const computeBarX = (index: number) => {
+    if (history.length <= 1) return plotLeft + adjWidth / 2;
+    return plotLeft + (index / (history.length - 1)) * adjWidth;
+  };
+
+  // Stage 1.7: Auto-range headroom extension for PATTERNS in candles mode.
+  // When PATTERNS is active, chartType is candles, and price scale is in auto mode (no custom zoom/pan),
+  // extend auto y-range on only the side(s) where a drawable pattern's stack would otherwise be clipped,
+  // by just enough price units to accommodate the full stack (31px).
+  let patternHeadroomMinPrice = autoPriceResult.min;
+  let patternHeadroomMaxPrice = autoPriceResult.max;
+
+  if (showPatterns && chartType === 'candle' && !customYRange && visiblePatterns.length > 0 && history.length > 0) {
+    const basePlotHeight = BASE_PRICE_HEIGHT - pricePaddingTop - pricePaddingBottom;
+    const initialPriceRange = Math.max(autoPriceResult.max - autoPriceResult.min, 0.0001);
+    const getInitialY = (price: number) =>
+      pricePaddingTop + basePlotHeight - ((price - autoPriceResult.min) / initialPriceRange) * basePlotHeight;
+
+    const stackHeightPx = PATTERN_SPACING.stackTotalHeight; // 31px
+    let maxTopDeficitPx = 0;
+    let maxBottomDeficitPx = 0;
+
+    // Allow a 1px buffer to account for sub-pixel floating point rounding
+    const targetHeadroomPx = stackHeightPx + 1;
+
+    for (const item of visiblePatterns) {
+      const anchorIdx = getPatternAnchorDisplayIndex(item);
+      const targetBar = history[anchorIdx];
+      if (!targetBar) continue;
+
+      const candleX = computeBarX(anchorIdx);
+      const shortName = SHORT_PATTERN_NAMES[item.pattern.key] || item.pattern.name.toUpperCase();
+      const estWidth = shortName.length * 5.7;
+      const halfWidth = estWidth / 2;
+
+      let candLeft = candleX - halfWidth;
+      let candRight = candleX + halfWidth;
+      if (candLeft < priceVolPaddingLeft + 2) {
+        candLeft = Math.max(priceVolPaddingLeft + 2, candleX - PATTERN_SPACING.markerHeight / 2);
+        candRight = candLeft + estWidth;
+      } else if (candRight > width - paddingRight - 2) {
+        candRight = Math.min(width - paddingRight - 2, candleX + PATTERN_SPACING.markerHeight / 2);
+        candLeft = candRight - estWidth;
+      }
+
+      // Check intersecting candle high/low prices in the horizontal envelope
+      let envelopeHighPrice = targetBar.high;
+      let envelopeLowPrice = targetBar.low;
+
+      for (let cIdx = 0; cIdx < history.length; cIdx++) {
+        const cX = computeBarX(cIdx);
+        const cLeft = cX - candleWidth / 2;
+        const cRight = cX + candleWidth / 2;
+        if (!(candRight < cLeft || candLeft > cRight)) {
+          const cBar = history[cIdx];
+          if (cBar) {
+            envelopeHighPrice = Math.max(envelopeHighPrice, cBar.high);
+            envelopeLowPrice = Math.min(envelopeLowPrice, cBar.low);
+          }
+        }
+      }
+
+      if (item.pattern.family === 'structural' && item.displayKeyPoints) {
+        for (const kp of item.displayKeyPoints) {
+          const kpX = computeBarX(kp.displayIndex);
+          if (kpX >= candLeft - 4 && kpX <= candRight + 4) {
+            envelopeHighPrice = Math.max(envelopeHighPrice, kp.price);
+            envelopeLowPrice = Math.min(envelopeLowPrice, kp.price);
+          }
+        }
+      }
+
+      const placementSide = getPatternPlacementSide(item.pattern);
+      if (placementSide === 'above') {
+        const peakY = getInitialY(envelopeHighPrice);
+        const neededTopY = peakY - targetHeadroomPx;
+        const deficit = pricePaddingTop - neededTopY;
+        if (deficit > 0) {
+          maxTopDeficitPx = Math.max(maxTopDeficitPx, deficit);
+        }
+      } else if (placementSide === 'below') {
+        const troughY = getInitialY(envelopeLowPrice);
+        const neededBottomY = troughY + targetHeadroomPx;
+        const deficit = neededBottomY - (pricePaddingTop + basePlotHeight);
+        if (deficit > 0) {
+          maxBottomDeficitPx = Math.max(maxBottomDeficitPx, deficit);
+        }
+      }
+    }
+
+    if (maxTopDeficitPx > 0) {
+      // Exact headroom so peak candle distance from plotTop expands to targetHeadroomPx:
+      // delta = (deficit / (basePlotHeight - targetHeadroomPx)) * initialPriceRange
+      const safeDenominator = Math.max(10, basePlotHeight - targetHeadroomPx);
+      const addedTopPrice = (maxTopDeficitPx / safeDenominator) * initialPriceRange;
+      patternHeadroomMaxPrice += addedTopPrice;
+    }
+    if (maxBottomDeficitPx > 0) {
+      const safeDenominator = Math.max(10, basePlotHeight - targetHeadroomPx);
+      const addedBottomPrice = (maxBottomDeficitPx / safeDenominator) * initialPriceRange;
+      patternHeadroomMinPrice = Math.max(0, patternHeadroomMinPrice - addedBottomPrice);
+    }
+  }
+
+  const autoMinPrice = patternHeadroomMinPrice;
+  const autoMaxPrice = patternHeadroomMaxPrice;
   const autoPriceRange = Math.max(autoMaxPrice - autoMinPrice, 0.0001);
 
   const visibleCandlesLow = autoPriceResult.coreLow;
@@ -1629,6 +1792,7 @@ export default function ChartWidget({
           close: livePrice ?? hoveredData?.close,
           volume: hoveredData?.volume,
         };
+  const lastPriceChange = computePriceChange(displayData.close, prevCloseRef);
   const currentRsi = activeIndex >= 0 ? rsiList[activeIndex] : undefined;
 
   const statsColClass =
@@ -1861,7 +2025,7 @@ export default function ChartWidget({
   const CHART_PANEL_HEADER_CLASS =
     'absolute top-1 left-[74px] right-2 flex items-center justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
   const PRICE_VOL_PANEL_HEADER_CLASS =
-    'absolute top-1 left-[74px] right-2 flex items-center justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
+    'absolute top-1 left-[74px] right-2 flex items-start justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
 
   return (
     <>
@@ -1887,6 +2051,11 @@ export default function ChartWidget({
               <span className="text-[#3498db] text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
                 {typeof displayData.close === 'number' ? `$${displayData.close.toFixed(2)}` : '--'}
               </span>
+              <span
+                className={`${PRICE_CHANGE_LINE_CLASS} ${getPriceChangeColorClass(lastPriceChange?.change)}`}
+              >
+                {formatPriceChangeLine(lastPriceChange?.change, lastPriceChange?.changePercent)}
+              </span>
             </div>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">
@@ -1900,17 +2069,9 @@ export default function ChartWidget({
                   {typeof stock.extHoursChange === 'number' &&
                     typeof stock.extHoursChangePercent === 'number' && (
                       <span
-                        className={`text-xs font-bold block truncate ${
-                          stock.extHoursChange > 0
-                            ? 'text-[#00ff00]'
-                            : stock.extHoursChange < 0
-                            ? 'text-[#ff4444]'
-                            : 'text-zinc-300'
-                        }`}
+                        className={`${PRICE_CHANGE_LINE_CLASS} ${getPriceChangeColorClass(stock.extHoursChange)}`}
                       >
-                        {stock.extHoursChange > 0 ? '+' : ''}
-                        {stock.extHoursChange.toFixed(2)} ({stock.extHoursChangePercent > 0 ? '+' : ''}
-                        {stock.extHoursChangePercent.toFixed(2)}%)
+                        {formatPriceChangeLine(stock.extHoursChange, stock.extHoursChangePercent)}
                       </span>
                     )}
                 </>
@@ -2069,6 +2230,11 @@ export default function ChartWidget({
             >
               STUDIES ({activeStudies.length})
             </button>
+
+            <TerminalGlossaryButton
+              onClick={() => setIsGlossaryModalOpen(true)}
+              className="shrink-0"
+            />
           </div>
         </div>
 
@@ -2698,6 +2864,22 @@ export default function ChartWidget({
                   </g>
                 );
               })}
+
+              {/* Automatic Chart Pattern Recognition Overlay (Rendered in CANDLES mode) */}
+              {showPatterns && chartType === 'candle' && (
+                <PatternOverlayLayer
+                  mappedPatterns={visiblePatterns}
+                  displayBars={history}
+                  detectionBars={detectionBars}
+                  getX={getPriceVolX}
+                  getY={getY}
+                  candleWidth={candleWidth}
+                  plotLeft={priceVolPaddingLeft}
+                  plotRight={width - paddingRight}
+                  plotTop={pricePaddingTop}
+                  plotBottom={pricePaddingTop + priceAdjHeight}
+                />
+              )}
             </g>
 
             {/* Vertical Time Axis ticks */}
@@ -2820,14 +3002,77 @@ export default function ChartWidget({
             </defs>
           </svg>
           <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
               <span className="text-zinc-300">PRICE HISTORY</span>
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
                   {item.label}: {typeof item.val === 'number' ? item.val.toFixed(2) : '--'}
                 </span>
               ))}
+              {showPatterns && (
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {chartType === 'candle' ? (
+                    <span className="text-[#e879f9] font-bold tabular-nums whitespace-nowrap">
+                      PATTERNS ({visiblePatterns.length})
+                    </span>
+                  ) : (
+                    <span className="text-zinc-400 font-bold uppercase tracking-wider whitespace-nowrap">
+                      PATTERNS: CANDLES ONLY
+                    </span>
+                  )}
+                  <div className="relative group/pat-tip pointer-events-auto inline-flex items-center shrink-0">
+                    <button
+                      type="button"
+                      aria-label="Chart pattern detection legend"
+                      className="text-zinc-300 hover:text-[#e879f9] focus:text-[#e879f9] focus:outline-none cursor-help p-0.5 inline-flex items-center justify-center"
+                    >
+                      <Info size={12} />
+                    </button>
+                    <div
+                      role="tooltip"
+                      className="hidden group-hover/pat-tip:block group-focus-within/pat-tip:block absolute left-0 bottom-full mb-1.5 w-[300px] sm:w-[380px] max-w-[calc(100vw-6rem)] z-50 bg-[#0a0a0a] border border-[#444] rounded p-3 shadow-2xl shadow-black/95 normal-case tracking-normal font-mono font-normal text-xs leading-relaxed text-zinc-300 text-left select-text"
+                    >
+                      <div className="text-xs font-bold uppercase tracking-wider text-[#e879f9] border-b border-[#3a3a3a] pb-1 mb-2">
+                        Pattern Recognition Legend
+                      </div>
+                      <div className="space-y-1.5 text-xs text-zinc-300">
+                        <p>
+                          <span className="text-[#e879f9] font-bold">▲</span> Bullish bias (below candle)
+                        </p>
+                        <p>
+                          <span className="text-[#e879f9] font-bold">▼</span> Bearish bias (above candle)
+                        </p>
+                        <p>
+                          <span className="text-[#e879f9] font-bold">● / ---</span> Pivot dots &amp; dashed neckline, boundary, or multi-candle span
+                        </p>
+                        <p className="text-xs text-zinc-400 pt-1 border-t border-[#333]">
+                          Bias comes from pattern geometry and preceding trend, not candle color. Closed bars only. Informational, not financial advice.
+                        </p>
+                        <p className="text-xs text-zinc-300">
+                          Open the <span className="text-[#ff9900] font-bold">GLOSSARY</span> button (GP tab) in the header for full pattern definitions.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
+            {showPatterns &&
+              chartType === 'candle' &&
+              (hoveredPatterns.structural || hoveredPatterns.candlestick) && (
+                <div className="pointer-events-none absolute top-full left-0 right-0 mt-0.5 flex flex-wrap items-center gap-1.5 z-20">
+                  {hoveredPatterns.structural && (
+                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
+                      {formatPatternBadgeText(hoveredPatterns.structural.pattern)}
+                    </span>
+                  )}
+                  {hoveredPatterns.candlestick && (
+                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
+                      {formatPatternBadgeText(hoveredPatterns.candlestick.pattern)}
+                    </span>
+                  )}
+                </div>
+              )}
             {shouldShowYScaleIndicator(yZoomFactor) && (
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
@@ -4487,6 +4732,12 @@ export default function ChartWidget({
         onToggleStudy={toggleStudy}
         onResetDefaults={handleResetStudies}
         onClearAll={handleClearStudies}
+      />
+
+      <TerminalGlossaryModal
+        isOpen={isGlossaryModalOpen}
+        onClose={() => setIsGlossaryModalOpen(false)}
+        initialCode="GP"
       />
       </div>
     </>
