@@ -739,8 +739,17 @@ export default function App() {
       <NewsTicker />
 
       {/* Bottom status boundary line */}
-      <footer className="bg-black text-xs text-zinc-300 border-t border-[#333] px-3 py-1.5 flex justify-center items-center select-none font-mono">
+      <footer className="bg-black text-xs text-zinc-300 border-t border-[#333] px-3 py-1.5 flex justify-center items-center gap-2 select-none font-mono">
         <span>QUORIX © 2026 Chris Adkins</span>
+        <span aria-hidden="true" className="text-zinc-500">·</span>
+        <a
+          href="https://forms.gle/yy4kk11Mu47rxcZ28"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-zinc-300 hover:text-[#ff9900] hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-xs transition-colors"
+        >
+          Feedback
+        </a>
       </footer>
     </div>
   );
