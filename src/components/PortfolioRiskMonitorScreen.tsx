@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Download,
   Edit3,
   FileSpreadsheet,
   FolderPlus,
@@ -88,13 +89,13 @@ type SortKey =
   | 'riskContributionPct';
 
 const PRM_SECTIONS = [
-  { id: 'prm-overview', label: '1. OVERVIEW' },
-  { id: 'prm-concentration', label: '2. CONCENTRATION' },
-  { id: 'prm-sectors', label: '3. SECTORS' },
-  { id: 'prm-positions', label: '4. POSITIONS' },
-  { id: 'prm-volatility', label: '5. VOLATILITY & RISK' },
-  { id: 'prm-diversification', label: '6. DIVERSIFICATION' },
-  { id: 'prm-scenarios', label: '7. DOWNSIDE SCENARIOS' },
+  { id: 'prm-overview', label: 'OVERVIEW' },
+  { id: 'prm-concentration', label: 'CONCENTRATION' },
+  { id: 'prm-sectors', label: 'SECTORS' },
+  { id: 'prm-positions', label: 'POSITIONS' },
+  { id: 'prm-volatility', label: 'VOLATILITY & RISK' },
+  { id: 'prm-diversification', label: 'DIVERSIFICATION' },
+  { id: 'prm-scenarios', label: 'DOWNSIDE SCENARIOS' },
 ] as const;
 
 const SECTOR_BAR_COLORS = [
@@ -663,6 +664,46 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               >
                 <FileSpreadsheet size={11} />
                 <span>CSV IMPORT</span>
+              </button>
+              <button
+                type="button"
+                disabled={activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0}
+                onClick={() => {
+                  const escapeCsv = (val: string | number) => {
+                    const str = String(val);
+                    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+                  };
+                  const rows = [['Ticker', 'Shares', 'Avg Cost']];
+                  for (const h of activePortfolio.holdings) {
+                    rows.push([
+                      escapeCsv(h.ticker),
+                      escapeCsv(h.shares),
+                      escapeCsv(h.avgCostBasis ?? ''),
+                    ]);
+                  }
+                  if (activePortfolio.cashBalance > 0) {
+                    rows.push(['CASH', escapeCsv(activePortfolio.cashBalance.toFixed(2)), '1']);
+                  }
+                  const csvContent = rows.map((r) => r.join(',')).join('\n');
+                  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const slug = (activePortfolio.name || 'portfolio')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')
+                    .replace(/^-|-$/g, '') || 'portfolio';
+                  const dateStr = new Date().toISOString().slice(0, 10);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${slug}-${dateStr}.csv`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                }}
+                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-zinc-200 hover:text-[#ff9900] font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download size={11} />
+                <span>CSV EXPORT</span>
               </button>
               <button
                 type="button"
