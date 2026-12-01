@@ -37,6 +37,7 @@ import {
   INTERVAL_SECONDS,
   type DetectionBar,
 } from "./src/utils/detectionSeries";
+import { resolveYahooPriorRegularClose } from "./src/utils/priceChange";
 import {
   CENTRAL_BANK_DIRECTORY,
   deriveCentralBankPolicySummary,
@@ -1888,14 +1889,7 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
           const price = typeof meta.regularMarketPrice === 'number' && Number.isFinite(meta.regularMarketPrice)
             ? meta.regularMarketPrice
             : 0;
-          const rawPrevClose =
-            typeof meta.regularMarketPreviousClose === 'number'
-              ? meta.regularMarketPreviousClose
-              : typeof meta.previousClose === 'number'
-              ? meta.previousClose
-              : typeof meta.chartPreviousClose === 'number'
-              ? meta.chartPreviousClose
-              : null;
+          const rawPrevClose = resolveYahooPriorRegularClose(result);
           const prevClose = rawPrevClose !== null ? rawPrevClose : 0;
           const decimals = cacheKey === 'TNX' ? 3 : 2;
           const change = rawPrevClose !== null && price > 0 ? parseFloat((price - rawPrevClose).toFixed(decimals)) : 0;

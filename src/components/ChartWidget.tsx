@@ -32,6 +32,12 @@ import {
 } from '../utils/marketHistoryCache';
 import { getHistoricalBarEasternIsoDate } from '../utils/historicalPricing';
 import {
+  PRICE_CHANGE_LINE_CLASS,
+  computePriceChange,
+  formatPriceChangeLine,
+  getPriceChangeColorClass,
+} from '../utils/priceChange';
+import {
   ATR_PADDING_BOTTOM,
   ATR_PADDING_TOP,
   BASE_PRICE_HEIGHT,
@@ -1825,6 +1831,7 @@ export default function ChartWidget({
           close: livePrice ?? hoveredData?.close,
           volume: hoveredData?.volume,
         };
+  const lastPriceChange = computePriceChange(displayData.close, prevCloseRef);
   const currentRsi = activeIndex >= 0 ? rsiList[activeIndex] : undefined;
 
   const statsColClass =
@@ -2083,6 +2090,11 @@ export default function ChartWidget({
               <span className="text-[#3498db] text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
                 {typeof displayData.close === 'number' ? `$${displayData.close.toFixed(2)}` : '--'}
               </span>
+              <span
+                className={`${PRICE_CHANGE_LINE_CLASS} ${getPriceChangeColorClass(lastPriceChange?.change)}`}
+              >
+                {formatPriceChangeLine(lastPriceChange?.change, lastPriceChange?.changePercent)}
+              </span>
             </div>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">
@@ -2096,17 +2108,9 @@ export default function ChartWidget({
                   {typeof stock.extHoursChange === 'number' &&
                     typeof stock.extHoursChangePercent === 'number' && (
                       <span
-                        className={`text-xs font-bold block truncate ${
-                          stock.extHoursChange > 0
-                            ? 'text-[#00ff00]'
-                            : stock.extHoursChange < 0
-                            ? 'text-[#ff4444]'
-                            : 'text-zinc-300'
-                        }`}
+                        className={`${PRICE_CHANGE_LINE_CLASS} ${getPriceChangeColorClass(stock.extHoursChange)}`}
                       >
-                        {stock.extHoursChange > 0 ? '+' : ''}
-                        {stock.extHoursChange.toFixed(2)} ({stock.extHoursChangePercent > 0 ? '+' : ''}
-                        {stock.extHoursChangePercent.toFixed(2)}%)
+                        {formatPriceChangeLine(stock.extHoursChange, stock.extHoursChangePercent)}
                       </span>
                     )}
                 </>
