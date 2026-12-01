@@ -1,4 +1,8 @@
 import type { DetectionBar } from './detectionSeries';
+import {
+  detectStructuralPatterns,
+  type StructuralPatternConfig,
+} from './structuralPatterns';
 
 export type PatternSentiment = 'bullish' | 'bearish' | 'neutral';
 
@@ -695,14 +699,17 @@ export function formatPatternBadgeText(pattern: { name: string; sentiment: strin
 }
 
 /**
- * Single entry point for all pattern detection families.
- * Currently returns candlestick patterns; structural patterns will plug in here in future stages.
+ * Single entry point for all pattern detection families (Stage 1 candlesticks + Stage 2 structural patterns).
  */
 export function detectPatterns(
   bars: DetectionBar[],
   options?: {
     candlestickConfig?: CandlestickConfig;
+    structuralConfig?: StructuralPatternConfig;
   }
 ): DetectedPattern[] {
-  return detectCandlestickPatterns(bars, options?.candlestickConfig);
+  return [
+    ...detectCandlestickPatterns(bars, options?.candlestickConfig),
+    ...detectStructuralPatterns(bars, options?.structuralConfig),
+  ];
 }

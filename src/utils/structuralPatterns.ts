@@ -2,8 +2,8 @@ import type { DetectionBar } from './detectionSeries';
 import {
   computePriorATR,
   getPrecedingTrendInfo,
-  DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
+  type PatternSentiment,
   type PatternStatus,
   type PrecedingTrendInfo,
 } from './patternDetection';
@@ -58,11 +58,11 @@ export interface StructuralPatternConfig {
 
 export const DEFAULT_STRUCTURAL_CONFIG: StructuralPatternConfig = {
   pivotStrength: 2,
-  atrPeriod: DEFAULT_CANDLESTICK_CONFIG.atrPeriod,
+  atrPeriod: 14,
   minSwingAtr: 1.0,
   levelToleranceAtr: 0.5,
-  trendLookback: DEFAULT_CANDLESTICK_CONFIG.trendLookback,
-  trendAtrMultiplier: DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier,
+  trendLookback: 5,
+  trendAtrMultiplier: 1.0,
   minBarsBetween: 4,
   minDepthAtr: 1.5,
   headMinExcessAtr: 0.5,
@@ -658,4 +658,163 @@ export function detectHeadAndShoulders(
   }
 
   return results;
+}
+
+/**
+ * E4: Detects Rectangle (horizontal trading range) formations on alternating pivots.
+ *
+ * Rules:
+ * - At least 2 resistance touches (swing highs within `levelToleranceAtr * ATR(14)`) and
+ *   at least 2 support touches (swing lows within `levelToleranceAtr * ATR(14)`).
+ * - Width from first pivot to last pivot >= `minRectangleBars` (default 8) and <= `maxPatternSpanBars`.
+ * - Height (`resistance - support`) >= `minRectangleHeightAtr * ATR(14)` (default 1.2).
+ * - Closed bars between first and last touch stay contained within `[support, resistance]`.
+ * - Sentiment is `'neutral'` while `'forming'`; transitions to `'confirmed'` with `'bullish'`
+ *   (close > resistance) or `'bearish'` (close < support) on the first breakout close >= lastPivot.confirmedAtIndex.
+ */
+export function detectRectangles(
+  bars: DetectionBar[],
+  pivots: Pivot[],
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+): DetectedPattern[] {
+  const results: DetectedPattern[] = [];
+  if (pivots.length < 4 || bars.length === 0) return results;
+
+  for (let i = 0; i <= pivots.length - 4; i++) {
+    const p0 = pivots[i];
+    const p1 = pivots[i + 1];
+    const p2 = pivots[i + 2];
+    const p3 = pivots[i + 3];
+
+    // Alternating 4-pivot sequence guarantees exactly 2 highs and 2 lows
+    if (p0.type === p1.type || p1.type === p2.type || p2.type === p3.type) continue;
+
+    const width = p3.index - p0.index;
+    if (width < config.minRectangleBars || width > config.maxPatternSpanBars) continue;
+
+    const atr = getStructuralAtr(bars, p3.index, config);
+    if (atr === null || atr <= 0) continue;
+
+    const highs = [p0, p1, p2, p3].filter((p) => p.type === 'high');
+    const lows = [p0, p1, p2, p3].filter((p) => p.type === 'low');
+    if (highs.length < 2 || lows.length < 2) continue;
+
+    const maxHigh = Math.max(...highs.map((h) => h.price));
+    const minHigh = Math.min(...highs.map((h) => h.price));
+    const maxLow = Math.max(...lows.map((l) => l.price));
+    const minLow = Math.min(...lows.map((l) => l.price));
+
+    if (!areLevelsWithinTolerance(maxHigh, minHigh, atr, config)) continue;
+    if (!areLevelsWithinTolerance(maxLow, minLow, atr, config)) continue;
+
+    const resistance = maxHigh;
+    const support = minLow;
+    const height = resistance - support;
+    if (height < config.minRectangleHeightAtr * atr) continue;
+
+    // Ensure closed bars during formation remained inside the rectangle boundaries
+    let contained = true;
+    for (let b = p0.index; b <= p3.index; b++) {
+      const c = bars[b].close;
+      if (c > resistance || c < support) {
+        contained = false;
+        break;
+      }
+    }
+    if (!contained) continue;
+
+    // Scan closed bars from p3.confirmedAtIndex for a breakout outside [support, resistance]
+    const maxScan = Math.min(bars.length - 1, p3.index + config.maxBreakoutLookaheadBars);
+    let breakoutIndex: number | null = null;
+    let breakoutSentiment: PatternSentiment = 'neutral';
+
+    for (let b = p3.confirmedAtIndex; b <= maxScan; b++) {
+      const c = bars[b].close;
+      if (c > resistance) {
+        breakoutIndex = b;
+        breakoutSentiment = 'bullish';
+        break;
+      }
+      if (c < support) {
+        breakoutIndex = b;
+        breakoutSentiment = 'bearish';
+        break;
+      }
+    }
+
+    const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    const sentiment: PatternSentiment = breakoutIndex !== null ? breakoutSentiment : 'neutral';
+    const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p3.confirmedAtIndex;
+    const endIndex = breakoutIndex !== null ? breakoutIndex : p3.index;
+
+    const resClarity = Math.max(0, 1 - (maxHigh - minHigh) / (config.levelToleranceAtr * atr));
+    const supClarity = Math.max(0, 1 - (maxLow - minLow) / (config.levelToleranceAtr * atr));
+    const heightBonus = Math.min(1, Math.max(0, (height / atr - config.minRectangleHeightAtr) / 2.0));
+    const statusBonus = status === 'confirmed' ? 0.08 : 0;
+    const confidence = clampConfidence(
+      0.56 + resClarity * 0.08 + supClarity * 0.08 + heightBonus * 0.08 + statusBonus
+    );
+
+    let resCount = 0;
+    let supCount = 0;
+    const keyPoints = [p0, p1, p2, p3].map((p) => {
+      if (p.type === 'high') {
+        resCount++;
+        return { index: p.index, price: p.price, label: `Res ${resCount}` };
+      }
+      supCount++;
+      return { index: p.index, price: p.price, label: `Sup ${supCount}` };
+    });
+
+    results.push({
+      id: `rectangle-${bars[p0.index].timestamp}-${bars[p3.index].timestamp}`,
+      key: 'rectangle',
+      name: 'Rectangle',
+      family: 'structural',
+      sentiment,
+      startIndex: p0.index,
+      endIndex,
+      confirmedAtIndex,
+      confidence,
+      supportedChartTypes: ['candle'],
+      status,
+      keyPoints,
+      lines: [
+        {
+          from: { index: p0.index, price: resistance },
+          to: { index: endIndex, price: resistance },
+          label: 'Resistance',
+        },
+        {
+          from: { index: p0.index, price: support },
+          to: { index: endIndex, price: support },
+          label: 'Support',
+        },
+      ],
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Unified entry point for all Stage 2 structural pattern detectors with precedence deduplication.
+ * Operates strictly on closed bars with zero look-ahead.
+ */
+export function detectStructuralPatterns(
+  bars: DetectionBar[],
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+): DetectedPattern[] {
+  if (bars.length === 0) return [];
+  const pivots = findPivots(bars, config);
+  if (pivots.length < 3) return [];
+
+  const candidates: DetectedPattern[] = [
+    ...detectDoubleTopBottom(bars, pivots, config),
+    ...detectTripleTopBottom(bars, pivots, config),
+    ...detectHeadAndShoulders(bars, pivots, config),
+    ...detectRectangles(bars, pivots, config),
+  ];
+
+  return dedupeStructuralPatterns(candidates);
 }

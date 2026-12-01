@@ -6,6 +6,8 @@ import {
   detectDoubleTopBottom,
   detectTripleTopBottom,
   detectHeadAndShoulders,
+  detectRectangles,
+  detectStructuralPatterns,
   dedupeStructuralPatterns,
   areLevelsWithinTolerance,
   evaluateLineAtIndex,
@@ -13,7 +15,11 @@ import {
   getStructuralPrecedingTrend,
   type StructuralPatternConfig,
 } from '../src/utils/structuralPatterns.ts';
-import type { DetectedPattern } from '../src/utils/patternDetection.ts';
+import {
+  DEFAULT_CANDLESTICK_CONFIG,
+  detectPatterns,
+  type DetectedPattern,
+} from '../src/utils/patternDetection.ts';
 import type { DetectionBar } from '../src/utils/detectionSeries.ts';
 
 function makeBar(
@@ -559,4 +565,140 @@ test('Part E3/F: Head & Shoulders and Inverse H&S positive, sloped neckline, nea
   const ihs = invRes.find((p) => p.key === 'inverse_head_and_shoulders');
   assert.ok(ihs && ihs.status === 'confirmed' && ihs.sentiment === 'bullish' && ihs.confirmedAtIndex === invBreakIdx);
   assertPrefixInvariance(invBars, runHS, 'Inverse Head and Shoulders');
+});
+
+function buildRectangleBars(opts?: {
+  res1?: number;
+  sup1?: number;
+  res2?: number;
+  sup2?: number;
+  legSteps?: number;
+  breakout?: 'none' | 'up' | 'down';
+}): { bars: DetectionBar[]; breakoutIdx: number | null; lastPivotIdx: number } {
+  const res1 = opts?.res1 ?? 110.0;
+  const sup1 = opts?.sup1 ?? 103.0;
+  const res2 = opts?.res2 ?? 109.8;
+  const sup2 = opts?.sup2 ?? 103.2;
+  const legSteps = opts?.legSteps ?? 4;
+  const breakout = opts?.breakout ?? 'none';
+
+  // Sideways warmup around 106 (so no Double Top/Bottom trend bias either)
+  const bars = buildWarmupBars(16, 106, 0, 0.7); // ATR ≈ 1.4
+
+  // Touch 1: Resistance 1
+  appendLeg(bars, res1 - 0.5, 3, 0.35, { high: res1 });
+  // Touch 2: Support 1
+  appendLeg(bars, sup1 + 0.5, legSteps, 0.35, { low: sup1 });
+  // Touch 3: Resistance 2
+  appendLeg(bars, res2 - 0.5, legSteps, 0.35, { high: res2 });
+  // Touch 4: Support 2
+  appendLeg(bars, sup2 + 0.5, legSteps, 0.35, { low: sup2 });
+  const lastPivotIdx = bars.length - 1;
+
+  // Confirm Support 2 while staying inside [sup, res]
+  bars.push(makeBar(bars.length, sup2 + 0.6, sup2 + 1.8, sup2 + 0.4, sup2 + 1.5));
+  bars.push(makeBar(bars.length, sup2 + 1.5, sup2 + 3.0, sup2 + 1.3, sup2 + 2.6));
+
+  let breakoutIdx: number | null = null;
+  if (breakout === 'up') {
+    // Move near resistance, wick test without close above
+    bars.push(makeBar(bars.length, sup2 + 2.6, res1 + 0.4, sup2 + 2.4, res1 - 0.3));
+    breakoutIdx = bars.length;
+    bars.push(makeBar(bars.length, res1 - 0.3, res1 + 2.2, res1 - 0.5, res1 + 1.8));
+    bars.push(makeBar(bars.length, res1 + 1.8, res1 + 3.0, res1 + 1.5, res1 + 2.6));
+  } else if (breakout === 'down') {
+    // Wick test below support without closing below
+    bars.push(makeBar(bars.length, sup2 + 2.6, sup2 + 2.8, sup1 - 0.4, sup1 + 0.3));
+    breakoutIdx = bars.length;
+    bars.push(makeBar(bars.length, sup1 + 0.3, sup1 + 0.5, sup1 - 2.2, sup1 - 1.8));
+    bars.push(makeBar(bars.length, sup1 - 1.8, sup1 - 1.4, sup1 - 3.0, sup1 - 2.5));
+  }
+
+  return { bars, breakoutIdx, lastPivotIdx };
+}
+
+test('Part E4/F: Rectangle neutral-forming, bullish/bearish breakouts, near-misses, precedence, and prefix-invariance', () => {
+  const runRect = (slice: DetectionBar[]) => detectRectangles(slice, findPivots(slice));
+
+  // 1. Forming Rectangle: neutral sentiment
+  const forming = buildRectangleBars({ breakout: 'none' });
+  const formRes = runRect(forming.bars);
+  const rectForm = formRes.find((p) => p.key === 'rectangle');
+  assert.ok(rectForm, 'Expected forming Rectangle');
+  assert.equal(rectForm.status, 'forming');
+  assert.equal(rectForm.sentiment, 'neutral');
+  assert.equal(rectForm.confirmedAtIndex, forming.lastPivotIdx + DEFAULT_STRUCTURAL_CONFIG.pivotStrength);
+  assert.equal(rectForm.keyPoints?.length, 4);
+  assert.equal(rectForm.lines?.length, 2);
+  assertPrefixInvariance(forming.bars, runRect, 'Rectangle (forming)');
+
+  // 2. Bullish breakout Rectangle
+  const bull = buildRectangleBars({ breakout: 'up' });
+  const bullBefore = runRect(bull.bars.slice(0, bull.breakoutIdx!));
+  const bullForm = bullBefore.find((p) => p.key === 'rectangle');
+  assert.ok(bullForm && bullForm.status === 'forming' && bullForm.sentiment === 'neutral');
+
+  const bullFull = runRect(bull.bars);
+  const bullConf = bullFull.find((p) => p.key === 'rectangle');
+  assert.ok(bullConf && bullConf.status === 'confirmed' && bullConf.sentiment === 'bullish');
+  assert.equal(bullConf.confirmedAtIndex, bull.breakoutIdx);
+  assertPrefixInvariance(bull.bars, runRect, 'Rectangle (bullish breakout)');
+
+  // 3. Bearish breakout Rectangle
+  const bear = buildRectangleBars({ breakout: 'down' });
+  const bearFull = runRect(bear.bars);
+  const bearConf = bearFull.find((p) => p.key === 'rectangle');
+  assert.ok(bearConf && bearConf.status === 'confirmed' && bearConf.sentiment === 'bearish');
+  assert.equal(bearConf.confirmedAtIndex, bear.breakoutIdx);
+  assertPrefixInvariance(bear.bars, runRect, 'Rectangle (bearish breakout)');
+
+  // 4. Near-miss: resistance touches outside tolerance
+  const slopedTop = buildRectangleBars({ res1: 110.0, res2: 114.0, breakout: 'none' });
+  assert.equal(runRect(slopedTop.bars).some((p) => p.key === 'rectangle'), false);
+
+  // 5. Near-miss: too narrow (< minRectangleBars)
+  const narrowCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, minRectangleBars: 30 };
+  assert.equal(
+    detectRectangles(forming.bars, findPivots(forming.bars, narrowCfg), narrowCfg).some(
+      (p) => p.key === 'rectangle'
+    ),
+    false
+  );
+
+  // 6. Near-miss: too shallow (< minRectangleHeightAtr)
+  const tallCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, minRectangleHeightAtr: 20 };
+  assert.equal(
+    detectRectangles(forming.bars, findPivots(forming.bars, tallCfg), tallCfg).some(
+      (p) => p.key === 'rectangle'
+    ),
+    false
+  );
+
+  // 7. Precedence: Double Top beats Rectangle when sharing >= 2 pivots, and detectPatterns includes structural
+  const dtWithExtraLow = buildDoubleTopBars({ breakNeckline: false });
+  // Append a second support touch at neckline level so Rectangle also fires on the same pivots
+  appendLeg(dtWithExtraLow.bars, 112.4, 3, 0.4, { low: 112.1 });
+  appendLeg(dtWithExtraLow.bars, 115.0, 3, 0.4);
+  const fullStructural = detectStructuralPatterns(dtWithExtraLow.bars);
+  assert.equal(fullStructural.some((p) => p.key === 'double_top'), true);
+  assert.equal(fullStructural.some((p) => p.key === 'rectangle'), false, 'Double Top must beat Rectangle on shared pivots');
+
+  // 8. Unified detectPatterns emits Rectangle for horizontal consolidation channels (height 1.2..1.5x ATR)
+  //    and keeps shared config defaults synchronized with candlestick config
+  const channelBars = buildWarmupBars(16, 106, 0, 1.0); // ATR = 2.0
+  appendLeg(channelBars, 107.0, 4, 0.8, { high: 108.0 }); // Res 1 = 108.0
+  appendLeg(channelBars, 105.4, 5, 0.8, { low: 105.0 });  // Sup 1 = 105.0 (height = 3.0; ATR ~ 2.15 => ~1.4x ATR)
+  appendLeg(channelBars, 107.0, 5, 0.8, { high: 107.9 }); // Res 2 = 107.9
+  appendLeg(channelBars, 105.4, 5, 0.8, { low: 105.1 });  // Sup 2 = 105.1
+  channelBars.push(makeBar(channelBars.length, 105.4, 106.5, 105.2, 106.2));
+  channelBars.push(makeBar(channelBars.length, 106.2, 107.0, 105.9, 106.6));
+  const allDetected = detectPatterns(channelBars);
+  assert.equal(
+    allDetected.some((p) => p.family === 'structural' && p.key === 'rectangle'),
+    true,
+    'detectPatterns must emit Rectangle for a consolidation channel'
+  );
+  assert.equal(DEFAULT_STRUCTURAL_CONFIG.atrPeriod, DEFAULT_CANDLESTICK_CONFIG.atrPeriod);
+  assert.equal(DEFAULT_STRUCTURAL_CONFIG.trendLookback, DEFAULT_CANDLESTICK_CONFIG.trendLookback);
+  assert.equal(DEFAULT_STRUCTURAL_CONFIG.trendAtrMultiplier, DEFAULT_CANDLESTICK_CONFIG.trendAtrMultiplier);
 });
