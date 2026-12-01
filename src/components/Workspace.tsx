@@ -1738,7 +1738,11 @@ export default function Workspace({
           ) : desLoading ? (
             <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs">
               <RefreshCw className="animate-spin text-[#3498db]" size={20} />
-              <span>COUPLING DIRECTLY WITH AI DECODER STACKS...</span>
+              <span>
+                {currentStock.symbol?.trim()
+                  ? `LOADING OVERVIEW FOR ${currentStock.symbol.trim().toUpperCase()}...`
+                  : 'LOADING SECURITY OVERVIEW...'}
+              </span>
             </div>
           ) : (() => {
             const { title, body } = splitReportTitleAndBody(desData);
