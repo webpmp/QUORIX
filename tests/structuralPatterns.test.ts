@@ -1,5 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ChartWidget from '../src/components/ChartWidget.tsx';
+import {
+  clearMarketHistoryCache,
+  setCachedMarketHistory,
+} from '../src/utils/marketHistoryCache.ts';
+import { STUDIES_STORAGE_KEY } from '../src/utils/technicalStudies.ts';
 import {
   DEFAULT_STRUCTURAL_CONFIG,
   findPivots,
@@ -22,6 +30,7 @@ import {
   findHoveredPatternsByFamily,
   formatPatternBadgeText,
   getPatternPlacementSide,
+  resolvePatternHoverBadgeLayout,
   type DetectedPattern,
 } from '../src/utils/patternDetection.ts';
 import {
@@ -967,5 +976,188 @@ test('Tuning A2: minPatternSpanBars rejects too-short Double, Triple, and Head &
     buildHeadAndShouldersBars({ breakNeckline: true }).bars,
     (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
     'Head & Shoulders (tuned span=16)'
+  );
+});
+
+test('Hover badge placement resolves row, vertical stack, and narrow below-stack without covering left cluster', () => {
+  // Longest dual badge widths measured at 12px JetBrains Mono:
+  // "INVERSE HEAD AND SHOULDERS (BULLISH, FORMING)" = 338px, "THREE WHITE SOLDIERS (BULLISH)" = 230px
+  const structuralW = 338;
+  const candlestickW = 230;
+
+  // 1. Wide chart (~1300px viewport without 3MA): headerW=848, leftCluster=214 -> freeSpace=626 >= 574 -> side-by-side in header row
+  const wideRow = resolvePatternHoverBadgeLayout({
+    headerWidth: 848,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(wideRow.mode, 'row');
+  assert.equal(wideRow.topPx, 0);
+  assert.equal(wideRow.rightPx, 0);
+
+  // 2. Single longest badge at ~1300px / ~1000px with 3MA (headerW=836, left=305 -> freeSpace=523 >= 338) -> row at top=0
+  const singleWide = resolvePatternHoverBadgeLayout({
+    headerWidth: 836,
+    leftClusterRight: 305,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: 0,
+  });
+  assert.equal(singleWide.mode, 'row');
+  assert.equal(singleWide.topPx, 0);
+  assert.equal(singleWide.rightPx, 0);
+
+  // 3. Narrower chart where both badges (574px) do not fit side-by-side, but widest single badge (338px) fits -> vertical stack at top=0
+  const stacked = resolvePatternHoverBadgeLayout({
+    headerWidth: 604, // ~768px viewport
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(stacked.mode, 'stack');
+  assert.equal(stacked.topPx, 0);
+  assert.equal(stacked.rightPx, 0);
+
+  // 4. Ultra-narrow chart (~400px viewport, headerW=236) where even a single badge exceeds free space -> below-stack so left cluster is never covered
+  const ultraNarrow = resolvePatternHoverBadgeLayout({
+    headerWidth: 236,
+    leftClusterRight: 185,
+    leftClusterHeight: 33,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(ultraNarrow.mode, 'below-stack');
+  assert.equal(ultraNarrow.topPx, 35); // 33 + 2px gap
+  assert.equal(ultraNarrow.rightPx, 0);
+
+  // 5. Y-SCALE indicator reserves space on row 1 (topPx=0), and resets rightPx=0 in below-stack
+  const zoomedRow = resolvePatternHoverBadgeLayout({
+    headerWidth: 900,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 96,
+    structuralWidth: structuralW,
+    candlestickWidth: 0,
+  });
+  assert.equal(zoomedRow.mode, 'row');
+  assert.equal(zoomedRow.topPx, 0);
+  assert.equal(zoomedRow.rightPx, 96);
+
+  const zoomedBelow = resolvePatternHoverBadgeLayout({
+    headerWidth: 320,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 96,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(zoomedBelow.mode, 'below-stack');
+  assert.equal(zoomedBelow.topPx, 18);
+  assert.equal(zoomedBelow.rightPx, 0);
+});
+
+test('ChartWidget renders hovered pattern badges out-of-flow in header top-right (never in old top-full tray)', () => {
+  clearMarketHistoryCache();
+  // Build Inverse Head & Shoulders ending right at breakout bar so activeIndex (default last bar) hovers it
+  const invBars = buildWarmupBars(16, 150, -1.1, 0.7);
+  appendLeg(invBars, 129.5, 2, 0.4, { low: 129.0 }); // L Shoulder
+  appendLeg(invBars, 136.5, 4, 0.4, { high: 137.0 }); // Neckline 1
+  appendLeg(invBars, 123.5, 4, 0.4, { low: 123.0 }); // Head
+  appendLeg(invBars, 135.5, 4, 0.4, { high: 136.0 }); // Neckline 2
+  appendLeg(invBars, 129.0, 4, 0.4, { low: 128.5 }); // R Shoulder
+  invBars.push(makeBar(invBars.length, 129.0, 131.5, 128.8, 131.0));
+  invBars.push(makeBar(invBars.length, 131.0, 134.2, 130.8, 133.8));
+  invBars.push(makeBar(invBars.length, 133.8, 137.5, 133.5, 136.8)); // Breakout bar = last bar
+  const displayBars = invBars.map((b) => ({
+    date: b.date,
+    timestamp: b.timestamp,
+    open: b.open,
+    high: b.high,
+    low: b.low,
+    close: b.close,
+    volume: b.volume,
+  }));
+
+  setCachedMarketHistory('TEST', '15m', displayBars as any, Date.now());
+  setCachedMarketHistory('TEST', '15m:detect', invBars as any, Date.now());
+
+  const origStorage = (globalThis as any).localStorage;
+  const store = new Map<string, string>([
+    [STUDIES_STORAGE_KEY, JSON.stringify(['patterns', 'volume'])],
+  ]);
+
+  let html = '';
+  try {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    const last = displayBars[displayBars.length - 1];
+    html = renderToStaticMarkup(
+      React.createElement(ChartWidget, {
+        stock: {
+          symbol: 'TEST',
+          name: 'Test Corp',
+          exchange: 'NASDAQ',
+          price: last.close,
+          change: 1,
+          changePercent: 1,
+          high: last.high,
+          low: last.low,
+          open: last.open,
+          prevClose: last.close - 1,
+          volume: 1000,
+          marketCap: '10B',
+          peRatio: 20,
+          beta: 1,
+          history: displayBars as any,
+        },
+        initialInterval: '15m',
+        initialChartWidth: 930,
+      })
+    );
+  } finally {
+    clearMarketHistoryCache();
+    if (origStorage === undefined) {
+      delete (globalThis as any).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origStorage,
+      });
+    }
+  }
+
+  assert.ok(
+    html.includes('INVERSE HEAD AND SHOULDERS (BULLISH, CONFIRMED)'),
+    'Full un-truncated structural pattern badge text must render'
+  );
+  assert.ok(
+    html.includes('data-pattern-hover-badges="true"'),
+    'Hover badges container must render with data-pattern-hover-badges attribute'
+  );
+  assert.equal(
+    html.includes('top-full left-0 right-0 mt-0.5'),
+    false,
+    'Old tray below the header row must be removed'
+  );
+  assert.ok(
+    /data-pattern-hover-badges="true"[^>]*style="top:0px;right:0px"/.test(html),
+    'Hover badges container must be anchored top-right (top:0px;right:0px) in the header row'
+  );
+  assert.ok(
+    /data-pattern-hover-badge="structural"[^>]*class="[^"]*\bh-4\b[^"]*\bwhitespace-nowrap\b[^"]*"/.test(html),
+    'Hover badge must be fixed 16px height (h-4) and whitespace-nowrap'
   );
 });

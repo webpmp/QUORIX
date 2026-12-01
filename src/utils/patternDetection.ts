@@ -981,6 +981,83 @@ export function formatPatternBadgeText(pattern: {
   return `${nameUpper} (${sentimentUpper})`;
 }
 
+export type PatternHoverBadgeLayoutMode = 'row' | 'stack' | 'below-stack';
+
+export const PATTERN_HOVER_BADGE_GAP_PX = 6;
+export const PATTERN_HOVER_BADGE_MIN_CLUSTER_GAP_PX = 8;
+export const PATTERN_HOVER_BADGE_BELOW_GAP_PX = 2;
+
+export interface PatternHoverBadgeLayoutInput {
+  headerWidth: number;
+  leftClusterRight: number;
+  leftClusterHeight: number;
+  yScaleReservedWidth: number;
+  structuralWidth: number;
+  candlestickWidth: number;
+  badgeGap?: number;
+  minClusterGap?: number;
+  belowGap?: number;
+}
+
+export interface PatternHoverBadgeLayout {
+  mode: PatternHoverBadgeLayoutMode;
+  topPx: number;
+  rightPx: number;
+  freeSpacePx: number;
+}
+
+/**
+ * Resolves out-of-flow, right-aligned placement for Price Chart hovered pattern badges:
+ * - 'row': up to 2 badges side-by-side in the same header row as PRICE HISTORY (topPx = 0)
+ * - 'stack': 2 badges stacked vertically, right-aligned at topPx = 0 when both do not fit
+ *   side-by-side in the row's free space, while the widest single badge still clears the left cluster
+ * - 'below-stack': stacked vertically, right-aligned directly below the left cluster when even a
+ *   single badge would otherwise cover PRICE HISTORY / PATTERNS (N) / info icon on narrow charts
+ */
+export function resolvePatternHoverBadgeLayout(
+  input: PatternHoverBadgeLayoutInput
+): PatternHoverBadgeLayout {
+  const badgeGap = input.badgeGap ?? PATTERN_HOVER_BADGE_GAP_PX;
+  const minClusterGap = input.minClusterGap ?? PATTERN_HOVER_BADGE_MIN_CLUSTER_GAP_PX;
+  const belowGap = input.belowGap ?? PATTERN_HOVER_BADGE_BELOW_GAP_PX;
+
+  const yScaleRightPx = Math.max(0, Math.ceil(input.yScaleReservedWidth));
+  const freeSpacePx = Math.max(
+    0,
+    input.headerWidth - input.leftClusterRight - minClusterGap - yScaleRightPx
+  );
+
+  const hasStructural = input.structuralWidth > 0;
+  const hasCandlestick = input.candlestickWidth > 0;
+  const badgeCount = (hasStructural ? 1 : 0) + (hasCandlestick ? 1 : 0);
+
+  if (badgeCount === 0) {
+    return { mode: 'row', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  const combinedWidth =
+    hasStructural && hasCandlestick
+      ? input.structuralWidth + badgeGap + input.candlestickWidth
+      : input.structuralWidth + input.candlestickWidth;
+  const maxBadgeWidth = Math.max(input.structuralWidth, input.candlestickWidth);
+
+  if (combinedWidth <= freeSpacePx) {
+    return { mode: 'row', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  if (badgeCount === 2 && maxBadgeWidth <= freeSpacePx) {
+    return { mode: 'stack', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  const safeLeftHeight = Math.max(16, Math.ceil(input.leftClusterHeight));
+  return {
+    mode: 'below-stack',
+    topPx: safeLeftHeight + belowGap,
+    rightPx: 0,
+    freeSpacePx,
+  };
+}
+
 /**
  * Single entry point for all pattern detection families (Stage 1 candlesticks + Stage 2 structural patterns).
  */

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
@@ -20,9 +20,11 @@ import {
   getPatternAnchorDisplayIndex,
   getPatternPlacementSide,
   mapDetectedPatternsToDisplay,
+  resolvePatternHoverBadgeLayout,
   DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
   type ChartType,
+  type PatternHoverBadgeLayout,
 } from '../utils/patternDetection';
 import {
   DEFAULT_STUDY_IDS,
@@ -112,6 +114,13 @@ export type IntervalType = ChartInterval;
 type HistoryBar = StockData['history'][number];
 
 const VALID_STUDY_IDS = new Set<string>(STUDY_CATALOG.map((s) => s.id));
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const DEFAULT_HOVER_BADGE_LAYOUT: PatternHoverBadgeLayout = {
+  mode: 'row',
+  topPx: 0,
+  rightPx: 0,
+  freeSpacePx: 0,
+};
 
 function loadSavedStudies(): StudyId[] {
   try {
@@ -169,6 +178,11 @@ export default function ChartWidget({
   const [historyLoadingKey, setHistoryLoadingKey] = useState<string | null>(null);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
   const chartPanelRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderLeftRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderYScaleRef = useRef<HTMLDivElement | null>(null);
+  const structuralBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const candlestickBadgeRef = useRef<HTMLSpanElement | null>(null);
   const focusedChartRef = useRef<ChartPanelId | null>(null);
   const chartPanelElsRef = useRef<Partial<Record<ChartPanelId, HTMLDivElement | null>>>({});
   const visiblePanelsRef = useRef<ReadonlySet<ChartPanelId>>(new Set());
@@ -179,6 +193,7 @@ export default function ChartWidget({
   const atrYAxisHitRef = useRef<SVGRectElement | null>(null);
   const obvYAxisHitRef = useRef<SVGRectElement | null>(null);
   const [chartWidth, setChartWidth] = useState<number>(initialChartWidth);
+  const [hoverBadgeLayout, setHoverBadgeLayout] = useState<PatternHoverBadgeLayout>(DEFAULT_HOVER_BADGE_LAYOUT);
   const [customYRange, setCustomYRange] = useState<YRange | null>(initialCustomYRange);
   const [isYAxisHovered, setIsYAxisHovered] = useState<boolean>(false);
   const [isYAxisDragging, setIsYAxisDragging] = useState<boolean>(false);
@@ -1871,6 +1886,92 @@ export default function ChartWidget({
       ].filter((x): x is { id: StudyId; label: string; val: number | undefined; colorClass: string } => Boolean(x))
     : [];
 
+  const structuralBadgeText =
+    showPatterns && chartType === 'candle' && hoveredPatterns.structural
+      ? formatPatternBadgeText(hoveredPatterns.structural.pattern)
+      : null;
+  const candlestickBadgeText =
+    showPatterns && chartType === 'candle' && hoveredPatterns.candlestick
+      ? formatPatternBadgeText(hoveredPatterns.candlestick.pattern)
+      : null;
+  const hasHoveredPatternBadges = Boolean(structuralBadgeText || candlestickBadgeText);
+  const overlayHeaderSignature = activeOverlayItems
+    .map((item) => `${item.id}:${typeof item.val === 'number' ? item.val.toFixed(2) : '--'}`)
+    .join('|');
+  const isPriceYScaleVisible = shouldShowYScaleIndicator(yZoomFactor);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!hasHoveredPatternBadges || !isChartReady) return;
+
+    let cancelled = false;
+    const measureHoverBadgeLayout = () => {
+      if (cancelled) return;
+      const headerEl = priceHeaderRef.current;
+      const leftEl = priceHeaderLeftRef.current;
+      if (!headerEl || !leftEl) return;
+
+      const headerRect = headerEl.getBoundingClientRect();
+      if (headerRect.width <= 0) return;
+
+      let leftClusterRight = 0;
+      let leftClusterBottom = 0;
+      for (let i = 0; i < leftEl.children.length; i++) {
+        const childRect = leftEl.children[i].getBoundingClientRect();
+        if (childRect.width <= 0 && childRect.height <= 0) continue;
+        leftClusterRight = Math.max(leftClusterRight, childRect.right - headerRect.left);
+        leftClusterBottom = Math.max(leftClusterBottom, childRect.bottom - headerRect.top);
+      }
+      const leftRect = leftEl.getBoundingClientRect();
+      const leftClusterHeight = Math.max(leftRect.height, leftClusterBottom);
+
+      const yScaleEl = priceHeaderYScaleRef.current;
+      const yScaleRect = yScaleEl ? yScaleEl.getBoundingClientRect() : null;
+      const yScaleReservedWidth = yScaleRect && yScaleRect.width > 0 ? yScaleRect.width + 8 : 0;
+
+      const structuralWidth = structuralBadgeRef.current?.getBoundingClientRect().width ?? 0;
+      const candlestickWidth = candlestickBadgeRef.current?.getBoundingClientRect().width ?? 0;
+
+      const next = resolvePatternHoverBadgeLayout({
+        headerWidth: headerRect.width,
+        leftClusterRight,
+        leftClusterHeight,
+        yScaleReservedWidth,
+        structuralWidth,
+        candlestickWidth,
+      });
+
+      setHoverBadgeLayout((prev) =>
+        prev.mode === next.mode &&
+        prev.topPx === next.topPx &&
+        prev.rightPx === next.rightPx &&
+        prev.freeSpacePx === next.freeSpacePx
+          ? prev
+          : next
+      );
+    };
+
+    measureHoverBadgeLayout();
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(measureHoverBadgeLayout).catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hasHoveredPatternBadges,
+    isChartReady,
+    structuralBadgeText,
+    candlestickBadgeText,
+    chartWidth,
+    overlayHeaderSignature,
+    visiblePatterns.length,
+    chartType,
+    showPatterns,
+    isPriceYScaleVisible,
+    yZoomFactor,
+  ]);
+
   const renderPanelHoverStripes = (
     keyPrefix: string,
     padTop: number = subPadTop,
@@ -3063,8 +3164,8 @@ export default function ChartWidget({
               </linearGradient>
             </defs>
           </svg>
-          <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
+          <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
+            <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
               <span className="text-zinc-300">PRICE HISTORY</span>
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
@@ -3119,24 +3220,8 @@ export default function ChartWidget({
                 </div>
               )}
             </div>
-            {showPatterns &&
-              chartType === 'candle' &&
-              (hoveredPatterns.structural || hoveredPatterns.candlestick) && (
-                <div className="pointer-events-none absolute top-full left-0 right-0 mt-0.5 flex flex-wrap items-center gap-1.5 z-20">
-                  {hoveredPatterns.structural && (
-                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
-                      {formatPatternBadgeText(hoveredPatterns.structural.pattern)}
-                    </span>
-                  )}
-                  {hoveredPatterns.candlestick && (
-                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
-                      {formatPatternBadgeText(hoveredPatterns.candlestick.pattern)}
-                    </span>
-                  )}
-                </div>
-              )}
-            {shouldShowYScaleIndicator(yZoomFactor) && (
-              <div className="flex items-center gap-2 shrink-0">
+            {isPriceYScaleVisible && (
+              <div ref={priceHeaderYScaleRef} className="flex items-center gap-2 shrink-0">
                 <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
                   Y-SCALE: {yZoomFactor.toFixed(2)}×
                 </span>
@@ -3146,6 +3231,40 @@ export default function ChartWidget({
                 >
                   <X size={11} />
                 </span>
+              </div>
+            )}
+            {hasHoveredPatternBadges && (
+              <div
+                data-pattern-hover-badges="true"
+                data-badge-layout={hoverBadgeLayout.mode}
+                style={{
+                  top: `${hoverBadgeLayout.topPx}px`,
+                  right: `${hoverBadgeLayout.rightPx}px`,
+                }}
+                className={`pointer-events-none absolute z-20 flex ${
+                  hoverBadgeLayout.mode === 'row'
+                    ? 'flex-row items-center gap-1.5'
+                    : 'flex-col items-end gap-0.5'
+                }`}
+              >
+                {structuralBadgeText && (
+                  <span
+                    ref={structuralBadgeRef}
+                    data-pattern-hover-badge="structural"
+                    className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45"
+                  >
+                    {structuralBadgeText}
+                  </span>
+                )}
+                {candlestickBadgeText && (
+                  <span
+                    ref={candlestickBadgeRef}
+                    data-pattern-hover-badge="candlestick"
+                    className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45"
+                  >
+                    {candlestickBadgeText}
+                  </span>
+                )}
               </div>
             )}
           </div>
