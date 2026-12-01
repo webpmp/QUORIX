@@ -1,6 +1,31 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Info } from 'lucide-react';
+import { BookOpen, Info } from 'lucide-react';
+
+export const HOVER_OPEN_DELAY_MS = 150;
+export const HOVER_CLOSE_DELAY_MS = 200;
+export const TOOLTIP_OPEN_EVENT = 'quorix:tooltip-open';
+
+export function notifyTooltipOpen(id: string): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TOOLTIP_OPEN_EVENT, { detail: id }));
+  }
+}
+
+export function isFocusVisible(el: HTMLElement): boolean {
+  try {
+    return el.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+}
+
+export function deriveGlossaryTerm(term?: string, title?: string, label?: string): string {
+  if (term && term.trim()) return term.trim();
+  if (title && title.trim()) return title.trim();
+  if (label && label.trim()) return label.replace(/\s+info$/i, '').trim();
+  return '';
+}
 
 export interface TerminalTooltipProps {
   /** Concise tooltip body text or structured JSX content. */
@@ -45,6 +70,8 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<TooltipCoords | null>(null);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const tooltipId = useId();
 
@@ -71,7 +98,11 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
     setCoords({ top, left: clampedLeft, width, arrowLeft, placement, maxHeight });
   }, [maxWidth]);
 
-  const cancelClose = useCallback(() => {
+  const cancelTimers = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -79,43 +110,69 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
   }, []);
 
   const openTip = useCallback(() => {
-    cancelClose();
+    cancelTimers();
+    notifyTooltipOpen(tooltipId);
     updatePosition();
     setOpen(true);
-  }, [cancelClose, updatePosition]);
+  }, [cancelTimers, tooltipId, updatePosition]);
+
+  const scheduleOpen = useCallback(() => {
+    cancelTimers();
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      notifyTooltipOpen(tooltipId);
+      updatePosition();
+      setOpen(true);
+    }, HOVER_OPEN_DELAY_MS);
+  }, [cancelTimers, tooltipId, updatePosition]);
 
   const scheduleClose = useCallback(() => {
-    cancelClose();
+    cancelTimers();
     closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
       setOpen(false);
-    }, 90);
-  }, [cancelClose]);
+    }, HOVER_CLOSE_DELAY_MS);
+  }, [cancelTimers]);
 
   const closeImmediately = useCallback(() => {
-    cancelClose();
+    cancelTimers();
     setOpen(false);
-  }, [cancelClose]);
+  }, [cancelTimers]);
 
   useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) {
-        window.clearTimeout(closeTimerRef.current);
+    const onOtherOpen = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail !== tooltipId) {
+        cancelTimers();
+        setOpen(false);
       }
     };
-  }, []);
+    window.addEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+    return () => {
+      window.removeEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+      cancelTimers();
+    };
+  }, [tooltipId, cancelTimers]);
 
   useEffect(() => {
     if (!open) return;
     updatePosition();
     const onReposition = () => updatePosition();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        closeImmediately();
+        triggerRef.current?.focus();
+      }
     };
-    const onScroll = () => setOpen(false);
+    const onScroll = () => closeImmediately();
     const onOutsideDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (triggerRef.current && !triggerRef.current.contains(target)) {
-        setOpen(false);
+      if (
+        triggerRef.current &&
+        !triggerRef.current.contains(target) &&
+        (!tooltipRef.current || !tooltipRef.current.contains(target))
+      ) {
+        closeImmediately();
       }
     };
     window.addEventListener('resize', onReposition);
@@ -128,7 +185,7 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onOutsideDown);
     };
-  }, [open, updatePosition]);
+  }, [open, updatePosition, closeImmediately]);
 
   const hasDisplayClass = /(?:^|\s)(?:block|flex|grid|inline-flex)(?:\s|$)/.test(className);
 
@@ -136,10 +193,23 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
     <span
       ref={triggerRef}
       tabIndex={0}
-      onMouseEnter={openTip}
+      onMouseEnter={scheduleOpen}
       onMouseLeave={scheduleClose}
-      onFocus={openTip}
-      onBlur={closeImmediately}
+      onFocus={(e) => {
+        if (isFocusVisible(e.currentTarget)) {
+          openTip();
+        }
+      }}
+      onBlur={(e) => {
+        const next = e.relatedTarget as Node | null;
+        if (
+          next &&
+          (triggerRef.current?.contains(next) || tooltipRef.current?.contains(next))
+        ) {
+          return;
+        }
+        closeImmediately();
+      }}
       onClick={() => {
         if (open) {
           closeImmediately();
@@ -159,6 +229,7 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
       }}
       data-tooltip-text={ariaText || (typeof content === 'string' ? content : title || '')}
       aria-describedby={open ? tooltipId : undefined}
+      aria-expanded={open}
       className={hasDisplayClass ? className : `inline-flex items-center focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-xs ${className}`.trim()}
     >
       {children}
@@ -167,9 +238,10 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
+            ref={tooltipRef}
             id={tooltipId}
             role="tooltip"
-            onMouseEnter={nonInteractive ? undefined : cancelClose}
+            onMouseEnter={nonInteractive ? undefined : cancelTimers}
             onMouseLeave={nonInteractive ? undefined : scheduleClose}
             style={{
               position: 'fixed',
@@ -177,19 +249,18 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
               left: `${coords.left}px`,
               width: `${coords.width}px`,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : undefined,
-              zIndex: 9999,
             }}
             className={`${
               nonInteractive ? 'pointer-events-none' : ''
-            } rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal`}
+            } z-50 max-w-xs rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal`}
           >
             <span
               aria-hidden="true"
               style={{ left: `${coords.arrowLeft - 4}px` }}
               className={`absolute w-2 h-2 rotate-45 bg-[#0a0a0a] ${
                 coords.placement === 'bottom'
-                  ? '-top-[5px] border-l border-t border-[#444]'
-                  : '-bottom-[5px] border-r border-b border-[#444]'
+                  ? '-top-[5px] border-l border-t border-[#3a3a3a]'
+                  : '-bottom-[5px] border-r border-b border-[#3a3a3a]'
               }`}
             />
             {title && (
@@ -208,15 +279,17 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
 export interface InfoTooltipIconProps {
   label: string;
   title?: string;
+  /** Explicit term/section name for data-tooltip-term and "Look up: [Term] →" footer link. */
+  term?: string;
   content: React.ReactNode;
   ariaText?: string;
   maxWidth?: number;
   size?: number;
   scrollable?: boolean;
   buttonClassName?: string;
-  /** Optional click handler to open the Glossary scrolled to the relevant term. */
-  onOpenGlossary?: () => void;
-  /** Optional hint shown inside the hover/focus tooltip when onOpenGlossary is set. */
+  /** Optional click handler to open the Glossary scrolled/filtered to the relevant term. */
+  onOpenGlossary?: (term?: string) => void;
+  /** @deprecated Replaced by interactive "Look up: [Term] →" link. Kept for backwards compatibility. */
   glossaryHint?: string;
 }
 
@@ -226,6 +299,7 @@ export interface InfoTooltipIconProps {
 export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
   label,
   title,
+  term,
   content,
   ariaText,
   maxWidth = 260,
@@ -233,14 +307,15 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
   scrollable = false,
   buttonClassName,
   onOpenGlossary,
-  glossaryHint,
 }) => {
   const [touchOpen, setTouchOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const tooltipId = useId();
   const [coords, setCoords] = useState<TooltipCoords | null>(null);
+  const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
+  const resolvedTerm = deriveGlossaryTerm(term, title, label);
 
   const updatePosition = useCallback(() => {
     const el = btnRef.current;
@@ -264,7 +339,11 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
     setCoords({ top, left: clampedLeft, width, arrowLeft, placement, maxHeight });
   }, [maxWidth]);
 
-  const cancelClose = useCallback(() => {
+  const cancelTimers = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
@@ -272,26 +351,49 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
   }, []);
 
   const openTip = useCallback(() => {
-    cancelClose();
+    cancelTimers();
+    notifyTooltipOpen(tooltipId);
     updatePosition();
     setTouchOpen(true);
-  }, [cancelClose, updatePosition]);
+  }, [cancelTimers, tooltipId, updatePosition]);
+
+  const scheduleOpen = useCallback(() => {
+    cancelTimers();
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      notifyTooltipOpen(tooltipId);
+      updatePosition();
+      setTouchOpen(true);
+    }, HOVER_OPEN_DELAY_MS);
+  }, [cancelTimers, tooltipId, updatePosition]);
 
   const scheduleClose = useCallback(() => {
-    cancelClose();
-    closeTimerRef.current = window.setTimeout(() => setTouchOpen(false), 110);
-  }, [cancelClose]);
+    cancelTimers();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setTouchOpen(false);
+    }, HOVER_CLOSE_DELAY_MS);
+  }, [cancelTimers]);
 
   const closeImmediately = useCallback(() => {
-    cancelClose();
+    cancelTimers();
     setTouchOpen(false);
-  }, [cancelClose]);
+  }, [cancelTimers]);
 
   useEffect(() => {
-    return () => {
-      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    const onOtherOpen = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail !== tooltipId) {
+        cancelTimers();
+        setTouchOpen(false);
+      }
     };
-  }, []);
+    window.addEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+    return () => {
+      window.removeEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+      cancelTimers();
+    };
+  }, [tooltipId, cancelTimers]);
 
   useEffect(() => {
     if (!touchOpen) return;
@@ -301,10 +403,13 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
       if (tooltipRef.current && e.target instanceof Node && tooltipRef.current.contains(e.target)) {
         return;
       }
-      setTouchOpen(false);
+      closeImmediately();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTouchOpen(false);
+      if (e.key === 'Escape') {
+        closeImmediately();
+        btnRef.current?.focus();
+      }
     };
     const onOutsideDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -313,7 +418,7 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
         !btnRef.current.contains(target) &&
         (!tooltipRef.current || !tooltipRef.current.contains(target))
       ) {
-        setTouchOpen(false);
+        closeImmediately();
       }
     };
     window.addEventListener('resize', onResize);
@@ -326,7 +431,7 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('mousedown', onOutsideDown);
     };
-  }, [touchOpen, updatePosition]);
+  }, [touchOpen, updatePosition, closeImmediately]);
 
   const defaultButtonClass =
     'inline-flex items-center justify-center p-0.5 text-zinc-400 hover:text-[#ff9900] focus:text-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-sm transition-colors cursor-pointer align-middle shrink-0';
@@ -340,17 +445,26 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
         aria-describedby={touchOpen ? tooltipId : undefined}
         aria-expanded={touchOpen}
         data-tooltip-text={ariaText || (typeof content === 'string' ? content : title || label)}
-        onMouseEnter={openTip}
+        data-tooltip-term={resolvedTerm}
+        onMouseEnter={scheduleOpen}
         onMouseLeave={scheduleClose}
-        onFocus={openTip}
-        onBlur={closeImmediately}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (onOpenGlossary) {
-            closeImmediately();
-            onOpenGlossary();
+        onFocus={(e) => {
+          if (isFocusVisible(e.currentTarget)) {
+            openTip();
+          }
+        }}
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (
+            next &&
+            (btnRef.current?.contains(next) || tooltipRef.current?.contains(next))
+          ) {
             return;
           }
+          closeImmediately();
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
           if (touchOpen) {
             closeImmediately();
           } else {
@@ -369,25 +483,34 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
             ref={tooltipRef}
             id={tooltipId}
             role="tooltip"
-            onMouseEnter={cancelClose}
+            onMouseEnter={cancelTimers}
             onMouseLeave={scheduleClose}
+            onBlur={(e) => {
+              const next = e.relatedTarget as Node | null;
+              if (
+                next &&
+                (btnRef.current?.contains(next) || tooltipRef.current?.contains(next))
+              ) {
+                return;
+              }
+              closeImmediately();
+            }}
             style={{
               position: 'fixed',
               top: `${coords.top}px`,
               left: `${coords.left}px`,
               width: `${coords.width}px`,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : undefined,
-              zIndex: 9999,
             }}
-            className="rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
+            className="z-50 max-w-xs rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
           >
             <span
               aria-hidden="true"
               style={{ left: `${coords.arrowLeft - 4}px` }}
               className={`absolute w-2 h-2 rotate-45 bg-[#0a0a0a] ${
                 coords.placement === 'bottom'
-                  ? '-top-[5px] border-l border-t border-[#444]'
-                  : '-bottom-[5px] border-r border-b border-[#444]'
+                  ? '-top-[5px] border-l border-t border-[#3a3a3a]'
+                  : '-bottom-[5px] border-r border-b border-[#3a3a3a]'
               }`}
             />
             <div
@@ -400,9 +523,20 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
                 </div>
               )}
               <div className="text-zinc-300">{content}</div>
-              {onOpenGlossary && (
-                <div className="mt-1.5 pt-1.5 border-t border-[#2e2e2e] text-xs font-bold text-[#ff9900]">
-                  {glossaryHint || 'Click icon to view in Glossary →'}
+              {onOpenGlossary && resolvedTerm && (
+                <div className="mt-1.5 pt-1.5 border-t border-[#2e2e2e]">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      closeImmediately();
+                      onOpenGlossary(resolvedTerm);
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#ff9900] hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-xs cursor-pointer text-left"
+                  >
+                    <BookOpen size={16} className="text-[#ff9900] shrink-0" aria-hidden="true" />
+                    <span>{resolvedTerm} →</span>
+                  </button>
                 </div>
               )}
             </div>

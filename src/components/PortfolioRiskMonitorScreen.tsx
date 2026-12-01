@@ -220,9 +220,11 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
   const [thresholdsOpen, setThresholdsOpen] = useState<boolean>(false);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const [glossaryTermId, setGlossaryTermId] = useState<PrmGlossaryTermId | null>(null);
+  const [glossaryQuery, setGlossaryQuery] = useState<string>('');
 
-  const openGlossary = (termId?: PrmGlossaryTermId) => {
+  const openGlossary = (termId?: PrmGlossaryTermId, termQuery?: string) => {
     setGlossaryTermId(termId ?? null);
+    setGlossaryQuery(termQuery ?? '');
     setGlossaryOpen(true);
   };
 
@@ -911,7 +913,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <InfoTooltipIcon
                   label="Portfolio Overview info"
                   title="Portfolio Overview"
-                  onOpenGlossary={() => openGlossary('risk-assessment')}
+                  onOpenGlossary={(term) => openGlossary('portfolio-overview', term)}
                   content="Consolidated market valuation, exposure, historical volatility, beta vs SPY, concentration, and transparent rule-based risk assessment."
                 />
               </div>
@@ -998,7 +1000,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   <InfoTooltipIcon
                     label="Portfolio Beta info"
                     title="Portfolio Beta"
-                    onOpenGlossary={() => openGlossary('beta')}
+                    onOpenGlossary={(term) => openGlossary('portfolio-beta', term)}
                     content={`Historical covariance-based beta of weighted portfolio returns (including cash at 0%) against SPY over ${analysis.volatilityRisk.lookbackLabel}.`}
                   />
                 </div>
@@ -1030,7 +1032,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   <InfoTooltipIcon
                     label="Portfolio Volatility info"
                     title="Portfolio Volatility"
-                    onOpenGlossary={() => openGlossary('volatility')}
+                    onOpenGlossary={(term) => openGlossary('portfolio-volatility', term)}
                     content="Annualized portfolio standard deviation computed via full weight-covariance matrix (√(wᵀΣw × 252)), not a simple average of holding volatilities."
                   />
                 </div>
@@ -1142,7 +1144,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <InfoTooltipIcon
                   label="Concentration info"
                   title="Concentration Analysis"
-                  onOpenGlossary={() => openGlossary('hhi')}
+                  onOpenGlossary={(term) => openGlossary('hhi', term)}
                   content="Evaluates single-name weight, Top 5 / Top 10 concentration, Herfindahl-Hirschman Index (HHI), effective equal-weight positions (1/Σw²), and configurable threshold breaches."
                 />
               </div>
@@ -1310,7 +1312,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <InfoTooltipIcon
                   label="Sector Exposure info"
                   title="Sector & Industry Classifications"
-                  onOpenGlossary={() => openGlossary('unclassified')}
+                  onOpenGlossary={(term) => openGlossary('unclassified', term)}
                   content="Classifications come from verified security metadata (Yahoo Finance Search and single-sector ETF mapping). Broad ETFs and securities lacking verified classifications remain explicitly Unclassified."
                 />
               </div>
@@ -2015,7 +2017,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <InfoTooltipIcon
                   label="Diversification CORR info"
                   title="Powered by CORR Engine"
-                  onOpenGlossary={() => openGlossary('correlation')}
+                  onOpenGlossary={(term) => openGlossary('correlation', term)}
                   content="Reuses Quorix's CORR Pearson daily-return correlation engine directly to identify correlated clusters, sector overlap, and holdings offering limited diversification."
                 />
               </div>
@@ -2269,7 +2271,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <InfoTooltipIcon
                   label="Downside scenarios info"
                   title="Hypothetical Stress Testing"
-                  onOpenGlossary={() => openGlossary('stress-test')}
+                  onOpenGlossary={(term) => openGlossary('stress-test', term)}
                   content="Market-wide scenarios scale each holding by its historical beta vs SPY (cash = 0%). Sector and custom position shocks apply user-defined declines directly to current portfolio weights. These are hypothetical stress tests, not statistical forecasts."
                   maxWidth={310}
                 />
@@ -2615,6 +2617,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
         isOpen={glossaryOpen}
         onClose={() => setGlossaryOpen(false)}
         initialTermId={glossaryTermId}
+        initialQuery={glossaryQuery}
       />
     </div>
   );

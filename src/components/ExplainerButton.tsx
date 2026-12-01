@@ -13,6 +13,13 @@
 import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen } from 'lucide-react';
+import {
+  HOVER_OPEN_DELAY_MS,
+  HOVER_CLOSE_DELAY_MS,
+  TOOLTIP_OPEN_EVENT,
+  notifyTooltipOpen,
+  isFocusVisible,
+} from './TerminalTooltip';
 
 export interface ExplainerButtonProps {
   label: string;
@@ -42,6 +49,7 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const tooltipId = useId();
   const [coords, setCoords] = useState<TooltipCoords | null>(null);
+  const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
 
   const updatePosition = useCallback(() => {
@@ -75,32 +83,61 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
     });
   }, [maxWidth]);
 
-  const openTip = useCallback(() => {
+  const cancelTimers = useCallback(() => {
+    if (openTimerRef.current !== null) {
+      window.clearTimeout(openTimerRef.current);
+      openTimerRef.current = null;
+    }
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
+  }, []);
+
+  const openTip = useCallback(() => {
+    cancelTimers();
+    notifyTooltipOpen(tooltipId);
     updatePosition();
     setIsOpen(true);
-  }, [updatePosition]);
+  }, [cancelTimers, tooltipId, updatePosition]);
+
+  const scheduleOpen = useCallback(() => {
+    cancelTimers();
+    openTimerRef.current = window.setTimeout(() => {
+      openTimerRef.current = null;
+      notifyTooltipOpen(tooltipId);
+      updatePosition();
+      setIsOpen(true);
+    }, HOVER_OPEN_DELAY_MS);
+  }, [cancelTimers, tooltipId, updatePosition]);
 
   const scheduleClose = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-    }
+    cancelTimers();
     closeTimerRef.current = window.setTimeout(() => {
-      setIsOpen(false);
       closeTimerRef.current = null;
-    }, 120);
-  }, []);
+      setIsOpen(false);
+    }, HOVER_CLOSE_DELAY_MS);
+  }, [cancelTimers]);
 
   const closeImmediately = useCallback(() => {
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
+    cancelTimers();
     setIsOpen(false);
-  }, []);
+  }, [cancelTimers]);
+
+  useEffect(() => {
+    const onOtherOpen = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail !== tooltipId) {
+        cancelTimers();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+    return () => {
+      window.removeEventListener(TOOLTIP_OPEN_EVENT, onOtherOpen);
+      cancelTimers();
+    };
+  }, [tooltipId, cancelTimers]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -109,6 +146,7 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeImmediately();
+        btnRef.current?.focus();
       }
     };
     const onOutsideDown = (e: MouseEvent | TouchEvent) => {
@@ -145,10 +183,23 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
         aria-describedby={isOpen ? tooltipId : undefined}
         aria-expanded={isOpen}
         data-tooltip-text={tooltipDataText}
-        onMouseEnter={openTip}
+        onMouseEnter={scheduleOpen}
         onMouseLeave={scheduleClose}
-        onFocus={openTip}
-        onBlur={closeImmediately}
+        onFocus={(e) => {
+          if (isFocusVisible(e.currentTarget)) {
+            openTip();
+          }
+        }}
+        onBlur={(e) => {
+          const next = e.relatedTarget as Node | null;
+          if (
+            next &&
+            (btnRef.current?.contains(next) || tooltipRef.current?.contains(next))
+          ) {
+            return;
+          }
+          closeImmediately();
+        }}
         onClick={(e) => {
           e.stopPropagation();
           if (isOpen) {
@@ -170,7 +221,7 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
             ref={tooltipRef}
             id={tooltipId}
             role="tooltip"
-            onMouseEnter={openTip}
+            onMouseEnter={cancelTimers}
             onMouseLeave={scheduleClose}
             style={{
               position: 'fixed',
@@ -178,15 +229,14 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
               left: `${coords.left}px`,
               width: `${coords.width}px`,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : 'none',
-              zIndex: 9999,
             }}
-            className="pointer-events-auto rounded bg-[#0a0a0a] border border-[#ff9900]/70 text-zinc-100 text-xs p-2.5 shadow-2xl font-mono animate-fade-in select-text max-h-[85vh] overflow-y-auto"
+            className="z-50 max-w-xs pointer-events-auto rounded bg-[#0a0a0a] border border-[#3a3a3a] text-zinc-200 text-xs p-2.5 shadow-2xl font-mono animate-fade-in select-text max-h-[85vh] overflow-y-auto"
           >
             {/* Arrow notch */}
             <span
               aria-hidden="true"
               style={{ left: `${coords.arrowLeft}px` }}
-              className={`absolute w-2.5 h-2.5 rotate-45 bg-[#0a0a0a] border-[#ff9900]/70 ${
+              className={`absolute w-2.5 h-2.5 rotate-45 bg-[#0a0a0a] border-[#3a3a3a] ${
                 coords.placement === 'bottom'
                   ? '-top-[5px] border-l border-t'
                   : '-bottom-[5px] border-r border-b'

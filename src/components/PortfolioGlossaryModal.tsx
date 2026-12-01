@@ -4,6 +4,9 @@ import { GP_GLOSSARY_TERMS } from '../utils/patternGlossary';
 
 export type TerminalGlossaryTermId =
   // Portfolio Risk Monitor terms
+  | 'portfolio-overview'
+  | 'portfolio-beta'
+  | 'portfolio-volatility'
   | 'risk-assessment'
   | 'beta'
   | 'spy'
@@ -104,6 +107,28 @@ export interface TerminalGlossaryEntry {
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
 
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  // --- PRM OVERVIEW TERMS ---
+  {
+    id: 'portfolio-overview',
+    term: 'Portfolio Overview',
+    category: 'PORTFOLIO',
+    definition:
+      'Consolidated summary of portfolio market valuation, cash vs. invested exposure, historical volatility, beta vs. SPY, concentration (HHI), and transparent rule-based risk assessment.',
+  },
+  {
+    id: 'portfolio-beta',
+    term: 'Portfolio Beta',
+    category: 'PORTFOLIO',
+    definition:
+      'Historical covariance-based sensitivity of weighted portfolio returns (including cash at 0% beta) against SPY over the active lookback window.',
+  },
+  {
+    id: 'portfolio-volatility',
+    term: 'Portfolio Volatility',
+    category: 'PORTFOLIO',
+    definition:
+      'Annualized portfolio standard deviation computed via the full weight-covariance matrix, accounting for cross-asset correlations rather than averaging individual holding volatilities.',
+  },
   // --- GRAPH PRICE (GP) TERMS ---
   ...GP_GLOSSARY_TERMS.map((t) => ({
     ...t,
@@ -500,6 +525,7 @@ export interface TerminalGlossaryModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTermId?: TerminalGlossaryTermId | null;
+  initialQuery?: string;
   initialCode?: TerminalGlossaryCode;
   title?: string;
   subtitle?: string;
@@ -512,6 +538,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
   isOpen,
   onClose,
   initialTermId = null,
+  initialQuery = '',
   initialCode,
   title,
   subtitle,
@@ -544,6 +571,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
   const [query, setQuery] = useState<string>('');
   const [highlightedId, setHighlightedId] = useState<TerminalGlossaryTermId | null>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const tabpanelRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   // When modal opens or initial props change, sync active tab and clear query/highlight
@@ -573,11 +601,10 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
 
       setHighlightedId(initialTermId);
       const timer = setTimeout(() => {
-        const el = itemRefs.current[initialTermId];
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (tabpanelRef.current) {
+          tabpanelRef.current.scrollTop = 0;
         }
-      }, 80);
+      }, 40);
       return () => clearTimeout(timer);
     } else {
       setHighlightedId(null);
@@ -586,7 +613,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
       }, 50);
       return () => clearTimeout(timer);
     }
-  }, [isOpen, initialTermId, initialCode, categoryFilter]);
+  }, [isOpen, initialTermId, initialQuery, initialCode, categoryFilter]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -618,12 +645,25 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
       }
       return entry.category === activeTabConfig.category;
     });
-    if (!q) return base;
-    return base.filter(
-      (entry) =>
-        entry.term.toLowerCase().includes(q) || entry.definition.toLowerCase().includes(q)
-    );
-  }, [query, activeTabConfig]);
+    if (!q) {
+      if (!highlightedId) return base;
+      const pinned = base.find((entry) => entry.id === highlightedId);
+      if (!pinned) return base;
+      return [pinned, ...base.filter((entry) => entry.id !== highlightedId)];
+    }
+    return base
+      .filter(
+        (entry) =>
+          entry.term.toLowerCase().includes(q) || entry.definition.toLowerCase().includes(q)
+      )
+      .sort((a, b) => {
+        const aTerm = a.term.toLowerCase();
+        const bTerm = b.term.toLowerCase();
+        const aExact = aTerm === q ? 0 : aTerm.startsWith(q) ? 1 : aTerm.includes(q) ? 2 : 3;
+        const bExact = bTerm === q ? 0 : bTerm.startsWith(q) ? 1 : bTerm.includes(q) ? 2 : 3;
+        return aExact - bExact;
+      });
+  }, [query, activeTabConfig, highlightedId]);
 
   const resolvedTitle = title || 'QUORIX GLOSSARY';
   const resolvedSubtitle = subtitle !== undefined ? subtitle : undefined;
@@ -639,7 +679,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
       aria-labelledby="terminal-glossary-title"
     >
       <div
-        className="w-full max-w-2xl max-h-[85vh] bg-[#080808] border border-[#333] rounded shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl h-[85vh] bg-[#080808] border border-[#333] rounded shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -740,10 +780,11 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
 
         {/* Definitions list */}
         <div
+          ref={tabpanelRef}
           role="tabpanel"
           id={`glossary-tabpanel-${activeCode}`}
           aria-labelledby={`glossary-tab-${activeCode}`}
-          className="overflow-y-auto p-4 space-y-2.5"
+          className="flex-1 overflow-y-auto p-4 space-y-2.5"
         >
           {filteredTerms.length === 0 ? (
             <div className="text-xs text-zinc-300 text-center py-6">
