@@ -477,3 +477,78 @@ test('Prefix-invariance: detectStructuralPatterns(bars.slice(0, k)) === full run
     }
   }
 });
+
+test('Additional near-misses: 1-touch line, non-converging lines, wrong slope class, retracement too deep, flag too long', () => {
+  // 1. Only 1 touch on upper line (3 pivots total)
+  const threePivots = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 110, type: 'high' },
+    { offset: 5, price: 100, type: 'low' },
+    { offset: 12, price: 104, type: 'low' },
+  ]);
+  assert.equal(detectTrianglesAndWedges(threePivots, findPivots(threePivots)).length, 0);
+
+  // 2. Non-converging parallel channel (not a triangle or wedge)
+  const parallelBars = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 110, type: 'high' },
+    { offset: 4, price: 100, type: 'low' },
+    { offset: 8, price: 110, type: 'high' },
+    { offset: 12, price: 100, type: 'low' },
+    { offset: 16, price: 110, type: 'high' },
+    { offset: 19, price: 100, type: 'low' },
+  ]);
+  assert.equal(detectTrianglesAndWedges(parallelBars, findPivots(parallelBars)).length, 0);
+
+  // 3. Wrong slope class: both rising, but upper steeper than lower (diverging, not rising wedge)
+  const wrongSlopeBars = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 105, type: 'high' },
+    { offset: 4, price: 100, type: 'low' },
+    { offset: 8, price: 109, type: 'high' },
+    { offset: 12, price: 101, type: 'low' },
+    { offset: 16, price: 113, type: 'high' },
+    { offset: 19, price: 102, type: 'low' },
+  ]);
+  const risingWedges = detectTrianglesAndWedges(wrongSlopeBars, findPivots(wrongSlopeBars)).filter(
+    (p) => p.key === 'rising_wedge'
+  );
+  assert.equal(risingWedges.length, 0);
+
+  // 4. Retracement too deep (> 50% of pole)
+  const deepRetraceBars = makeWarmupBars(20, 90);
+  deepRetraceBars.push(makeBar(20, 90, 96, 89.5, 95.5));
+  deepRetraceBars.push(makeBar(21, 95.5, 104, 95, 103.5));
+  deepRetraceBars.push(makeBar(22, 103.5, 110, 103, 109.5));
+  const deepConsol = buildSeriesFromWaypoints(0, [
+    { offset: 0, price: 112, type: 'high' },
+    { offset: 4, price: 96, type: 'low' }, // retraces 16 of 22.5 = 71% > 50%
+    { offset: 8, price: 110, type: 'high' },
+    { offset: 12, price: 95, type: 'low' },
+  ], [
+    { open: 96, high: 97, low: 95.5, close: 96.5 },
+    { open: 96.5, high: 97.5, low: 96, close: 97 },
+  ]);
+  for (let i = 0; i < deepConsol.length; i++) {
+    const b = deepConsol[i];
+    deepRetraceBars.push(makeBar(23 + i, b.open, b.high, b.low, b.close));
+  }
+  assert.equal(detectFlagsAndPennants(deepRetraceBars, findPivots(deepRetraceBars)).length, 0);
+
+  // 5. Flag too long (> 25 bars)
+  const longFlagBars = makeWarmupBars(20, 90);
+  longFlagBars.push(makeBar(20, 90, 96, 89.5, 95.5));
+  longFlagBars.push(makeBar(21, 95.5, 104, 95, 103.5));
+  longFlagBars.push(makeBar(22, 103.5, 110, 103, 109.5));
+  const longConsol = buildSeriesFromWaypoints(0, [
+    { offset: 0, price: 112, type: 'high' },
+    { offset: 10, price: 107, type: 'low' },
+    { offset: 20, price: 111.5, type: 'high' },
+    { offset: 28, price: 106.5, type: 'low' },
+  ], [
+    { open: 107.5, high: 108.5, low: 107.2, close: 108 },
+    { open: 108, high: 109, low: 107.5, close: 108.5 },
+  ]);
+  for (let i = 0; i < longConsol.length; i++) {
+    const b = longConsol[i];
+    longFlagBars.push(makeBar(23 + i, b.open, b.high, b.low, b.close));
+  }
+  assert.equal(detectFlagsAndPennants(longFlagBars, findPivots(longFlagBars)).length, 0);
+});
