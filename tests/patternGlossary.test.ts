@@ -80,13 +80,13 @@ test('GP Glossary: all term ids and terms are unique and cover structural concep
     terms.add(entry.term);
   }
 
-  assert.strictEqual(GP_GLOSSARY_TERMS.length, 27, 'Expected 27 GP glossary entries (10 candlestick + 7 structural + 10 concept)');
+  assert.strictEqual(GP_GLOSSARY_TERMS.length, 39, 'Expected 39 GP glossary entries (10 candlestick + 16 structural + 13 concept)');
   const candlestickCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'CANDLESTICK').length;
   const structuralCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'STRUCTURAL').length;
   const conceptCount = GP_GLOSSARY_TERMS.filter((e) => e.category === 'CONCEPT').length;
   assert.strictEqual(candlestickCount, 10, 'Expected 10 CANDLESTICK entries');
-  assert.strictEqual(structuralCount, 7, 'Expected 7 STRUCTURAL entries');
-  assert.strictEqual(conceptCount, 10, 'Expected 10 CONCEPT entries');
+  assert.strictEqual(structuralCount, 16, 'Expected 16 STRUCTURAL entries');
+  assert.strictEqual(conceptCount, 13, 'Expected 13 CONCEPT entries');
 
   for (const requiredId of ['gp-pivot', 'gp-neckline', 'gp-forming-vs-confirmed', 'gp-breakout']) {
     assert.ok(ids.has(requiredId), `Missing required structural concept entry: ${requiredId}`);

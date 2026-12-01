@@ -30,6 +30,16 @@ export const SHORT_PATTERN_NAMES: Record<string, string> = {
   head_and_shoulders: 'H&S',
   inverse_head_and_shoulders: 'INV H&S',
   rectangle: 'RECTANGLE',
+  // Structural patterns (Stage 3: Trendline)
+  ascending_triangle: 'ASC TRI',
+  descending_triangle: 'DESC TRI',
+  symmetrical_triangle: 'SYM TRI',
+  rising_wedge: 'RISE WEDGE',
+  falling_wedge: 'FALL WEDGE',
+  broadening: 'MEGAPHONE',
+  bull_flag: 'BULL FLAG',
+  bear_flag: 'BEAR FLAG',
+  pennant: 'PENNANT',
   // Candlestick patterns (Stage 1)
   three_white_soldiers: '3 SOLDIERS',
   three_black_crows: '3 CROWS',
@@ -429,7 +439,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                   stroke={color}
                   strokeWidth={lineWidth}
                   strokeDasharray="2,2"
-                  opacity={lineOpacity}
+                  opacity={line.kind === 'flagpole' ? lineOpacity * 0.6 : lineOpacity}
                   className="pointer-events-none"
                 />
               ))}
