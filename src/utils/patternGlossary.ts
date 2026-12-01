@@ -187,7 +187,7 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     term: 'Pattern Markers',
     category: 'CONCEPT',
     definition:
-      '▲ below a candle marks a bullish bias, ▼ above a candle marks a bearish bias. Dots mark structural pivots and dashed lines mark necklines, range boundaries, or multi-candle spans. Informational only, not financial advice.',
+      '▲ below a candle marks a bullish bias, ▼ above a candle marks a bearish bias. Dots mark structural pivots and dashed lines mark necklines, range boundaries, or multi-candle spans. Candlestick patterns appear on views with wider candles. Informational only, not financial advice.',
   },
   {
     id: 'gp-pivot',

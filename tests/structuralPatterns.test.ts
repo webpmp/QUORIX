@@ -1,5 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ChartWidget from '../src/components/ChartWidget.tsx';
+import {
+  clearMarketHistoryCache,
+  setCachedMarketHistory,
+} from '../src/utils/marketHistoryCache.ts';
+import { STUDIES_STORAGE_KEY } from '../src/utils/technicalStudies.ts';
 import {
   DEFAULT_STRUCTURAL_CONFIG,
   findPivots,
@@ -22,6 +30,7 @@ import {
   findHoveredPatternsByFamily,
   formatPatternBadgeText,
   getPatternPlacementSide,
+  resolvePatternHoverBadgeLayout,
   type DetectedPattern,
 } from '../src/utils/patternDetection.ts';
 import {
@@ -257,7 +266,7 @@ function buildDoubleTopBars(opts?: {
   const top1High = opts?.top1High ?? 120.0;
   const top2High = opts?.top2High ?? 119.8;
   const necklineLow = opts?.necklineLow ?? 112.0;
-  const legSteps = opts?.legSteps ?? 4;
+  const legSteps = opts?.legSteps ?? 5;
   const breakNeckline = opts?.breakNeckline ?? true;
 
   // 16 warmup bars: flat or uptrend into top 1
@@ -344,10 +353,10 @@ test('Part E1/F: Double Bottom positive, forming-to-confirmed, and prefix-invari
   const bars = buildWarmupBars(16, 140, -1.1, 0.7);
   // Bottom 1 at 119.0
   appendLeg(bars, 119.5, 2, 0.4, { low: 119.0 });
-  // Bounce to neckline high at 127.0
-  appendLeg(bars, 126.5, 4, 0.4, { high: 127.0 });
+  // Bounce to neckline high at 127.0 (legSteps=5 => total span 10 >= minPatternSpanBars.double)
+  appendLeg(bars, 126.5, 5, 0.4, { high: 127.0 });
   // Drop to Bottom 2 at 119.3
-  appendLeg(bars, 119.8, 4, 0.4, { low: 119.3 });
+  appendLeg(bars, 119.8, 5, 0.4, { low: 119.3 });
   const b2Idx = bars.length - 1;
   // Bounce confirming Bottom 2 (stays below 127 neckline)
   bars.push(makeBar(bars.length, 119.8, 121.8, 119.6, 121.4));
@@ -822,4 +831,333 @@ test('Part G: full-window exact-timestamp mapping drops partial structural patte
   assert.equal(rectPlace.renderMarker, true);
   assert.equal(rectPlace.renderLabel, true);
   assert.ok(rectPlace.markerY + 5 <= 110 - 6, 'Forming Rectangle marker must keep >= 6px gap above envelope');
+});
+
+test('Tuning A2: minBarsBetweenPivots rejects adjacent-bar pivots in findPivots and detectors while preserving prefix-invariance', () => {
+  assert.equal(DEFAULT_STRUCTURAL_CONFIG.minBarsBetweenPivots, 3);
+  assert.deepEqual(DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, {
+    double: 10,
+    triple: 10,
+    headAndShoulders: 14,
+  });
+
+  // Build an uptrend series with a sharp 1-bar whip (high -> adjacent-bar low, gap = 1)
+  const bars = buildWarmupBars(16, 100, 1.1, 0.7);
+  // Peak 1 at index 17
+  appendLeg(bars, 119.5, 2, 0.4, { high: 121.0 });
+  const peak1Idx = bars.length - 1;
+  // Adjacent bar (gap = 1) drops sharply to a local low at 112.0, then bounces back up
+  bars.push(makeBar(bars.length, 119.5, 119.8, 112.0, 113.0));
+  const adjacentLowIdx = bars.length - 1;
+  assert.equal(adjacentLowIdx - peak1Idx, 1);
+  // Rally to a matching Peak 2 with enough bars so span >= 10, if adjacentLowIdx were allowed
+  appendLeg(bars, 119.8, 9, 0.4, { high: 120.9 });
+  // Pullback to confirm Peak 2
+  appendLeg(bars, 113.0, 4, 0.4, { low: 112.5 });
+  appendLeg(bars, 115.0, 3, 0.4);
+
+  // Under default minBarsBetweenPivots = 3, adjacentLowIdx (gap 1 from peak1Idx) must be rejected by findPivots
+  const defaultPivots = findPivots(bars, DEFAULT_STRUCTURAL_CONFIG);
+  assert.equal(
+    defaultPivots.some((p) => p.index === adjacentLowIdx && p.type === 'low'),
+    false,
+    'Adjacent-bar opposite pivot (gap 1) must be rejected under default minBarsBetweenPivots=3'
+  );
+  for (let i = 1; i < defaultPivots.length; i++) {
+    assert.ok(
+      defaultPivots[i].index - defaultPivots[i - 1].index >= DEFAULT_STRUCTURAL_CONFIG.minBarsBetweenPivots,
+      'Every consecutive pivot pair from findPivots must be separated by >= minBarsBetweenPivots bars'
+    );
+  }
+
+  // With relaxed minBarsBetweenPivots = 1, the adjacent-bar pivot appears in findPivots
+  const relaxedCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, minBarsBetweenPivots: 1 };
+  const relaxedPivots = findPivots(bars, relaxedCfg);
+  assert.equal(
+    relaxedPivots.some((p) => p.index === adjacentLowIdx && p.type === 'low'),
+    true,
+    'Relaxed config with minBarsBetweenPivots=1 allows the adjacent-bar pivot'
+  );
+
+  // Defensive check: passing relaxed pivots (with gap=1) directly to detectors must STILL reject under default config
+  assert.equal(
+    detectDoubleTopBottom(bars, relaxedPivots, DEFAULT_STRUCTURAL_CONFIG).some((p) => p.key === 'double_top'),
+    false,
+    'detectDoubleTopBottom must reject patterns with adjacent-bar key pivots under default config'
+  );
+
+  // Also test Head & Shoulders with an adjacent-bar neckline->head pivot passed directly
+  const hsBars = buildHeadAndShouldersBars({ breakNeckline: false }).bars;
+  const validHsPivots = findPivots(hsBars, DEFAULT_STRUCTURAL_CONFIG);
+  const validHs = detectHeadAndShoulders(hsBars, validHsPivots, DEFAULT_STRUCTURAL_CONFIG);
+  assert.equal(validHs.length, 1);
+  // Shift n1 to be 1 bar before head (gap = 1) and verify detector rejects it
+  const tightHsPivots = validHsPivots.map((p, idx) =>
+    idx === validHsPivots.length - 4 ? { ...p, index: validHsPivots[idx + 1].index - 1 } : p
+  );
+  assert.equal(
+    detectHeadAndShoulders(hsBars, tightHsPivots, DEFAULT_STRUCTURAL_CONFIG).length,
+    0,
+    'detectHeadAndShoulders must reject adjacent-bar pivots'
+  );
+
+  // Prefix-invariance on the whip-containing series under default config
+  assertPrefixInvariance(
+    bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Adjacent-bar whip series'
+  );
+});
+
+test('Tuning A2: minPatternSpanBars rejects too-short Double, Triple, and Head & Shoulders spans and preserves prefix-invariance', () => {
+  // 1. Double Top with legSteps = 4 => consecutive gaps [4, 4] (>= 3) but total span = 8 (< 10)
+  const shortDouble = buildDoubleTopBars({ legSteps: 4, breakNeckline: false });
+  assert.equal(
+    detectStructuralPatterns(shortDouble.bars, DEFAULT_STRUCTURAL_CONFIG).some((p) => p.key === 'double_top'),
+    false,
+    'Double Top with span 8 (< minPatternSpanBars.double = 10) must be rejected'
+  );
+  // Same bars succeed when minPatternSpanBars.double is relaxed to 8
+  const allowSpan8Cfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, double: 8 },
+  };
+  assert.equal(
+    detectStructuralPatterns(shortDouble.bars, allowSpan8Cfg).some((p) => p.key === 'double_top'),
+    true,
+    'Double Top with span 8 must pass when minPatternSpanBars.double is lowered to 8'
+  );
+
+  // 2. Head & Shoulders with 3-bar legs => consecutive gaps [3, 3, 3, 3] (>= 3) but total span = 12 (< 14)
+  const shortHsBars = buildWarmupBars(16, 100, 1.1, 0.7);
+  appendLeg(shortHsBars, 119.5, 2, 0.4, { high: 120.0 }); // L Shoulder
+  appendLeg(shortHsBars, 112.5, 3, 0.4, { low: 112.0 });  // N1 (gap 3)
+  appendLeg(shortHsBars, 125.5, 3, 0.4, { high: 126.0 }); // Head (gap 3)
+  appendLeg(shortHsBars, 113.5, 3, 0.4, { low: 113.0 });  // N2 (gap 3)
+  appendLeg(shortHsBars, 120.0, 3, 0.4, { high: 120.5 }); // R Shoulder (gap 3; total span = 12)
+  shortHsBars.push(makeBar(shortHsBars.length, 119.9, 120.1, 118.2, 118.5));
+  shortHsBars.push(makeBar(shortHsBars.length, 118.5, 118.8, 115.2, 115.6));
+
+  assert.equal(
+    detectHeadAndShoulders(shortHsBars, findPivots(shortHsBars, DEFAULT_STRUCTURAL_CONFIG), DEFAULT_STRUCTURAL_CONFIG).length,
+    0,
+    'Head & Shoulders with span 12 (< minPatternSpanBars.headAndShoulders = 14) must be rejected'
+  );
+  // Same bars succeed when minPatternSpanBars.headAndShoulders is relaxed to 12
+  const allowHs12Cfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, headAndShoulders: 12 },
+  };
+  assert.equal(
+    detectHeadAndShoulders(shortHsBars, findPivots(shortHsBars, allowHs12Cfg), allowHs12Cfg).length,
+    1,
+    'Head & Shoulders with span 12 must pass when minPatternSpanBars.headAndShoulders is lowered to 12'
+  );
+
+  // 3. Triple Top with custom high minPatternSpanBars.triple rejects span 16 when min is 18
+  const tripleBars = buildTripleTopBars({ breakNeckline: false }).bars;
+  const strictTripleCfg: StructuralPatternConfig = {
+    ...DEFAULT_STRUCTURAL_CONFIG,
+    minPatternSpanBars: { ...DEFAULT_STRUCTURAL_CONFIG.minPatternSpanBars, triple: 18 },
+  };
+  assert.equal(
+    detectTripleTopBottom(tripleBars, findPivots(tripleBars, strictTripleCfg), strictTripleCfg).length,
+    0,
+    'Triple Top with span 16 must be rejected when minPatternSpanBars.triple = 18'
+  );
+
+  // 4. Prefix-invariance on full structural detection with updated defaults
+  assertPrefixInvariance(
+    buildDoubleTopBars({ legSteps: 5, breakNeckline: true }).bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Double Top (tuned span=10)'
+  );
+  assertPrefixInvariance(
+    buildHeadAndShouldersBars({ breakNeckline: true }).bars,
+    (slice) => detectStructuralPatterns(slice, DEFAULT_STRUCTURAL_CONFIG),
+    'Head & Shoulders (tuned span=16)'
+  );
+});
+
+test('Hover badge placement resolves row, vertical stack, and narrow below-stack without covering left cluster', () => {
+  // Longest dual badge widths measured at 12px JetBrains Mono:
+  // "INVERSE HEAD AND SHOULDERS (BULLISH, FORMING)" = 338px, "THREE WHITE SOLDIERS (BULLISH)" = 230px
+  const structuralW = 338;
+  const candlestickW = 230;
+
+  // 1. Wide chart (~1300px viewport without 3MA): headerW=848, leftCluster=214 -> freeSpace=626 >= 574 -> side-by-side in header row
+  const wideRow = resolvePatternHoverBadgeLayout({
+    headerWidth: 848,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(wideRow.mode, 'row');
+  assert.equal(wideRow.topPx, 0);
+  assert.equal(wideRow.rightPx, 0);
+
+  // 2. Single longest badge at ~1300px / ~1000px with 3MA (headerW=836, left=305 -> freeSpace=523 >= 338) -> row at top=0
+  const singleWide = resolvePatternHoverBadgeLayout({
+    headerWidth: 836,
+    leftClusterRight: 305,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: 0,
+  });
+  assert.equal(singleWide.mode, 'row');
+  assert.equal(singleWide.topPx, 0);
+  assert.equal(singleWide.rightPx, 0);
+
+  // 3. Narrower chart where both badges (574px) do not fit side-by-side, but widest single badge (338px) fits -> vertical stack at top=0
+  const stacked = resolvePatternHoverBadgeLayout({
+    headerWidth: 604, // ~768px viewport
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(stacked.mode, 'stack');
+  assert.equal(stacked.topPx, 0);
+  assert.equal(stacked.rightPx, 0);
+
+  // 4. Ultra-narrow chart (~400px viewport, headerW=236) where even a single badge exceeds free space -> below-stack so left cluster is never covered
+  const ultraNarrow = resolvePatternHoverBadgeLayout({
+    headerWidth: 236,
+    leftClusterRight: 185,
+    leftClusterHeight: 33,
+    yScaleReservedWidth: 0,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(ultraNarrow.mode, 'below-stack');
+  assert.equal(ultraNarrow.topPx, 35); // 33 + 2px gap
+  assert.equal(ultraNarrow.rightPx, 0);
+
+  // 5. Y-SCALE indicator reserves space on row 1 (topPx=0), and resets rightPx=0 in below-stack
+  const zoomedRow = resolvePatternHoverBadgeLayout({
+    headerWidth: 900,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 96,
+    structuralWidth: structuralW,
+    candlestickWidth: 0,
+  });
+  assert.equal(zoomedRow.mode, 'row');
+  assert.equal(zoomedRow.topPx, 0);
+  assert.equal(zoomedRow.rightPx, 96);
+
+  const zoomedBelow = resolvePatternHoverBadgeLayout({
+    headerWidth: 320,
+    leftClusterRight: 214,
+    leftClusterHeight: 16,
+    yScaleReservedWidth: 96,
+    structuralWidth: structuralW,
+    candlestickWidth: candlestickW,
+  });
+  assert.equal(zoomedBelow.mode, 'below-stack');
+  assert.equal(zoomedBelow.topPx, 18);
+  assert.equal(zoomedBelow.rightPx, 0);
+});
+
+test('ChartWidget renders hovered pattern badges out-of-flow in header top-right (never in old top-full tray)', () => {
+  clearMarketHistoryCache();
+  // Build Inverse Head & Shoulders ending right at breakout bar so activeIndex (default last bar) hovers it
+  const invBars = buildWarmupBars(16, 150, -1.1, 0.7);
+  appendLeg(invBars, 129.5, 2, 0.4, { low: 129.0 }); // L Shoulder
+  appendLeg(invBars, 136.5, 4, 0.4, { high: 137.0 }); // Neckline 1
+  appendLeg(invBars, 123.5, 4, 0.4, { low: 123.0 }); // Head
+  appendLeg(invBars, 135.5, 4, 0.4, { high: 136.0 }); // Neckline 2
+  appendLeg(invBars, 129.0, 4, 0.4, { low: 128.5 }); // R Shoulder
+  invBars.push(makeBar(invBars.length, 129.0, 131.5, 128.8, 131.0));
+  invBars.push(makeBar(invBars.length, 131.0, 134.2, 130.8, 133.8));
+  invBars.push(makeBar(invBars.length, 133.8, 137.5, 133.5, 136.8)); // Breakout bar = last bar
+  const displayBars = invBars.map((b) => ({
+    date: b.date,
+    timestamp: b.timestamp,
+    open: b.open,
+    high: b.high,
+    low: b.low,
+    close: b.close,
+    volume: b.volume,
+  }));
+
+  setCachedMarketHistory('TEST', '15m', displayBars as any, Date.now());
+  setCachedMarketHistory('TEST', '15m:detect', invBars as any, Date.now());
+
+  const origStorage = (globalThis as any).localStorage;
+  const store = new Map<string, string>([
+    [STUDIES_STORAGE_KEY, JSON.stringify(['patterns', 'volume'])],
+  ]);
+
+  let html = '';
+  try {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    const last = displayBars[displayBars.length - 1];
+    html = renderToStaticMarkup(
+      React.createElement(ChartWidget, {
+        stock: {
+          symbol: 'TEST',
+          name: 'Test Corp',
+          exchange: 'NASDAQ',
+          price: last.close,
+          change: 1,
+          changePercent: 1,
+          high: last.high,
+          low: last.low,
+          open: last.open,
+          prevClose: last.close - 1,
+          volume: 1000,
+          marketCap: '10B',
+          peRatio: 20,
+          beta: 1,
+          history: displayBars as any,
+        },
+        initialInterval: '15m',
+        initialChartWidth: 930,
+      })
+    );
+  } finally {
+    clearMarketHistoryCache();
+    if (origStorage === undefined) {
+      delete (globalThis as any).localStorage;
+    } else {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origStorage,
+      });
+    }
+  }
+
+  assert.ok(
+    html.includes('INVERSE HEAD AND SHOULDERS (BULLISH, CONFIRMED)'),
+    'Full un-truncated structural pattern badge text must render'
+  );
+  assert.ok(
+    html.includes('data-pattern-hover-badges="true"'),
+    'Hover badges container must render with data-pattern-hover-badges attribute'
+  );
+  assert.equal(
+    html.includes('top-full left-0 right-0 mt-0.5'),
+    false,
+    'Old tray below the header row must be removed'
+  );
+  assert.ok(
+    /data-pattern-hover-badges="true"[^>]*style="top:0px;right:0px"/.test(html),
+    'Hover badges container must be anchored top-right (top:0px;right:0px) in the header row'
+  );
+  assert.ok(
+    /data-pattern-hover-badge="structural"[^>]*class="[^"]*\bh-4\b[^"]*\bwhitespace-nowrap\b[^"]*"/.test(html),
+    'Hover badge must be fixed 16px height (h-4) and whitespace-nowrap'
+  );
 });

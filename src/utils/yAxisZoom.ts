@@ -1470,4 +1470,59 @@ export function shouldShowYScaleIndicator(zoomFactor: number): boolean {
   return zoomFactor.toFixed(2) !== '1.00';
 }
 
+export interface ChartBarGeometry {
+  candleWidth: number;
+  candleStrokeWidth: number;
+  wickStrokeWidth: number;
+  volBarWidth: number;
+  volStrokeWidth: number;
+  volFillAlpha: number;
+  macdBarWidth: number;
+  subLineScale: number;
+  psarRadius: number;
+}
+
+/**
+ * Scales candle bodies, wicks, volume/MACD histogram bars, and sub-panel stroke density
+ * with horizontal bar spacing (`barStep`).
+ *
+ * - For wide spacing (`barStep >= 7.5px`, covering 5M–1M views at standard widths),
+ *   all dimensions match the historical fixed formulas identically.
+ * - For high bar counts (3M ~63, 6M ~126, 1Y ~252 bars), widths and strokes scale
+ *   proportionally down to readable minimums so adjacent bars never merge into a solid block.
+ */
+export function computeChartBarGeometry(barStep: number): ChartBarGeometry {
+  const safeStep = Number.isFinite(barStep) && barStep > 0 ? barStep : 12;
+
+  const candleWidth =
+    safeStep >= 7.5
+      ? Math.min(14, Math.floor(safeStep * 0.55))
+      : Math.max(1.2, Math.min(4, Number((safeStep * 0.65).toFixed(2))));
+
+  const candleStrokeWidth = safeStep >= 7.5 ? 1.5 : safeStep >= 4 ? 1.0 : 0.75;
+  const wickStrokeWidth = safeStep >= 7.5 ? 1.2 : safeStep >= 4 ? 1.0 : 0.8;
+
+  const volBarWidth =
+    safeStep >= 6
+      ? Math.min(12, Math.floor(safeStep * 0.5))
+      : Math.max(1, Math.min(3, Number((safeStep * 0.6).toFixed(2))));
+
+  const volStrokeWidth = safeStep >= 6 ? 0.8 : safeStep >= 3.5 ? 0.6 : 0.4;
+  const volFillAlpha = safeStep >= 3.5 ? 0.15 : 0.35;
+  const subLineScale = safeStep >= 6 ? 1.0 : safeStep >= 3.5 ? 0.9 : 0.8;
+  const psarRadius = safeStep >= 7.5 ? 2 : safeStep >= 4 ? 1.5 : 1.1;
+
+  return {
+    candleWidth,
+    candleStrokeWidth,
+    wickStrokeWidth,
+    volBarWidth,
+    volStrokeWidth,
+    volFillAlpha,
+    macdBarWidth: volBarWidth,
+    subLineScale,
+    psarRadius,
+  };
+}
+
 

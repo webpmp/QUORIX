@@ -67,6 +67,12 @@ export interface CandlestickConfig {
   /** Minimum confidence threshold required to display a pattern on the chart (default: 0.50) */
   minConfidenceDisplayCutoff: number;
   /**
+   * Minimum horizontal pixel spacing between bars required to draw and count candlestick patterns (default: 12).
+   * When bar spacing falls below this threshold, candlestick patterns are suppressed to prevent overlap
+   * while structural patterns continue to render.
+   */
+  minBarSpacingPxForDisplay: number;
+  /**
    * Explicit opt-in flag controlling whether Doji patterns are drawn on the chart (default: false).
    * Because Doji confidence is capped at 0.48 (below the general 0.50 display cutoff),
    * setting `showDoji: true` deliberately bypasses `minConfidenceDisplayCutoff` for Doji
@@ -92,6 +98,7 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   starMiddleMaxBodyRatio: 0.45,
   soldiersMinBodyAtrRatio: 0.35,
   minConfidenceDisplayCutoff: 0.50,
+  minBarSpacingPxForDisplay: 12,
   showDoji: false,
 };
 
@@ -664,15 +671,28 @@ export function shouldDisplayPattern(
 }
 
 /**
- * Filter mapped patterns to only those visible / supported under the current chartType.
- * (e.g. candlestick patterns are supported only on 'candle', whereas structural patterns
- * can support 'candle', 'line', and 'area').
+ * Filter mapped patterns to only those visible / supported under the current chartType
+ * and bar spacing density.
+ * - Candlestick patterns require `chartType` support AND (when `barSpacingPx` is provided)
+ *   `barSpacingPx >= config.minBarSpacingPxForDisplay` (default 12px) so markers do not overlap on dense views.
+ * - Structural patterns remain visible regardless of bar spacing density.
  */
 export function filterVisiblePatterns<T extends { pattern: DetectedPattern }>(
   patterns: T[],
-  chartType: ChartType
+  chartType: ChartType,
+  barSpacingPx?: number,
+  config: Pick<CandlestickConfig, 'minBarSpacingPxForDisplay'> = DEFAULT_CANDLESTICK_CONFIG
 ): T[] {
-  return patterns.filter((item) => item.pattern.supportedChartTypes.includes(chartType));
+  const suppressCandlestick =
+    typeof barSpacingPx === 'number' &&
+    Number.isFinite(barSpacingPx) &&
+    barSpacingPx < config.minBarSpacingPxForDisplay;
+
+  return patterns.filter((item) => {
+    if (!item.pattern.supportedChartTypes.includes(chartType)) return false;
+    if (suppressCandlestick && item.pattern.family === 'candlestick') return false;
+    return true;
+  });
 }
 
 export interface DisplayMappedKeyPoint {
@@ -959,6 +979,83 @@ export function formatPatternBadgeText(pattern: {
     return `${nameUpper} (${sentimentUpper}, ${pattern.status.toUpperCase()})`;
   }
   return `${nameUpper} (${sentimentUpper})`;
+}
+
+export type PatternHoverBadgeLayoutMode = 'row' | 'stack' | 'below-stack';
+
+export const PATTERN_HOVER_BADGE_GAP_PX = 6;
+export const PATTERN_HOVER_BADGE_MIN_CLUSTER_GAP_PX = 8;
+export const PATTERN_HOVER_BADGE_BELOW_GAP_PX = 2;
+
+export interface PatternHoverBadgeLayoutInput {
+  headerWidth: number;
+  leftClusterRight: number;
+  leftClusterHeight: number;
+  yScaleReservedWidth: number;
+  structuralWidth: number;
+  candlestickWidth: number;
+  badgeGap?: number;
+  minClusterGap?: number;
+  belowGap?: number;
+}
+
+export interface PatternHoverBadgeLayout {
+  mode: PatternHoverBadgeLayoutMode;
+  topPx: number;
+  rightPx: number;
+  freeSpacePx: number;
+}
+
+/**
+ * Resolves out-of-flow, right-aligned placement for Price Chart hovered pattern badges:
+ * - 'row': up to 2 badges side-by-side in the same header row as PRICE HISTORY (topPx = 0)
+ * - 'stack': 2 badges stacked vertically, right-aligned at topPx = 0 when both do not fit
+ *   side-by-side in the row's free space, while the widest single badge still clears the left cluster
+ * - 'below-stack': stacked vertically, right-aligned directly below the left cluster when even a
+ *   single badge would otherwise cover PRICE HISTORY / PATTERNS (N) / info icon on narrow charts
+ */
+export function resolvePatternHoverBadgeLayout(
+  input: PatternHoverBadgeLayoutInput
+): PatternHoverBadgeLayout {
+  const badgeGap = input.badgeGap ?? PATTERN_HOVER_BADGE_GAP_PX;
+  const minClusterGap = input.minClusterGap ?? PATTERN_HOVER_BADGE_MIN_CLUSTER_GAP_PX;
+  const belowGap = input.belowGap ?? PATTERN_HOVER_BADGE_BELOW_GAP_PX;
+
+  const yScaleRightPx = Math.max(0, Math.ceil(input.yScaleReservedWidth));
+  const freeSpacePx = Math.max(
+    0,
+    input.headerWidth - input.leftClusterRight - minClusterGap - yScaleRightPx
+  );
+
+  const hasStructural = input.structuralWidth > 0;
+  const hasCandlestick = input.candlestickWidth > 0;
+  const badgeCount = (hasStructural ? 1 : 0) + (hasCandlestick ? 1 : 0);
+
+  if (badgeCount === 0) {
+    return { mode: 'row', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  const combinedWidth =
+    hasStructural && hasCandlestick
+      ? input.structuralWidth + badgeGap + input.candlestickWidth
+      : input.structuralWidth + input.candlestickWidth;
+  const maxBadgeWidth = Math.max(input.structuralWidth, input.candlestickWidth);
+
+  if (combinedWidth <= freeSpacePx) {
+    return { mode: 'row', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  if (badgeCount === 2 && maxBadgeWidth <= freeSpacePx) {
+    return { mode: 'stack', topPx: 0, rightPx: yScaleRightPx, freeSpacePx };
+  }
+
+  const safeLeftHeight = Math.max(16, Math.ceil(input.leftClusterHeight));
+  return {
+    mode: 'below-stack',
+    topPx: safeLeftHeight + belowGap,
+    rightPx: 0,
+    freeSpacePx,
+  };
 }
 
 /**

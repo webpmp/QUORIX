@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
 import { Info, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
@@ -7,6 +7,12 @@ import TerminalGlossaryButton from './TerminalGlossaryButton';
 import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
 import { useDetectionBars } from '../hooks/useDetectionBars';
 import {
+  CHART_INTERVALS,
+  loadSavedChartInterval,
+  saveChartInterval,
+  type ChartInterval,
+} from '../utils/detectionSeries';
+import {
   detectPatterns,
   filterVisiblePatterns,
   findHoveredPatternsByFamily,
@@ -14,9 +20,11 @@ import {
   getPatternAnchorDisplayIndex,
   getPatternPlacementSide,
   mapDetectedPatternsToDisplay,
+  resolvePatternHoverBadgeLayout,
   DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
   type ChartType,
+  type PatternHoverBadgeLayout,
 } from '../utils/patternDetection';
 import {
   DEFAULT_STUDY_IDS,
@@ -56,6 +64,7 @@ import {
   computeAutoMacdRange,
   computeAutoObvRange,
   computeAutoPriceRange,
+  computeChartBarGeometry,
   computeMacdPanelLayout,
   computeObvPanelLayout,
   computeOffscalePcBadgeLayout,
@@ -92,6 +101,8 @@ import StickyScreenHeader from './StickyScreenHeader';
 interface ChartWidgetProps {
   stock: StockData;
   onTickTimeChange?: (val: string) => void;
+  initialInterval?: ChartInterval;
+  initialChartWidth?: number;
   initialCustomYRange?: YRange | null;
   initialCustomMacdZoom?: number | null;
   initialCustomAtrZoom?: number | null;
@@ -99,10 +110,17 @@ interface ChartWidgetProps {
   initialResolvedEmptyKey?: string | null;
 }
 
-type IntervalType = '5m' | '15m' | '30m' | '1h' | '1D' | '1W' | '1M';
+export type IntervalType = ChartInterval;
 type HistoryBar = StockData['history'][number];
 
 const VALID_STUDY_IDS = new Set<string>(STUDY_CATALOG.map((s) => s.id));
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+const DEFAULT_HOVER_BADGE_LAYOUT: PatternHoverBadgeLayout = {
+  mode: 'row',
+  topPx: 0,
+  rightPx: 0,
+  freeSpacePx: 0,
+};
 
 function loadSavedStudies(): StudyId[] {
   try {
@@ -125,6 +143,8 @@ function loadSavedStudies(): StudyId[] {
 export default function ChartWidget({
   stock,
   onTickTimeChange,
+  initialInterval,
+  initialChartWidth = 600,
   initialCustomYRange = null,
   initialCustomMacdZoom = null,
   initialCustomAtrZoom = null,
@@ -136,7 +156,9 @@ export default function ChartWidget({
   const [activeStudies, setActiveStudies] = useState<StudyId[]>(loadSavedStudies);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState<boolean>(false);
   const [isGlossaryModalOpen, setIsGlossaryModalOpen] = useState<boolean>(false);
-  const [interval, setInterval] = useState<IntervalType>('1h');
+  const [interval, setInterval] = useState<IntervalType>(() =>
+    initialInterval ?? loadSavedChartInterval('1h')
+  );
   const [historyState, setHistoryState] = useState<{
     key: string;
     bars: HistoryBar[];
@@ -156,6 +178,11 @@ export default function ChartWidget({
   const [historyLoadingKey, setHistoryLoadingKey] = useState<string | null>(null);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
   const chartPanelRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderLeftRef = useRef<HTMLDivElement | null>(null);
+  const priceHeaderYScaleRef = useRef<HTMLDivElement | null>(null);
+  const structuralBadgeRef = useRef<HTMLSpanElement | null>(null);
+  const candlestickBadgeRef = useRef<HTMLSpanElement | null>(null);
   const focusedChartRef = useRef<ChartPanelId | null>(null);
   const chartPanelElsRef = useRef<Partial<Record<ChartPanelId, HTMLDivElement | null>>>({});
   const visiblePanelsRef = useRef<ReadonlySet<ChartPanelId>>(new Set());
@@ -165,7 +192,8 @@ export default function ChartWidget({
   const macdYAxisHitRef = useRef<SVGRectElement | null>(null);
   const atrYAxisHitRef = useRef<SVGRectElement | null>(null);
   const obvYAxisHitRef = useRef<SVGRectElement | null>(null);
-  const [chartWidth, setChartWidth] = useState<number>(600);
+  const [chartWidth, setChartWidth] = useState<number>(initialChartWidth);
+  const [hoverBadgeLayout, setHoverBadgeLayout] = useState<PatternHoverBadgeLayout>(DEFAULT_HOVER_BADGE_LAYOUT);
   const [customYRange, setCustomYRange] = useState<YRange | null>(initialCustomYRange);
   const [isYAxisHovered, setIsYAxisHovered] = useState<boolean>(false);
   const [isYAxisDragging, setIsYAxisDragging] = useState<boolean>(false);
@@ -346,6 +374,10 @@ export default function ChartWidget({
       // ignore storage errors
     }
   }, [activeStudies]);
+
+  useEffect(() => {
+    saveChartInterval(interval);
+  }, [interval]);
 
   const toggleStudy = (id: StudyId) => {
     setActiveStudies((prev) => {
@@ -552,7 +584,20 @@ export default function ChartWidget({
     typeof lastTs === 'number' &&
     new Date(firstTs * 1000).toLocaleDateString() !== new Date(lastTs * 1000).toLocaleDateString();
 
-  const formatBarLabel = (bar: HistoryBar, includeDateForIntraday = spansMultipleDays): string => {
+  const isLongDailyInterval = interval === '3M' || interval === '6M' || interval === '1Y';
+  const isDailyInterval = interval === '1M' || isLongDailyInterval;
+  const lastBarYear =
+    typeof lastTs === 'number' ? new Date(lastTs * 1000).getFullYear() : new Date().getFullYear();
+  const spansMultipleYears =
+    typeof firstTs === 'number' &&
+    typeof lastTs === 'number' &&
+    new Date(firstTs * 1000).getFullYear() !== lastBarYear;
+
+  const formatBarLabel = (
+    bar: HistoryBar,
+    includeDateForIntraday = spansMultipleDays,
+    mode: 'axis' | 'crosshair' = 'axis'
+  ): string => {
     if (typeof bar.timestamp !== 'number') return bar.date;
     const d = new Date(bar.timestamp * 1000);
     if (['5m', '15m', '30m', '1h', '1D', '1W'].includes(interval)) {
@@ -563,12 +608,38 @@ export default function ChartWidget({
       }
       return hm;
     }
+    if (isLongDailyInterval) {
+      const monthShort = d.toLocaleDateString('en-US', { month: 'short' });
+      const dayNum = d.getDate();
+      const yr2 = String(d.getFullYear()).slice(-2);
+      if (mode === 'crosshair') {
+        return spansMultipleYears ? `${monthShort} ${dayNum}, '${yr2}` : `${monthShort} ${dayNum}`;
+      }
+      if (interval === '1Y' || d.getFullYear() !== lastBarYear) {
+        return `${monthShort} '${yr2}`;
+      }
+      return `${monthShort} ${dayNum}`;
+    }
     return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
   };
 
+  // Layout & Coordinate constants hoisted so pattern density gating and chart geometry share exact spacing
+  const width = Math.max(320, chartWidth);
+  const paddingLeft = 58;
+  const PRICE_VOL_PLOT_GUTTER_GAP = 16;
+  const priceVolPaddingLeft = paddingLeft + PRICE_VOL_PLOT_GUTTER_GAP;
+  const paddingRight = 32;
+  const plotLeft = priceVolPaddingLeft;
+  const adjWidth = Math.max(100, width - plotLeft - paddingRight);
+  const priceVolAdjWidth = adjWidth;
+  const barStep = adjWidth / Math.max(history.length, 1);
+  const priceVolBarStep = barStep;
+  const barSpacingPx = history.length > 1 ? adjWidth / (history.length - 1) : adjWidth;
+  const barGeometry = computeChartBarGeometry(barStep);
+
   const activeIndex = history.length > 0 ? (hoverIndex !== null ? hoverIndex : history.length - 1) : -1;
   const hoveredData = activeIndex >= 0 ? history[activeIndex] : undefined;
-  const formattedHoveredDate = hoveredData ? formatBarLabel(hoveredData, true) : '';
+  const formattedHoveredDate = hoveredData ? formatBarLabel(hoveredData, true, 'crosshair') : '';
 
   const isChartReady = Boolean(stock && chartDataPhase === 'ready' && activeBars.length > 0 && hoveredData);
 
@@ -594,11 +665,13 @@ export default function ChartWidget({
     );
   }, [showPatterns, detectedPatterns, detectionBars, history, interval]);
 
-  // Stage 1.8 / Stage 2: Mode-aware single "visible patterns" list, filtered by supportedChartTypes
+  // Stage 1.8 / Stage 2 / Tuning B5: Mode- and density-aware single "visible patterns" list.
+  // When bar spacing < minBarSpacingPxForDisplay (default 12px), candlestick patterns are suppressed
+  // (neither drawn nor counted), while structural patterns continue to render.
   const visiblePatterns = useMemo<DisplayMappedPattern[]>(() => {
     if (!showPatterns || mappedPatterns.length === 0) return [];
-    return filterVisiblePatterns(mappedPatterns, chartType);
-  }, [showPatterns, mappedPatterns, chartType]);
+    return filterVisiblePatterns(mappedPatterns, chartType, barSpacingPx, DEFAULT_CANDLESTICK_CONFIG);
+  }, [showPatterns, mappedPatterns, chartType, barSpacingPx]);
 
   // Up to one candlestick and one structural pattern covering activeIndex (independent of marker/label dropping)
   const hoveredPatterns = useMemo(() => {
@@ -1215,28 +1288,26 @@ export default function ChartWidget({
     typeof b.rsi === 'number' && !isNaN(b.rsi) ? b.rsi : fallbackRsiList[i]
   );
 
-  // Layout & Coordinate constants
-  const width = Math.max(320, chartWidth);
-  const paddingLeft = 58;
-  const PRICE_VOL_PLOT_GUTTER_GAP = 16;
-  const priceVolPaddingLeft = paddingLeft + PRICE_VOL_PLOT_GUTTER_GAP;
-  const paddingRight = 32;
-  const plotLeft = priceVolPaddingLeft;
-  const adjWidth = Math.max(100, width - plotLeft - paddingRight);
-  const priceVolAdjWidth = adjWidth;
-
   const pricePaddingTop = 18;
   const pricePaddingBottom = 18;
   const Y_AXIS_VERTICAL_EXTRA_PAD = 6;
   const Y_AXIS_BACKDROP_PAD_Y = 6 + Y_AXIS_VERTICAL_EXTRA_PAD;
 
-  const barStep = adjWidth / Math.max(history.length, 1);
-  const priceVolBarStep = barStep;
-  const candleWidth = Math.max(4, Math.min(14, Math.floor(priceVolBarStep * 0.55)));
-  const volBarWidth = Math.max(3, Math.min(12, Math.floor(barStep * 0.5)));
+  const {
+    candleWidth,
+    candleStrokeWidth,
+    wickStrokeWidth,
+    volBarWidth,
+    volStrokeWidth,
+    volFillAlpha,
+    subLineScale,
+    psarRadius,
+  } = barGeometry;
   const priceVolBarWidth = volBarWidth;
+  const scaleLineStroke = (base: number) =>
+    subLineScale === 1 ? base : Number((base * subLineScale).toFixed(2));
 
-  const minLabelGapPx = (spansMultipleDays || interval === '1W') && interval !== '1M' ? 120 : 96;
+  const minLabelGapPx = (spansMultipleDays || interval === '1W') && !isDailyInterval ? 120 : 96;
   const maxLabels = Math.max(3, Math.floor(adjWidth / minLabelGapPx));
   const labelStep = Math.max(1, Math.ceil(history.length / maxLabels));
   const priceVolMaxLabels = maxLabels;
@@ -1678,7 +1749,7 @@ export default function ChartWidget({
     const left = index === 0 ? plotLeft : (getX(index - 1) + getX(index)) / 2;
     const right =
       index === history.length - 1 ? plotLeft + adjWidth : (getX(index) + getX(index + 1)) / 2;
-    return { x: left, stripeWidth: Math.max(1, right - left) };
+    return { x: left, stripeWidth: Math.max(0.5, right - left) };
   };
 
   const getPriceVolHoverStripeBounds = (index: number) => {
@@ -1814,6 +1885,92 @@ export default function ChartWidget({
         showPsar && { id: 'psar' as StudyId, label: 'PSAR', val: hoveredData.psar, colorClass: 'text-[#fbbf24]' },
       ].filter((x): x is { id: StudyId; label: string; val: number | undefined; colorClass: string } => Boolean(x))
     : [];
+
+  const structuralBadgeText =
+    showPatterns && chartType === 'candle' && hoveredPatterns.structural
+      ? formatPatternBadgeText(hoveredPatterns.structural.pattern)
+      : null;
+  const candlestickBadgeText =
+    showPatterns && chartType === 'candle' && hoveredPatterns.candlestick
+      ? formatPatternBadgeText(hoveredPatterns.candlestick.pattern)
+      : null;
+  const hasHoveredPatternBadges = Boolean(structuralBadgeText || candlestickBadgeText);
+  const overlayHeaderSignature = activeOverlayItems
+    .map((item) => `${item.id}:${typeof item.val === 'number' ? item.val.toFixed(2) : '--'}`)
+    .join('|');
+  const isPriceYScaleVisible = shouldShowYScaleIndicator(yZoomFactor);
+
+  useIsomorphicLayoutEffect(() => {
+    if (!hasHoveredPatternBadges || !isChartReady) return;
+
+    let cancelled = false;
+    const measureHoverBadgeLayout = () => {
+      if (cancelled) return;
+      const headerEl = priceHeaderRef.current;
+      const leftEl = priceHeaderLeftRef.current;
+      if (!headerEl || !leftEl) return;
+
+      const headerRect = headerEl.getBoundingClientRect();
+      if (headerRect.width <= 0) return;
+
+      let leftClusterRight = 0;
+      let leftClusterBottom = 0;
+      for (let i = 0; i < leftEl.children.length; i++) {
+        const childRect = leftEl.children[i].getBoundingClientRect();
+        if (childRect.width <= 0 && childRect.height <= 0) continue;
+        leftClusterRight = Math.max(leftClusterRight, childRect.right - headerRect.left);
+        leftClusterBottom = Math.max(leftClusterBottom, childRect.bottom - headerRect.top);
+      }
+      const leftRect = leftEl.getBoundingClientRect();
+      const leftClusterHeight = Math.max(leftRect.height, leftClusterBottom);
+
+      const yScaleEl = priceHeaderYScaleRef.current;
+      const yScaleRect = yScaleEl ? yScaleEl.getBoundingClientRect() : null;
+      const yScaleReservedWidth = yScaleRect && yScaleRect.width > 0 ? yScaleRect.width + 8 : 0;
+
+      const structuralWidth = structuralBadgeRef.current?.getBoundingClientRect().width ?? 0;
+      const candlestickWidth = candlestickBadgeRef.current?.getBoundingClientRect().width ?? 0;
+
+      const next = resolvePatternHoverBadgeLayout({
+        headerWidth: headerRect.width,
+        leftClusterRight,
+        leftClusterHeight,
+        yScaleReservedWidth,
+        structuralWidth,
+        candlestickWidth,
+      });
+
+      setHoverBadgeLayout((prev) =>
+        prev.mode === next.mode &&
+        prev.topPx === next.topPx &&
+        prev.rightPx === next.rightPx &&
+        prev.freeSpacePx === next.freeSpacePx
+          ? prev
+          : next
+      );
+    };
+
+    measureHoverBadgeLayout();
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(measureHoverBadgeLayout).catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    hasHoveredPatternBadges,
+    isChartReady,
+    structuralBadgeText,
+    candlestickBadgeText,
+    chartWidth,
+    overlayHeaderSignature,
+    visiblePatterns.length,
+    chartType,
+    showPatterns,
+    isPriceYScaleVisible,
+    yZoomFactor,
+  ]);
 
   const renderPanelHoverStripes = (
     keyPrefix: string,
@@ -2161,7 +2318,7 @@ export default function ChartWidget({
           {/* Controls Group: Timeframe, chart type, STUDIES (single horizontal row, overflow-x-auto on narrow viewports) */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 max-w-full justify-end">
             <div className="flex rounded bg-black border border-[#333] overflow-hidden shrink-0">
-              {(['5m', '15m', '30m', '1h', '1D', '1W', '1M'] as IntervalType[]).map((int) => (
+              {CHART_INTERVALS.map((int) => (
                 <button
                   key={int}
                   type="button"
@@ -2184,7 +2341,13 @@ export default function ChartWidget({
                       ? 'Current Day (Today)'
                       : int === '1W'
                       ? 'Last 7 Days'
-                      : 'Last 30/31 Days'
+                      : int === '1M'
+                      ? 'Last 30/31 Days'
+                      : int === '3M'
+                      ? 'Last 3 Months'
+                      : int === '6M'
+                      ? 'Last 6 Months'
+                      : 'Last Year'
                   }
                 >
                   {int.toUpperCase()}
@@ -2601,7 +2764,7 @@ export default function ChartWidget({
 
                 return (
                   <g key={`candle-${i}`}>
-                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth="1.2" />
+                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth={wickStrokeWidth} />
                     <rect
                       x={xPos - candleWidth / 2}
                       y={topCandle}
@@ -2609,7 +2772,7 @@ export default function ChartWidget({
                       height={candleHeight}
                       fill={isUp ? 'black' : color}
                       stroke={color}
-                      strokeWidth="1.5"
+                      strokeWidth={candleStrokeWidth}
                       className="cursor-crosshair"
                     />
                   </g>
@@ -2674,7 +2837,7 @@ export default function ChartWidget({
                     key={`psar-${i}`}
                     cx={getPriceVolX(i)}
                     cy={getY(h.psar)}
-                    r="2"
+                    r={psarRadius}
                     fill={h.psarUp ? '#00ff00' : '#ff4444'}
                     opacity="0.9"
                   />
@@ -3001,8 +3164,8 @@ export default function ChartWidget({
               </linearGradient>
             </defs>
           </svg>
-          <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
+          <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
+            <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
               <span className="text-zinc-300">PRICE HISTORY</span>
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
@@ -3057,24 +3220,8 @@ export default function ChartWidget({
                 </div>
               )}
             </div>
-            {showPatterns &&
-              chartType === 'candle' &&
-              (hoveredPatterns.structural || hoveredPatterns.candlestick) && (
-                <div className="pointer-events-none absolute top-full left-0 right-0 mt-0.5 flex flex-wrap items-center gap-1.5 z-20">
-                  {hoveredPatterns.structural && (
-                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
-                      {formatPatternBadgeText(hoveredPatterns.structural.pattern)}
-                    </span>
-                  )}
-                  {hoveredPatterns.candlestick && (
-                    <span className="px-1.5 py-0.5 sm:py-0 sm:h-4 inline-flex items-center leading-tight sm:leading-none rounded text-xs font-bold whitespace-normal sm:whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45">
-                      {formatPatternBadgeText(hoveredPatterns.candlestick.pattern)}
-                    </span>
-                  )}
-                </div>
-              )}
-            {shouldShowYScaleIndicator(yZoomFactor) && (
-              <div className="flex items-center gap-2 shrink-0">
+            {isPriceYScaleVisible && (
+              <div ref={priceHeaderYScaleRef} className="flex items-center gap-2 shrink-0">
                 <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
                   Y-SCALE: {yZoomFactor.toFixed(2)}×
                 </span>
@@ -3084,6 +3231,40 @@ export default function ChartWidget({
                 >
                   <X size={11} />
                 </span>
+              </div>
+            )}
+            {hasHoveredPatternBadges && (
+              <div
+                data-pattern-hover-badges="true"
+                data-badge-layout={hoverBadgeLayout.mode}
+                style={{
+                  top: `${hoverBadgeLayout.topPx}px`,
+                  right: `${hoverBadgeLayout.rightPx}px`,
+                }}
+                className={`pointer-events-none absolute z-20 flex ${
+                  hoverBadgeLayout.mode === 'row'
+                    ? 'flex-row items-center gap-1.5'
+                    : 'flex-col items-end gap-0.5'
+                }`}
+              >
+                {structuralBadgeText && (
+                  <span
+                    ref={structuralBadgeRef}
+                    data-pattern-hover-badge="structural"
+                    className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45"
+                  >
+                    {structuralBadgeText}
+                  </span>
+                )}
+                {candlestickBadgeText && (
+                  <span
+                    ref={candlestickBadgeRef}
+                    data-pattern-hover-badge="candlestick"
+                    className="px-1.5 h-4 inline-flex items-center leading-none rounded text-xs font-bold whitespace-nowrap shrink-0 bg-[#120418]/90 text-[#e879f9] border border-[#e879f9]/45"
+                  >
+                    {candlestickBadgeText}
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -3281,9 +3462,9 @@ export default function ChartWidget({
                       y={barY}
                       width={priceVolBarWidth}
                       height={barH}
-                      fill={isGreen ? 'rgba(0, 255, 0, 0.15)' : 'rgba(255, 68, 68, 0.15)'}
+                      fill={isGreen ? `rgba(0, 255, 0, ${volFillAlpha})` : `rgba(255, 68, 68, ${volFillAlpha})`}
                       stroke={isGreen ? '#00ff00' : '#ff4444'}
-                      strokeWidth="0.8"
+                      strokeWidth={volStrokeWidth}
                     />
                   );
                 })}
@@ -3293,7 +3474,7 @@ export default function ChartWidget({
                     d={generatePriceVolSeriesPath((b) => b.volMa, getVolY)}
                     fill="none"
                     stroke="#ff9900"
-                    strokeWidth="1.4"
+                    strokeWidth={scaleLineStroke(1.4)}
                     opacity="0.9"
                   />
                 )}
@@ -3603,7 +3784,7 @@ export default function ChartWidget({
                   d={rsiList.map((val, i) => `${i === 0 ? 'M' : 'L'}${getX(i)},${getRsiY(val)}`).join(' ')}
                   fill="none"
                   stroke="#9b59b6"
-                  strokeWidth="1.5"
+                  strokeWidth={scaleLineStroke(1.5)}
                   strokeLinejoin="round"
                 />
               </g>
@@ -3862,14 +4043,14 @@ export default function ChartWidget({
                   d={generateMacdSeriesPath((b) => b.macd)}
                   fill="none"
                   stroke="#38bdf8"
-                  strokeWidth="1.4"
+                  strokeWidth={scaleLineStroke(1.4)}
                 />
                 <path
                   data-macd-signal-line="true"
                   d={generateMacdSeriesPath((b) => b.macdSignal)}
                   fill="none"
                   stroke="#ff9900"
-                  strokeWidth="1.3"
+                  strokeWidth={scaleLineStroke(1.3)}
                 />
               </g>
 
@@ -4077,13 +4258,13 @@ export default function ChartWidget({
                 d={generateSeriesPath((b) => b.stochK, getStochY)}
                 fill="none"
                 stroke="#22d3ee"
-                strokeWidth="1.4"
+                strokeWidth={scaleLineStroke(1.4)}
               />
               <path
                 d={generateSeriesPath((b) => b.stochD, getStochY)}
                 fill="none"
                 stroke="#f97316"
-                strokeWidth="1.2"
+                strokeWidth={scaleLineStroke(1.2)}
                 strokeDasharray="3,2"
               />
               {renderPanelHoverStripes('stoch')}
@@ -4155,7 +4336,7 @@ export default function ChartWidget({
                 d={generateSeriesPath((b) => b.cci, getCciY)}
                 fill="none"
                 stroke="#a3e635"
-                strokeWidth="1.4"
+                strokeWidth={scaleLineStroke(1.4)}
               />
               {renderPanelHoverStripes('cci')}
             </svg>
@@ -4223,21 +4404,21 @@ export default function ChartWidget({
                 d={generateSeriesPath((b) => b.plusDi, getAdxY)}
                 fill="none"
                 stroke="#00ff00"
-                strokeWidth="1.1"
+                strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
               <path
                 d={generateSeriesPath((b) => b.minusDi, getAdxY)}
                 fill="none"
                 stroke="#ff4444"
-                strokeWidth="1.1"
+                strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
               <path
                 d={generateSeriesPath((b) => b.adx, getAdxY)}
                 fill="none"
                 stroke="#e4e4e7"
-                strokeWidth="1.5"
+                strokeWidth={scaleLineStroke(1.5)}
               />
               {renderPanelHoverStripes('adx')}
             </svg>
@@ -4343,7 +4524,7 @@ export default function ChartWidget({
                   d={generateSeriesPath((b) => b.atr, getAtrY)}
                   fill="none"
                   stroke="#f59e0b"
-                  strokeWidth="1.5"
+                  strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
 
@@ -4544,7 +4725,7 @@ export default function ChartWidget({
                   d={generateSeriesPath((b) => b.obv, getObvY)}
                   fill="none"
                   stroke="#06b6d4"
-                  strokeWidth="1.5"
+                  strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
 
@@ -4700,7 +4881,7 @@ export default function ChartWidget({
                 d={generateSeriesPath((b) => b.roc, getRocY)}
                 fill="none"
                 stroke="#ec4899"
-                strokeWidth="1.5"
+                strokeWidth={scaleLineStroke(1.5)}
               />
               {renderPanelHoverStripes('roc')}
             </svg>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { DetectionBar } from '../utils/detectionSeries';
+import type { ChartInterval, DetectionBar } from '../utils/detectionSeries';
 import {
   getCachedMarketHistory,
   setCachedMarketHistory,
@@ -23,7 +23,7 @@ export interface UseDetectionBarsResult {
  */
 export function useDetectionBars(
   symbol: string,
-  interval: string,
+  interval: ChartInterval | string,
   isEnabled: boolean
 ): UseDetectionBarsResult {
   const sym = symbol ? symbol.toUpperCase().trim() : '';

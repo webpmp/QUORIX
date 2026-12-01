@@ -13,6 +13,50 @@ export type DetectionBar = {
 
 export type DisplayBar = StockData['history'][number];
 
+export const CHART_INTERVALS = [
+  '5m',
+  '15m',
+  '30m',
+  '1h',
+  '1D',
+  '1W',
+  '1M',
+  '3M',
+  '6M',
+  '1Y',
+] as const;
+
+export type ChartInterval = (typeof CHART_INTERVALS)[number];
+
+export const CHART_INTERVAL_STORAGE_KEY = 'quorix_gp_interval_v1';
+
+const VALID_CHART_INTERVAL_SET = new Set<string>(CHART_INTERVALS);
+
+export function isValidChartInterval(value: unknown): value is ChartInterval {
+  return typeof value === 'string' && VALID_CHART_INTERVAL_SET.has(value);
+}
+
+export function loadSavedChartInterval(fallback: ChartInterval = '1h'): ChartInterval {
+  try {
+    const raw = localStorage.getItem(CHART_INTERVAL_STORAGE_KEY);
+    if (isValidChartInterval(raw)) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors (e.g. SSR or restricted storage)
+  }
+  return fallback;
+}
+
+export function saveChartInterval(interval: ChartInterval): void {
+  if (!isValidChartInterval(interval)) return;
+  try {
+    localStorage.setItem(CHART_INTERVAL_STORAGE_KEY, interval);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
  * Options for configuring detection bar extraction and filtering.
  */
@@ -50,6 +94,9 @@ export const INTERVAL_SECONDS: Record<string, number> = {
   '1D': 24 * 60 * 60,
   '1W': 7 * 24 * 60 * 60,
   '1M': 31 * 24 * 60 * 60,
+  '3M': 24 * 60 * 60,
+  '6M': 24 * 60 * 60,
+  '1Y': 24 * 60 * 60,
 };
 
 /**

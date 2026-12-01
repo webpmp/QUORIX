@@ -38,7 +38,7 @@ The QUORIX terminal interface is organized into 15 dedicated modules, accessible
 |---|---|---|
 | `ASK` | [Ask QUORIX](docs/modules.md#1-ask-quorix-ask) | AI financial and macro analyst assistant powered by Google Gemini with live Search Grounding (legacy alias: `BWRITE`). |
 | `NEWS` | [News Hub](docs/modules.md#2-news-hub-news) | Multi-source real-time financial news stream combining Yahoo Finance, NYT Business, NewsAPI, and NewsData.io. |
-| `GP` | [Graph Price](docs/modules.md#3-graph-price-gp) | Interactive OHLCV charts with live previous-close change readout, technical studies, automated candlestick & structural chart pattern recognition, terminal glossary modal, company logos, and SEC Forms 3, 4, and 5 insider ownership reports. |
+| `GP` | [Graph Price](docs/modules.md#3-graph-price-gp) | Interactive OHLCV charts (`5M`–`1Y` timeframes, including unsampled daily `3M`/`6M`/`1Y` views) with live previous-close change readout, technical studies, automated candlestick & structural chart pattern recognition, terminal glossary modal, company logos, and SEC Forms 3, 4, and 5 insider ownership reports. |
 | `CORR` | [Correlation Analyzer](docs/modules.md#4-correlation-analyzer-corr) | Multi-asset correlation matrix and pairwise relationship analyzer to evaluate co-movement and diversification boundaries. |
 | `PRM` | [Portfolio Risk Monitor](docs/modules.md#5-portfolio-risk-monitor-prm) | Institutional-grade portfolio risk decomposition, GICS sector/industry exposure, and downside shock stress-testing. |
 | `HP` | [Historical Pricing](docs/modules.md#6-historical-pricing-hp) | Tabular archive of historical OHLCV pricing, intraday bars, company logos, volume analysis, and earnings reporting dates. |

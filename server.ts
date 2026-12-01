@@ -2843,6 +2843,40 @@ app.get("/api/market/earnings", async (req, res) => {
   }
 });
 
+export const MARKET_HISTORY_INTERVAL_MAP: Record<
+  string,
+  { yfInterval: string; yfRange: string; windowSeconds: number; todayOnly: boolean; maxBars: number; evenlySample: boolean }
+> = {
+  "5m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 5 * 60, todayOnly: true, maxBars: 10, evenlySample: true },
+  "15m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 15 * 60, todayOnly: true, maxBars: 20, evenlySample: true },
+  "30m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 30 * 60, todayOnly: true, maxBars: 35, evenlySample: true },
+  "1h": { yfInterval: "2m", yfRange: "5d", windowSeconds: 60 * 60, todayOnly: true, maxBars: 35, evenlySample: true },
+  "1D": { yfInterval: "15m", yfRange: "5d", windowSeconds: 24 * 60 * 60, todayOnly: true, maxBars: 42, evenlySample: true },
+  "1W": { yfInterval: "1h", yfRange: "1mo", windowSeconds: 7 * 24 * 60 * 60, todayOnly: false, maxBars: 48, evenlySample: true },
+  "1M": { yfInterval: "1d", yfRange: "6mo", windowSeconds: 31 * 24 * 60 * 60, todayOnly: false, maxBars: 35, evenlySample: true },
+  "3M": { yfInterval: "1d", yfRange: "1y", windowSeconds: 92 * 24 * 60 * 60, todayOnly: false, maxBars: 100, evenlySample: false },
+  "6M": { yfInterval: "1d", yfRange: "1y", windowSeconds: 183 * 24 * 60 * 60, todayOnly: false, maxBars: 160, evenlySample: false },
+  "1Y": { yfInterval: "1d", yfRange: "2y", windowSeconds: 366 * 24 * 60 * 60, todayOnly: false, maxBars: 270, evenlySample: false },
+};
+
+// Detection series configurations: un-sampled contiguous bars at the SAME granularity as the displayed candles.
+// 5m/15m/30m -> 1m; 1h -> 2m; 1D -> 15m; 1W -> 60m; 1M/3M/6M/1Y -> 1d daily bars (containing every displayed bar + >=30 warmup bars, capped <= 320).
+export const MARKET_HISTORY_DETECTION_MAP: Record<
+  string,
+  { yfInterval: string; yfRange: string; bucketSec: number; targetBars: number }
+> = {
+  "5m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+  "15m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+  "30m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
+  "1h": { yfInterval: "2m", yfRange: "5d", bucketSec: 120, targetBars: 180 },
+  "1D": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
+  "1W": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
+  "1M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
+  "3M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
+  "6M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 220 },
+  "1Y": { yfInterval: "1d", yfRange: "2y", bucketSec: 24 * 60 * 60, targetBars: 320 },
+};
+
 // Real OHLCV history endpoint via Yahoo Finance for GP multi-interval charts and HP expanded hourly archive
 app.get("/api/market/history", async (req, res) => {
   try {
@@ -3277,38 +3311,9 @@ app.get("/api/market/history", async (req, res) => {
       }
     }
 
-    const intervalMap: Record<
-      string,
-      { yfInterval: string; yfRange: string; windowSeconds: number; todayOnly: boolean; maxBars: number }
-    > = {
-      "5m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 5 * 60, todayOnly: true, maxBars: 10 },
-      "15m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 15 * 60, todayOnly: true, maxBars: 20 },
-      "30m": { yfInterval: "1m", yfRange: "5d", windowSeconds: 30 * 60, todayOnly: true, maxBars: 35 },
-      "1h": { yfInterval: "2m", yfRange: "5d", windowSeconds: 60 * 60, todayOnly: true, maxBars: 35 },
-      "1D": { yfInterval: "15m", yfRange: "5d", windowSeconds: 24 * 60 * 60, todayOnly: true, maxBars: 42 },
-      "1W": { yfInterval: "1h", yfRange: "1mo", windowSeconds: 7 * 24 * 60 * 60, todayOnly: false, maxBars: 48 },
-      "1M": { yfInterval: "1d", yfRange: "6mo", windowSeconds: 31 * 24 * 60 * 60, todayOnly: false, maxBars: 35 },
-    };
-
-    // Detection series configurations: un-sampled contiguous bars at the SAME granularity as the displayed candles (120-180 bars)
-    // 5m view -> 1-minute bars; 15m view -> 1-minute bars; 30m view -> 1-minute bars; 1h view -> 2-minute bars;
-    // 1D view -> 15-minute bars; 1W view -> 1-hour (60m) bars; 1M view -> 1-day daily bars.
-    const detectionIntervalMap: Record<
-      string,
-      { yfInterval: string; yfRange: string; bucketSec: number; targetBars: number }
-    > = {
-      "5m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
-      "15m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
-      "30m": { yfInterval: "1m", yfRange: "1d", bucketSec: 60, targetBars: 180 },
-      "1h": { yfInterval: "2m", yfRange: "5d", bucketSec: 120, targetBars: 180 },
-      "1D": { yfInterval: "15m", yfRange: "1mo", bucketSec: 15 * 60, targetBars: 180 },
-      "1W": { yfInterval: "60m", yfRange: "3mo", bucketSec: 60 * 60, targetBars: 180 },
-      "1M": { yfInterval: "1d", yfRange: "1y", bucketSec: 24 * 60 * 60, targetBars: 180 },
-    };
-
     const cfg = isDetection
-      ? detectionIntervalMap[interval] || detectionIntervalMap["1h"]
-      : intervalMap[interval] || intervalMap["1h"];
+      ? MARKET_HISTORY_DETECTION_MAP[interval] || MARKET_HISTORY_DETECTION_MAP["1h"]
+      : MARKET_HISTORY_INTERVAL_MAP[interval] || MARKET_HISTORY_INTERVAL_MAP["1h"];
 
     const fetchChartForSymbol = async (targetYfSymbol: string) => {
       const yfUrl = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(targetYfSymbol)}?interval=${cfg.yfInterval}&range=${cfg.yfRange}&events=splits`;
@@ -3364,7 +3369,9 @@ app.get("/api/market/history", async (req, res) => {
     let dataNotice: string | null = null;
     let recoveredCount = 0;
 
-    if (interval === "1M") {
+    const isDailyInterval = interval === "1M" || interval === "3M" || interval === "6M" || interval === "1Y";
+
+    if (isDailyInterval) {
       // Check if primary daily bars are incomplete/missing near regularMarketTime
       const rawTimestamps: number[] = Array.isArray(result.timestamp) ? result.timestamp : [];
       const quote = result.indicators?.quote?.[0] || {};
@@ -3440,6 +3447,7 @@ app.get("/api/market/history", async (req, res) => {
       // 1. Extract raw continuous bars (extractYahooBars returns newest first)
       const rawDetectionBars = extractYahooBars(result, interval, {
         preserveAll: true,
+        supplementalBars: interval === "1M" ? undefined : supplementalBars,
       });
 
       // 2. Sort strictly chronologically (oldest first)
@@ -3475,12 +3483,12 @@ app.get("/api/market/history", async (req, res) => {
       windowSeconds: (cfg as any).windowSeconds,
       todayOnly: (cfg as any).todayOnly,
       maxBars: (cfg as any).maxBars,
-      evenlySample: true,
+      evenlySample: (cfg as any).evenlySample ?? true,
       supplementalBars,
     });
 
     // Check final staleness against the latest surviving bar returned
-    if (history.length > 0 && interval === "1M" && dataQuality !== 'recovered') {
+    if (history.length > 0 && isDailyInterval && dataQuality !== 'recovered') {
       const latestBarTs = history[0].timestamp; // newest is at index 0
       const anchorTs = resolveHistoricalWindowAnchorTimestamp(result, Math.floor(Date.now() / 1000));
       if (anchorTs && isHistoricalDataStale(latestBarTs, anchorTs, tz)) {

@@ -38,8 +38,16 @@ export interface StructuralPatternConfig {
   trendLookback: number;
   /** Preceding trend minimum net close move in ATR(14) multiples (default: 1.0, shared with candlestick config) */
   trendAtrMultiplier: number;
+  /** Minimum bar separation between consecutive opposite-type pivots in zigzag and structural key points (default: 3) */
+  minBarsBetweenPivots: number;
   /** Minimum bar separation between consecutive same-type peaks/troughs in Double/Triple Top/Bottom (default: 4) */
   minBarsBetween: number;
+  /** Minimum total bar span from first key pivot to last key pivot per structural family */
+  minPatternSpanBars: {
+    double: number;
+    triple: number;
+    headAndShoulders: number;
+  };
   /** Minimum vertical depth from peaks/troughs to intervening neckline pivot in ATR(14) multiples (default: 1.5) */
   minDepthAtr: number;
   /** Minimum head excess beyond BOTH shoulders in Head & Shoulders / Inverse, in ATR(14) multiples (default: 0.5) */
@@ -63,7 +71,13 @@ export const DEFAULT_STRUCTURAL_CONFIG: StructuralPatternConfig = {
   levelToleranceAtr: 0.5,
   trendLookback: 5,
   trendAtrMultiplier: 1.0,
+  minBarsBetweenPivots: 3,
   minBarsBetween: 4,
+  minPatternSpanBars: {
+    double: 10,
+    triple: 10,
+    headAndShoulders: 14,
+  },
   minDepthAtr: 1.5,
   headMinExcessAtr: 0.5,
   shoulderMaxDiffFraction: 0.35,
@@ -224,9 +238,9 @@ export function findPivots(
         pivots[pivots.length - 1] = cand;
       }
     } else {
-      // Opposite type: accept only if swing >= minSwingAtr * prior ATR(14)
+      // Opposite type: accept only if bar gap >= minBarsBetweenPivots and swing >= minSwingAtr * prior ATR(14)
       const swingSize = Math.abs(cand.price - last.price);
-      if (swingSize >= config.minSwingAtr * atr) {
+      if (cand.index - last.index >= config.minBarsBetweenPivots && swingSize >= config.minSwingAtr * atr) {
         pivots.push(cand);
       }
     }
@@ -326,8 +340,16 @@ export function detectDoubleTopBottom(
 
     if (p1.type !== p2.type || mid.type === p1.type) continue;
 
+    if (
+      mid.index - p1.index < config.minBarsBetweenPivots ||
+      p2.index - mid.index < config.minBarsBetweenPivots
+    ) {
+      continue;
+    }
+
     const span = p2.index - p1.index;
-    if (span < config.minBarsBetween || span > config.maxPatternSpanBars) continue;
+    const minSpan = Math.max(config.minBarsBetween, config.minPatternSpanBars.double);
+    if (span < minSpan || span > config.maxPatternSpanBars) continue;
 
     const atr = getStructuralAtr(bars, p2.index, config);
     if (atr === null || atr <= 0) continue;
@@ -439,9 +461,19 @@ export function detectTripleTopBottom(
     if (p1.type !== p2.type || p2.type !== p3.type) continue;
     if (v1.type === p1.type || v2.type === p1.type) continue;
 
+    if (
+      v1.index - p1.index < config.minBarsBetweenPivots ||
+      p2.index - v1.index < config.minBarsBetweenPivots ||
+      v2.index - p2.index < config.minBarsBetweenPivots ||
+      p3.index - v2.index < config.minBarsBetweenPivots
+    ) {
+      continue;
+    }
+
     if (p2.index - p1.index < config.minBarsBetween) continue;
     if (p3.index - p2.index < config.minBarsBetween) continue;
-    if (p3.index - p1.index > config.maxPatternSpanBars) continue;
+    const span = p3.index - p1.index;
+    if (span < config.minPatternSpanBars.triple || span > config.maxPatternSpanBars) continue;
 
     const atr = getStructuralAtr(bars, p3.index, config);
     if (atr === null || atr <= 0) continue;
@@ -556,7 +588,16 @@ export function detectHeadAndShoulders(
 
     if (ls.type !== head.type || head.type !== rs.type) continue;
     if (n1.type === ls.type || n2.type === ls.type) continue;
-    if (rs.index - ls.index > config.maxPatternSpanBars) continue;
+    if (
+      n1.index - ls.index < config.minBarsBetweenPivots ||
+      head.index - n1.index < config.minBarsBetweenPivots ||
+      n2.index - head.index < config.minBarsBetweenPivots ||
+      rs.index - n2.index < config.minBarsBetweenPivots
+    ) {
+      continue;
+    }
+    const span = rs.index - ls.index;
+    if (span < config.minPatternSpanBars.headAndShoulders || span > config.maxPatternSpanBars) continue;
 
     const atr = getStructuralAtr(bars, rs.index, config);
     if (atr === null || atr <= 0) continue;
@@ -688,6 +729,13 @@ export function detectRectangles(
 
     // Alternating 4-pivot sequence guarantees exactly 2 highs and 2 lows
     if (p0.type === p1.type || p1.type === p2.type || p2.type === p3.type) continue;
+    if (
+      p1.index - p0.index < config.minBarsBetweenPivots ||
+      p2.index - p1.index < config.minBarsBetweenPivots ||
+      p3.index - p2.index < config.minBarsBetweenPivots
+    ) {
+      continue;
+    }
 
     const width = p3.index - p0.index;
     if (width < config.minRectangleBars || width > config.maxPatternSpanBars) continue;
