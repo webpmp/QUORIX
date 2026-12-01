@@ -11,6 +11,7 @@ import {
   filterVisiblePatterns,
   findHoveredPattern,
   formatPatternBadgeText,
+  shouldDisplayPattern,
   DEFAULT_CANDLESTICK_CONFIG,
   type DetectedPattern,
   type ChartType,
@@ -585,8 +586,8 @@ export default function ChartWidget({
     const mapped: DisplayMappedPattern[] = [];
 
     for (const pat of detectedPatterns) {
-      // Minimum confidence cutoff: patterns below cutoff are not drawn on chart
-      if (pat.confidence < DEFAULT_CANDLESTICK_CONFIG.minConfidenceDisplayCutoff) {
+      // Display eligibility gate: enforces minConfidenceDisplayCutoff and explicit showDoji flag
+      if (!shouldDisplayPattern(pat, DEFAULT_CANDLESTICK_CONFIG)) {
         continue;
       }
 

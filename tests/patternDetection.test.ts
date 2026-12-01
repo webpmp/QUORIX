@@ -8,6 +8,8 @@ import {
   filterVisiblePatterns,
   findHoveredPattern,
   formatPatternBadgeText,
+  shouldDisplayPattern,
+  DEFAULT_CANDLESTICK_CONFIG,
   type CandlestickConfig,
   type DetectedPattern,
 } from '../src/utils/patternDetection';
@@ -710,4 +712,29 @@ test('Stage 1.9 Badge Text Formatter: returns complete unabridged string for lon
     assert.equal(formatted.includes('...'), false);
     assert.equal(formatted.includes('…'), false);
   }
+});
+
+test('Part C: showDoji config flag defaults false and gates Doji display eligibility', () => {
+  assert.equal(DEFAULT_CANDLESTICK_CONFIG.showDoji, false);
+
+  const dojiPattern = { key: 'doji', confidence: 0.48 };
+  const minFloorDoji = { key: 'doji', confidence: 0.35 };
+  const subFloorDoji = { key: 'doji', confidence: 0.30 };
+  const hammerPattern = { key: 'hammer', confidence: 0.75 };
+  const lowConfOther = { key: 'hammer', confidence: 0.48 };
+
+  // Default (showDoji: false): doji never draws, other patterns follow minConfidenceDisplayCutoff (0.50)
+  assert.equal(shouldDisplayPattern(dojiPattern, DEFAULT_CANDLESTICK_CONFIG), false);
+  assert.equal(shouldDisplayPattern(minFloorDoji, DEFAULT_CANDLESTICK_CONFIG), false);
+  assert.equal(shouldDisplayPattern(hammerPattern, DEFAULT_CANDLESTICK_CONFIG), true);
+  assert.equal(shouldDisplayPattern(lowConfOther, DEFAULT_CANDLESTICK_CONFIG), false);
+
+  // Explicit opt-in (showDoji: true): doji bypasses the 0.50 cutoff down to its 0.35 floor
+  const withDojiConfig: CandlestickConfig = { ...DEFAULT_CANDLESTICK_CONFIG, showDoji: true };
+  assert.equal(shouldDisplayPattern(dojiPattern, withDojiConfig), true);
+  assert.equal(shouldDisplayPattern(minFloorDoji, withDojiConfig), true);
+  assert.equal(shouldDisplayPattern(subFloorDoji, withDojiConfig), false);
+  // Non-doji patterns are still gated by minConfidenceDisplayCutoff
+  assert.equal(shouldDisplayPattern(lowConfOther, withDojiConfig), false);
+  assert.equal(shouldDisplayPattern(hammerPattern, withDojiConfig), true);
 });

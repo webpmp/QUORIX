@@ -51,6 +51,13 @@ export interface CandlestickConfig {
   soldiersMinBodyAtrRatio: number;
   /** Minimum confidence threshold required to display a pattern on the chart (default: 0.50) */
   minConfidenceDisplayCutoff: number;
+  /**
+   * Explicit opt-in flag controlling whether Doji patterns are drawn on the chart (default: false).
+   * Because Doji confidence is capped at 0.48 (below the general 0.50 display cutoff),
+   * setting `showDoji: true` deliberately bypasses `minConfidenceDisplayCutoff` for Doji
+   * (requiring only its internal minimum confidence floor of 0.35).
+   */
+  showDoji: boolean;
 }
 
 export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
@@ -70,6 +77,7 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   starMiddleMaxBodyRatio: 0.45,
   soldiersMinBodyAtrRatio: 0.35,
   minConfidenceDisplayCutoff: 0.50,
+  showDoji: false,
 };
 
 /**
@@ -621,6 +629,23 @@ export function detectCandlestickPatterns(
   }
 
   return patterns;
+}
+
+/**
+ * Determines whether a detected pattern is eligible to draw on the chart.
+ * - Doji is gated by the explicit `config.showDoji` flag (default false). When `showDoji` is true,
+ *   Doji deliberately bypasses `minConfidenceDisplayCutoff` (0.50) since its confidence is capped at 0.48,
+ *   requiring only its internal minimum confidence floor (>= 0.35).
+ * - All other patterns must meet `pattern.confidence >= config.minConfidenceDisplayCutoff`.
+ */
+export function shouldDisplayPattern(
+  pattern: Pick<DetectedPattern, 'key' | 'confidence'>,
+  config: Pick<CandlestickConfig, 'minConfidenceDisplayCutoff' | 'showDoji'> = DEFAULT_CANDLESTICK_CONFIG
+): boolean {
+  if (pattern.key === 'doji') {
+    return Boolean(config.showDoji) && pattern.confidence >= 0.35;
+  }
+  return pattern.confidence >= config.minConfidenceDisplayCutoff;
 }
 
 /**
