@@ -64,6 +64,8 @@ export interface StructuralPatternConfig {
   minRectangleHeightAtr: number;
   /** Maximum bars after the final pivot during which a breakout close can confirm the pattern (default: 20) */
   maxBreakoutLookaheadBars: number;
+  /** Maximum bars a forming pattern may persist after its last key point without confirming (default: 20) */
+  maxFormingBars: number;
   /** Maximum bar span from the first key pivot to the last key pivot of a structural pattern (default: 80) */
   maxPatternSpanBars: number;
   /** Maximum |drift| in ATR(14) multiples for a trendline to be classified as flat (default: 0.75) */
@@ -112,6 +114,7 @@ export const DEFAULT_STRUCTURAL_CONFIG: StructuralPatternConfig = {
   minRectangleBars: 8,
   minRectangleHeightAtr: 1.2,
   maxBreakoutLookaheadBars: 20,
+  maxFormingBars: 20,
   maxPatternSpanBars: 80,
   flatDriftAtr: 0.75,
   convergenceRatio: 0.7,
@@ -421,17 +424,24 @@ export function detectDoubleTopBottom(
     const invTol = config.levelToleranceAtr * atr;
     const maxScan = Math.min(bars.length - 1, p2.index + config.maxBreakoutLookaheadBars);
     let breakoutIndex: number | null = null;
+    let invalidated = false;
 
     for (let b = p2.confirmedAtIndex; b <= maxScan; b++) {
       const close = bars[b].close;
       if (isTop) {
-        if (close > Math.max(p1.price, p2.price) + invTol) break;
+        if (close > Math.max(p1.price, p2.price) + invTol) {
+          invalidated = true;
+          break;
+        }
         if (close < necklinePrice) {
           breakoutIndex = b;
           break;
         }
       } else {
-        if (close < Math.min(p1.price, p2.price) - invTol) break;
+        if (close < Math.min(p1.price, p2.price) - invTol) {
+          invalidated = true;
+          break;
+        }
         if (close > necklinePrice) {
           breakoutIndex = b;
           break;
@@ -439,7 +449,9 @@ export function detectDoubleTopBottom(
       }
     }
 
+    if (invalidated) continue;
     const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    if (status === 'forming' && bars.length - 1 - p2.index > config.maxFormingBars) continue;
     const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p2.confirmedAtIndex;
     const endIndex = breakoutIndex !== null ? breakoutIndex : p2.index;
 
@@ -545,17 +557,24 @@ export function detectTripleTopBottom(
     const invTol = config.levelToleranceAtr * atr;
     const maxScan = Math.min(bars.length - 1, p3.index + config.maxBreakoutLookaheadBars);
     let breakoutIndex: number | null = null;
+    let invalidated = false;
 
     for (let b = p3.confirmedAtIndex; b <= maxScan; b++) {
       const close = bars[b].close;
       if (isTop) {
-        if (close > maxExtreme + invTol) break;
+        if (close > maxExtreme + invTol) {
+          invalidated = true;
+          break;
+        }
         if (close < necklinePrice) {
           breakoutIndex = b;
           break;
         }
       } else {
-        if (close < minExtreme - invTol) break;
+        if (close < minExtreme - invTol) {
+          invalidated = true;
+          break;
+        }
         if (close > necklinePrice) {
           breakoutIndex = b;
           break;
@@ -563,7 +582,10 @@ export function detectTripleTopBottom(
       }
     }
 
+    if (invalidated) continue;
     const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    if (status === 'forming' && bars.length - 1 - p3.index > config.maxFormingBars) continue;
+    if (status === 'forming' && bars.length - 1 - p3.index > config.maxFormingBars) continue;
     const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p3.confirmedAtIndex;
     const endIndex = breakoutIndex !== null ? breakoutIndex : p3.index;
 
@@ -683,17 +705,24 @@ export function detectHeadAndShoulders(
     // Scan closed bars from rs.confirmedAtIndex for breakout beyond sloped neckline
     const maxScan = Math.min(bars.length - 1, rs.index + config.maxBreakoutLookaheadBars);
     let breakoutIndex: number | null = null;
+    let invalidated = false;
     for (let b = rs.confirmedAtIndex; b <= maxScan; b++) {
       const close = bars[b].close;
       const neckAtB = evaluateLineAtIndex(n1, n2, b);
       if (isTop) {
-        if (close > head.price) break;
+        if (close > head.price) {
+          invalidated = true;
+          break;
+        }
         if (close < neckAtB) {
           breakoutIndex = b;
           break;
         }
       } else {
-        if (close < head.price) break;
+        if (close < head.price) {
+          invalidated = true;
+          break;
+        }
         if (close > neckAtB) {
           breakoutIndex = b;
           break;
@@ -701,7 +730,9 @@ export function detectHeadAndShoulders(
       }
     }
 
+    if (invalidated) continue;
     const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    if (status === 'forming' && bars.length - 1 - rs.index > config.maxFormingBars) continue;
     const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : rs.confirmedAtIndex;
     const endIndex = breakoutIndex !== null ? breakoutIndex : rs.index;
     const neckAtEnd = evaluateLineAtIndex(n1, n2, endIndex);
@@ -841,6 +872,7 @@ export function detectRectangles(
     }
 
     const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    if (status === 'forming' && bars.length - 1 - p3.index > config.maxFormingBars) continue;
     const sentiment: PatternSentiment = breakoutIndex !== null ? breakoutSentiment : 'neutral';
     const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p3.confirmedAtIndex;
     const endIndex = breakoutIndex !== null ? breakoutIndex : p3.index;

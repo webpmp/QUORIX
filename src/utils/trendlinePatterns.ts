@@ -253,6 +253,9 @@ export function detectTrianglesAndWedges(
       }
 
       if (invalidated) continue;
+      if (status === 'forming' && bars.length - 1 - lastPivot.index > Math.max(10, Math.round(0.5 * span))) {
+        continue;
+      }
 
       const totalTouches = upperPivots.length + lowerPivots.length;
       const touchBonus = Math.min(0.18, (totalTouches - 4) * 0.045);
@@ -470,6 +473,9 @@ export function detectFlagsAndPennants(
       }
 
       if (invalidated) continue;
+      if (status === 'forming' && bars.length - 1 - lastPivot.index > Math.max(10, Math.round(0.5 * span))) {
+        continue;
+      }
 
       const totalTouches = upperPivots.length + lowerPivots.length;
       const touchBonus = Math.min(0.18, (totalTouches - 4) * 0.045);

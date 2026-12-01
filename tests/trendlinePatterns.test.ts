@@ -626,3 +626,36 @@ test('Prefix-invariance across all 9 trendline detectors', () => {
     }
   }
 });
+
+test('Stage 3.3: stale forming patterns expire after maxFormingBars, while confirmed patterns persist', () => {
+  const base = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 110, type: 'high' },
+    { offset: 4, price: 100, type: 'low' },
+    { offset: 8, price: 110, type: 'high' },
+    { offset: 12, price: 104, type: 'low' },
+    { offset: 16, price: 110, type: 'high' },
+    { offset: 19, price: 107, type: 'low' },
+  ]);
+  // Add 15 quiet bars (span = 19, maxForming = max(10, round(0.5*19)) = 10)
+  const staleBars = [...base];
+  for (let i = 0; i < 15; i++) {
+    staleBars.push(makeBar(base.length + i, 108, 109, 107.5, 108.5));
+  }
+  const staleRes = detectTrianglesAndWedges(staleBars, findPivots(staleBars)).filter(
+    (p) => p.key === 'ascending_triangle' && p.status === 'forming'
+  );
+  assert.equal(staleRes.length, 0, 'Stale forming ascending_triangle must expire');
+
+  // Confirmed pattern with 30 trailing bars must NOT expire
+  const confirmedBars = [
+    ...base,
+    makeBar(base.length, 109.5, 113.5, 109.0, 113.0),
+  ];
+  for (let i = 0; i < 30; i++) {
+    confirmedBars.push(makeBar(confirmedBars.length + i, 113, 114, 112, 113.5));
+  }
+  const confirmedRes = detectTrianglesAndWedges(confirmedBars, findPivots(confirmedBars)).filter(
+    (p) => p.key === 'ascending_triangle' && p.status === 'confirmed'
+  );
+  assert.ok(confirmedRes.length >= 1, 'Confirmed ascending_triangle must not expire');
+});
