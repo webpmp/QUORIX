@@ -15,10 +15,18 @@ import {
   computeLeftToRightStaggerPlan,
   computeTickerFeedSignature,
   decideIncomingFeedTransition,
+  DEFAULT_ENABLED_NEWS_SOURCES,
+  filterTickerNewsByEnabledSources,
+  getEnabledTickerSources,
+  getTickerEmptyStateMessage,
+  toggleTickerSource,
   type ConfiguredNewsSources,
+  type EnabledNewsSources,
   type NewsTickerSourceId,
   type NewsTickerTransitionPhase,
+  type SelectableNewsTickerSourceId,
   type TickerFeedSnapshot,
+  type TickerSourceErrors,
   type ViewportHorizontalBounds,
   type VisibleItemRect,
 } from '../utils/newsTickerTransition';
@@ -28,6 +36,7 @@ interface NewsTickerResponse {
   sources: string[];
   configuredSources?: ConfiguredNewsSources;
   activeSource?: NewsTickerSourceId;
+  sourceErrors?: TickerSourceErrors;
   isSimulated: boolean;
   data: NewsItem[];
   error?: string;
@@ -162,7 +171,11 @@ export default function NewsTicker() {
     newsdata: false,
   });
   const [activeSource, setActiveSource] = useState<NewsTickerSourceId>(null);
+  const [enabledSources, setEnabledSources] = useState<EnabledNewsSources>(
+    DEFAULT_ENABLED_NEWS_SOURCES
+  );
   const [isSimulated, setIsSimulated] = useState<boolean>(true);
+  const [sourceErrors, setSourceErrors] = useState<TickerSourceErrors | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -185,6 +198,7 @@ export default function NewsTicker() {
   const fetchRequestIdRef = React.useRef<number>(0);
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const isMountedRef = React.useRef<boolean>(true);
+  const enabledSourcesRef = React.useRef<EnabledNewsSources>(DEFAULT_ENABLED_NEWS_SOURCES);
   const viewportRef = React.useRef<HTMLDivElement | null>(null);
   const firstSequenceRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -377,6 +391,27 @@ export default function NewsTicker() {
 
   const fetchNews = React.useCallback(
     async (force = false, slot = getCurrentRotationSlot(), attempt = 0) => {
+      const selectedSources = getEnabledTickerSources(enabledSourcesRef.current);
+      if (selectedSources.length === 0) {
+        if (retryTimeoutRef.current) {
+          clearTimeout(retryTimeoutRef.current);
+          retryTimeoutRef.current = null;
+        }
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+          abortControllerRef.current = null;
+        }
+        pendingFeedRef.current = null;
+        clearTransitionScheduling();
+        setPhaseSync('scrolling');
+        setNews([]);
+        newsCountRef.current = 0;
+        displayedSigRef.current = '';
+        setActiveSource(null);
+        setLoading(false);
+        return;
+      }
+
       if (retryTimeoutRef.current) {
         clearTimeout(retryTimeoutRef.current);
         retryTimeoutRef.current = null;
@@ -398,6 +433,7 @@ export default function NewsTicker() {
         const params = new URLSearchParams({
           mode: 'rotate',
           slot: String(slot),
+          sources: selectedSources.join(','),
         });
         if (force) params.set('force', 'true');
         const response = await fetch(`/api/news/ticker?${params.toString()}`, {
@@ -437,7 +473,11 @@ export default function NewsTicker() {
 
         if (result.success && Array.isArray(result.data)) {
           setError(null);
-          const uniqueNews = deduplicateTickerNews(result.data);
+          setSourceErrors(result.sourceErrors);
+          const uniqueNews = filterTickerNewsByEnabledSources(
+            deduplicateTickerNews(result.data),
+            enabledSourcesRef.current
+          );
           syncNewsPaywallStatuses(uniqueNews);
 
           const nextSource: NewsTickerSourceId = result.activeSource ?? null;
@@ -484,7 +524,33 @@ export default function NewsTicker() {
         }
       }
     },
-    [scheduleIncomingFeed]
+    [scheduleIncomingFeed, clearTransitionScheduling, setPhaseSync]
+  );
+
+  const handleToggleSource = React.useCallback(
+    (sourceId: SelectableNewsTickerSourceId) => {
+      const nextEnabled = toggleTickerSource(enabledSourcesRef.current, sourceId);
+      enabledSourcesRef.current = nextEnabled;
+      setEnabledSources(nextEnabled);
+
+      // Immediately remove any currently displayed or pending headlines from disabled sources
+      pendingFeedRef.current = null;
+      setNews((prev) => {
+        const filtered = filterTickerNewsByEnabledSources(prev, nextEnabled);
+        newsCountRef.current = filtered.length;
+        if (filtered.length === 0) {
+          displayedSigRef.current = '';
+        }
+        return filtered;
+      });
+      if (!nextEnabled[sourceId] && activeSource === sourceId) {
+        setActiveSource(null);
+      }
+
+      // Always abort any in-flight request and immediately fetch with the updated source list
+      void fetchNews(true, getCurrentRotationSlot());
+    },
+    [activeSource, fetchNews]
   );
 
   useEffect(() => {
@@ -510,6 +576,27 @@ export default function NewsTicker() {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;
       }
+      const selectedSources = getEnabledTickerSources(enabledSourcesRef.current);
+      if (selectedSources.length === 0) {
+        if (retryTimeoutRef.current) {
+          clearTimeout(retryTimeoutRef.current);
+          retryTimeoutRef.current = null;
+        }
+        if (abortControllerRef.current) {
+          abortControllerRef.current.abort();
+          abortControllerRef.current = null;
+        }
+        pendingFeedRef.current = null;
+        clearTransitionScheduling();
+        setPhaseSync('scrolling');
+        setNews([]);
+        newsCountRef.current = 0;
+        displayedSigRef.current = '';
+        setActiveSource(null);
+        setLoading(false);
+        return;
+      }
+
       if (retryTimeoutRef.current) {
         clearTimeout(retryTimeoutRef.current);
         retryTimeoutRef.current = null;
@@ -627,12 +714,12 @@ export default function NewsTicker() {
           onClick={() => setIsPaused(!isPaused)}
           className={`text-black font-extrabold px-1.5 py-0.5 rounded-sm transition-all cursor-pointer ${
             isPaused
-              ? 'bg-[#e74c3c] hover:bg-[#ff4d4d]'
+              ? 'bg-zinc-500 hover:bg-zinc-400'
               : 'bg-[#ffaa00] hover:bg-[#ffbb22]'
           }`}
           title={isPaused ? 'Click to resume scrolling' : 'Click to pause scrolling'}
         >
-          NEWS TAPE {isPaused ? '⏸' : ''}
+          NEWS TAPE
         </button>
 
         {/* Source connection indicators */}
@@ -643,28 +730,39 @@ export default function NewsTicker() {
             { id: 'newsdata' as const, label: 'NEWSDATA.IO', active: configuredSources.newsdata, isApiKeySource: true },
             { id: 'yahoo' as const, label: 'YF', active: true, isApiKeySource: false },
           ].map((src) => {
-            const isCurrentFeed = src.active && activeSource === src.id;
+            const isEnabled = enabledSources[src.id];
+            const isCurrentFeed = src.active && isEnabled && activeSource === src.id;
             const tooltipPrefix = src.isApiKeySource ? `${src.label} API key` : 'Yahoo Finance';
             return (
-              <span
+              <button
                 key={src.id}
+                type="button"
+                disabled={!src.active}
+                aria-pressed={src.active ? isEnabled : undefined}
+                onClick={() => {
+                  if (src.active) handleToggleSource(src.id);
+                }}
                 className={`text-xs px-1 rounded-sm border transition-colors ${
                   !src.active
-                    ? 'bg-zinc-900 text-zinc-300 border-zinc-700/80'
+                    ? 'bg-zinc-900 text-zinc-300 border-zinc-700/80 cursor-default'
+                    : !isEnabled
+                    ? 'bg-zinc-900 text-zinc-500 border-zinc-700/80 hover:text-zinc-300 hover:border-zinc-500 cursor-pointer'
                     : isCurrentFeed
-                    ? 'bg-[#00ff00]/15 text-[#00ff00] border-[#00ff00] font-bold'
-                    : 'bg-[#1a1a1a] text-[#00ff00] border-[#00ff00]/30'
+                    ? 'bg-[#00ff00]/15 text-[#00ff00] border-[#00ff00] font-bold hover:bg-[#00ff00]/25 cursor-pointer'
+                    : 'bg-[#1a1a1a] text-[#00ff00] border-[#00ff00]/30 hover:border-[#00ff00]/60 cursor-pointer'
                 }`}
                 title={
                   !src.active
                     ? `${tooltipPrefix} not configured`
+                    : !isEnabled
+                    ? `${tooltipPrefix} disabled — click to enable`
                     : isCurrentFeed
-                    ? `${tooltipPrefix} active — currently sourcing ticker (rotates every 10 min)`
-                    : `${tooltipPrefix} active (rotates every 10 min)`
+                    ? `${tooltipPrefix} enabled — currently sourcing ticker (click to disable)`
+                    : `${tooltipPrefix} enabled — click to disable`
                 }
               >
                 {src.label}
-              </span>
+              </button>
             );
           })}
         </div>
@@ -692,14 +790,22 @@ export default function NewsTicker() {
             <span>NEWS WIRE ERROR: {error}. RE-SYNCHRONIZING...</span>
           </div>
         ) : news.length === 0 ? (
-          <div className="px-3 text-zinc-300 text-xs flex items-center gap-1.5 font-bold">
-            <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            <span>
-              {loading
-                ? 'CONNECTING LIVE NYT / NEWSAPI / NEWSDATA WIRE...'
-                : 'NO LIVE NEWS HEADLINES AVAILABLE — CHECK NEWS API KEYS IN SETT.'}
-            </span>
-          </div>
+          (() => {
+            const emptyState = getTickerEmptyStateMessage({
+              loading,
+              enabledSources,
+              configuredSources,
+              sourceErrors,
+            });
+            return (
+              <div className="px-3 text-zinc-300 text-xs flex items-center gap-1.5 font-bold">
+                {!emptyState.isAllDisabled && (
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                )}
+                <span>{emptyState.message}</span>
+              </div>
+            );
+          })()
         ) : (
           /* Double the items to make the marquee transition infinite and completely seamless */
           <div

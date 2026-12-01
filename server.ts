@@ -5,6 +5,11 @@ import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
+import {
+  filterRotationCandidates,
+  parseNewsdataRateLimit,
+  type NewsdataRateLimitInfo,
+} from "./src/utils/newsTickerTransition";
 import { enrichBarsWithStudies } from "./src/utils/technicalStudies";
 import {
   VALID_SECURITY_TYPES,
@@ -135,6 +140,7 @@ const apiCooldowns = {
   newsapi: 0,
   newsdata: 0,
 };
+let newsdataRateLimitState: NewsdataRateLimitInfo | null = null;
 const newsProviderCache: {
   nyt: { timestamp: number; items: any[] };
   newsapi: { timestamp: number; items: any[] };
@@ -5127,9 +5133,20 @@ app.get("/api/news/ticker", async (req, res) => {
         `https://newsdata.io/api/1/news?apikey=${encodeURIComponent(newsdataKey)}&category=business&language=en`
       );
       if (!r.ok) {
-        apiCooldowns.newsdata = Date.now() + 5 * 60 * 1000;
+        if (r.status === 429) {
+          const errBody = await r.json().catch(() => null);
+          const rateLimitInfo = parseNewsdataRateLimit(r.status, r.headers, errBody);
+          newsdataRateLimitState = rateLimitInfo;
+          apiCooldowns.newsdata =
+            rateLimitInfo.resetAtMs && rateLimitInfo.resetAtMs > Date.now()
+              ? rateLimitInfo.resetAtMs
+              : Date.now() + 5 * 60 * 1000;
+        } else {
+          apiCooldowns.newsdata = Date.now() + 5 * 60 * 1000;
+        }
         throw new Error(`Newsdata.io status ${r.status}`);
       }
+      newsdataRateLimitState = null;
       const data = await r.json();
       if (data && Array.isArray(data.results)) {
         const mapped = data.results.map((art: any, index: number) => ({
@@ -5223,13 +5240,21 @@ app.get("/api/news/ticker", async (req, res) => {
 
   try {
     if (rotateMode && !requestedTicker) {
-      const rotationCandidates: RotationSourceId[] = [...availableApiSources, "yahoo"];
-      const results = await Promise.all(
-        rotationCandidates.map(async (id) => ({
-          id,
-          items: await providerFetchers[id].fn(),
-        }))
+      const allRotationCandidates: RotationSourceId[] = [...availableApiSources, "yahoo"];
+      const rawSourcesQuery =
+        req.query.sources !== undefined ? String(req.query.sources) : undefined;
+      const rotationCandidates = filterRotationCandidates(
+        allRotationCandidates,
+        rawSourcesQuery
       );
+      const results = rotationCandidates.length > 0
+        ? await Promise.all(
+            rotationCandidates.map(async (id) => ({
+              id,
+              items: await providerFetchers[id].fn(),
+            }))
+          )
+        : [];
       const workingPool = results.filter((entry) => entry.items.length > 0);
       if (workingPool.length > 0) {
         const slot = Number.isFinite(parsedSlot)
@@ -5297,11 +5322,23 @@ app.get("/api/news/ticker", async (req, res) => {
       enrichedNewsSlice = finalNewsSlice;
     }
 
+    const sourceErrors =
+      newsdataRateLimitState?.isRateLimited && Date.now() < apiCooldowns.newsdata
+        ? {
+            newsdata: {
+              code: "rate_limit" as const,
+              resetAtMs: newsdataRateLimitState.resetAtMs,
+              limitType: newsdataRateLimitState.limitType,
+            },
+          }
+        : undefined;
+
     return res.json({
       success: true,
       sources: activeSources,
       configuredSources,
       activeSource: chosenRotationSource,
+      ...(sourceErrors ? { sourceErrors } : {}),
       isSimulated: false,
       data: enrichedNewsSlice
     });

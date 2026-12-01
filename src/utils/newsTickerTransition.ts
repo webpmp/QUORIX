@@ -199,3 +199,231 @@ export function decideIncomingFeedTransition(
 
   return 'start-fade-out';
 }
+
+export type SelectableNewsTickerSourceId = Exclude<NewsTickerSourceId, null>;
+
+export type EnabledNewsSources = Record<SelectableNewsTickerSourceId, boolean>;
+
+export const DEFAULT_ENABLED_NEWS_SOURCES: EnabledNewsSources = {
+  nyt: true,
+  news: true,
+  newsdata: true,
+  yahoo: true,
+};
+
+const ALL_SELECTABLE_SOURCES: readonly SelectableNewsTickerSourceId[] = [
+  'nyt',
+  'news',
+  'newsdata',
+  'yahoo',
+];
+
+export function isTickerSourceConfigured(
+  sourceId: SelectableNewsTickerSourceId,
+  configuredSources: ConfiguredNewsSources
+): boolean {
+  if (sourceId === 'yahoo') return true;
+  return Boolean(configuredSources[sourceId]);
+}
+
+export function getEnabledTickerSources(
+  enabledSources: EnabledNewsSources,
+  configuredSources?: ConfiguredNewsSources
+): SelectableNewsTickerSourceId[] {
+  return ALL_SELECTABLE_SOURCES.filter((id) => {
+    if (!enabledSources[id]) return false;
+    if (!configuredSources) return true;
+    return isTickerSourceConfigured(id, configuredSources);
+  });
+}
+
+export function toggleTickerSource(
+  enabledSources: EnabledNewsSources,
+  sourceId: SelectableNewsTickerSourceId
+): EnabledNewsSources {
+  return {
+    ...enabledSources,
+    [sourceId]: !enabledSources[sourceId],
+  };
+}
+
+export function mapNewsItemSourceToId(
+  source?: string
+): SelectableNewsTickerSourceId | null {
+  const normalized = (source || '').trim().toUpperCase();
+  if (!normalized) return null;
+  if (normalized.includes('NEW YORK TIMES') || normalized === 'NYT') return 'nyt';
+  if (normalized.includes('NEWSDATA')) return 'newsdata';
+  if (normalized.includes('NEWS API') || normalized === 'NEWSAPI' || normalized === 'NEWS') {
+    return 'news';
+  }
+  if (normalized.includes('YAHOO')) return 'yahoo';
+  return null;
+}
+
+export function filterTickerNewsByEnabledSources(
+  items: NewsItem[],
+  enabledSources: EnabledNewsSources
+): NewsItem[] {
+  return items.filter((item) => {
+    const sourceId = mapNewsItemSourceToId(item?.source);
+    if (!sourceId) return true;
+    return Boolean(enabledSources[sourceId]);
+  });
+}
+
+export function filterRotationCandidates<T extends SelectableNewsTickerSourceId>(
+  allCandidates: readonly T[],
+  rawSourcesQuery?: string
+): T[] {
+  if (rawSourcesQuery === undefined) {
+    return [...allCandidates];
+  }
+  const requested = new Set(
+    rawSourcesQuery
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
+  );
+  return allCandidates.filter((id) => requested.has(id));
+}
+
+export interface NewsdataRateLimitInfo {
+  isRateLimited: boolean;
+  resetAtMs: number | null;
+  limitType: 'rate' | 'quota' | 'unknown';
+}
+
+export function parseNewsdataRateLimit(
+  status: number,
+  headers: { get(name: string): string | null },
+  body?: unknown,
+  nowMs: number = Date.now()
+): NewsdataRateLimitInfo {
+  if (status !== 429) {
+    return { isRateLimited: false, resetAtMs: null, limitType: 'unknown' };
+  }
+
+  let resetAtMs: number | null = null;
+  const retryAfter = headers.get('retry-after');
+  if (retryAfter) {
+    const trimmed = retryAfter.trim();
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      resetAtMs = nowMs + seconds * 1000;
+    } else {
+      const parsedDate = Date.parse(trimmed);
+      if (Number.isFinite(parsedDate) && parsedDate > nowMs) {
+        resetAtMs = parsedDate;
+      }
+    }
+  }
+
+  if (resetAtMs === null) {
+    const resetHeader = headers.get('x-ratelimit-reset');
+    if (resetHeader) {
+      const numericReset = Number(resetHeader.trim());
+      if (Number.isFinite(numericReset) && numericReset > 0) {
+        const candidateMs = numericReset < 1e12 ? numericReset * 1000 : numericReset;
+        if (candidateMs > nowMs) {
+          resetAtMs = candidateMs;
+        }
+      }
+    }
+  }
+
+  const bodyObj = body && typeof body === 'object' ? (body as Record<string, any>) : null;
+  const rawMsg = String(
+    bodyObj?.results?.message || bodyObj?.message || bodyObj?.results?.code || ''
+  ).toLowerCase();
+
+  let limitType: 'rate' | 'quota' | 'unknown' = 'unknown';
+  if (rawMsg.includes('quota') || rawMsg.includes('credit') || rawMsg.includes('daily')) {
+    limitType = 'quota';
+  } else if (rawMsg.includes('rate') || rawMsg.includes('too many')) {
+    limitType = 'rate';
+  }
+
+  return {
+    isRateLimited: true,
+    resetAtMs,
+    limitType,
+  };
+}
+
+export function formatNewsdataRateLimitMessage(
+  rateLimit: { resetAtMs: number | null; limitType?: 'rate' | 'quota' | 'unknown' },
+  nowMs: number = Date.now()
+): string {
+  if (
+    typeof rateLimit.resetAtMs === 'number' &&
+    Number.isFinite(rateLimit.resetAtMs) &&
+    rateLimit.resetAtMs > nowMs
+  ) {
+    const formattedTime = new Date(rateLimit.resetAtMs).toLocaleTimeString([], {
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+    const prefix =
+      rateLimit.limitType === 'quota'
+        ? 'NEWSDATA.IO HEADLINE LIMIT REACHED'
+        : 'NEWSDATA.IO USAGE LIMIT REACHED';
+    return `${prefix}. TRY AGAIN AT ${formattedTime}.`;
+  }
+
+  return 'NEWSDATA.IO USAGE LIMIT REACHED. RESET TIME UNAVAILABLE.';
+}
+
+export interface TickerSourceErrors {
+  newsdata?: {
+    code: 'rate_limit';
+    resetAtMs: number | null;
+    limitType?: 'rate' | 'quota' | 'unknown';
+  };
+}
+
+export function getTickerEmptyStateMessage(params: {
+  loading: boolean;
+  enabledSources: EnabledNewsSources;
+  configuredSources: ConfiguredNewsSources;
+  sourceErrors?: TickerSourceErrors;
+  nowMs?: number;
+}): { message: string; isAllDisabled: boolean } {
+  if (params.loading) {
+    return {
+      message: 'CONNECTING LIVE NYT / NEWSAPI / NEWSDATA WIRE...',
+      isAllDisabled: false,
+    };
+  }
+
+  const enabledConfigured = getEnabledTickerSources(
+    params.enabledSources,
+    params.configuredSources
+  );
+  if (enabledConfigured.length === 0) {
+    return {
+      message: 'CLICK A NEWS SOURCE TO SEE LATEST HEADLINES.',
+      isAllDisabled: true,
+    };
+  }
+
+  if (
+    params.enabledSources.newsdata &&
+    params.configuredSources.newsdata &&
+    params.sourceErrors?.newsdata?.code === 'rate_limit'
+  ) {
+    return {
+      message: formatNewsdataRateLimitMessage(
+        params.sourceErrors.newsdata,
+        params.nowMs
+      ),
+      isAllDisabled: false,
+    };
+  }
+
+  return {
+    message: 'NO LIVE NEWS HEADLINES AVAILABLE — CHECK NEWS API KEYS IN SETT.',
+    isAllDisabled: false,
+  };
+}
