@@ -176,7 +176,8 @@ export const NewsCard: React.FC<NewsCardProps> = ({
             {relatedTickers.map((t, tIdx) => (
               <React.Fragment key={t}>
                 {tIdx > 0 && <span className="text-zinc-300">, </span>}
-                <span
+                <button
+                  type="button"
                   onClick={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
@@ -184,10 +185,11 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                       onSelectTicker(t);
                     }
                   }}
-                  className="text-[#3498db] hover:text-[#00ff00] hover:underline cursor-pointer font-bold"
+                  aria-label={`Filter news by ${t}`}
+                  className="bg-transparent border-0 p-0 text-[#3498db] hover:text-[#00ff00] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00ff00] focus-visible:text-[#00ff00] focus-visible:underline rounded-xs cursor-pointer font-bold"
                 >
                   {t}
-                </span>
+                </button>
               </React.Fragment>
             ))}
           </div>

@@ -335,12 +335,10 @@ export default function App() {
     DEFAULT_TRACKED_TICKERS.forEach((sym) => fetchLiveQuote(sym, true, false));
   };
 
-  // Submit terminal CLI input parser
-  const handleCommandSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentCommand.trim()) return;
-
-    const rawCommand = currentCommand.trim();
+  // Execute a terminal command string
+  const executeCommand = (commandInput: string) => {
+    const rawCommand = commandInput.trim();
+    if (!rawCommand) return;
     setCommandError(null);
 
     const parsed = parseCommandLineInput(rawCommand);
@@ -515,6 +513,12 @@ export default function App() {
       const len = formatted.length;
       terminalInput.setSelectionRange(len, len);
     }
+  };
+
+  // Submit terminal CLI input parser
+  const handleCommandSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    executeCommand(currentCommand);
   };
 
   // Keep search input prepopulated when on NEWS HUB, GRAPH PRICE, HISTORICAL PRICING, INSTITUTIONAL ACTIVITY, POLYMARKET SCREENER, SECURITY ANALYTICS, ANALYST RECS, or CURRENCIES with active ticker/currency
@@ -701,6 +705,12 @@ export default function App() {
             handleSelectTicker(ticker);
             if (activeScreen !== 'NEWS' && activeScreen !== 'INST' && activeScreen !== 'POLY' && activeScreen !== 'DES') {
               setActiveScreen('GP');
+            }
+          }}
+          onFilterNewsTicker={(ticker) => {
+            const sym = ticker.trim().toUpperCase();
+            if (sym) {
+              executeCommand(`NEWS ${sym}`);
             }
           }}
           pendingAiQuery={pendingAiQuery}

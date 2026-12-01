@@ -70,6 +70,7 @@ interface WorkspaceProps {
   onExecuteCommand: (cmd: string) => void;
   onSelectScreen?: (screenCode: string) => void;
   onSelectTicker?: (ticker: string) => void;
+  onFilterNewsTicker?: (ticker: string) => void;
   pendingAiQuery?: { id: number; text: string } | null;
   onClearPendingAiQuery?: () => void;
   askPrefillPrompt?: { id: number; text: string } | null;
@@ -315,6 +316,7 @@ export default function Workspace({
   onExecuteCommand,
   onSelectScreen,
   onSelectTicker,
+  onFilterNewsTicker,
   pendingAiQuery,
   onClearPendingAiQuery,
   askPrefillPrompt,
@@ -1895,7 +1897,7 @@ export default function Workspace({
                       item={item}
                       showTickers={true}
                       relatedTickers={relatedTickers}
-                      onSelectTicker={onSelectTicker}
+                      onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
                     />
                   );
                 })}

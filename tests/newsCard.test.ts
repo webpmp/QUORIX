@@ -28,6 +28,10 @@ const defaultHtml = renderToStaticMarkup(
 assert.ok(defaultHtml.includes('border-t border-[#151515]'), 'Expected border-t divider when showTickers=true');
 assert.ok(defaultHtml.includes('AAPL') && defaultHtml.includes('TSM') && defaultHtml.includes('NVDA'), 'Expected ticker chips to render');
 assert.ok(defaultHtml.includes('text-[#3498db]'), 'Expected ticker chip styling class');
+assert.ok(defaultHtml.includes('<button type="button"'), 'Expected ticker chips to render as accessible buttons');
+assert.ok(defaultHtml.includes('aria-label="Filter news by AAPL"'), 'Expected accessible aria-label on ticker button');
+assert.ok(defaultHtml.includes('focus-visible:ring-1'), 'Expected keyboard focus-visible treatment on ticker button');
+assert.ok(defaultHtml.includes('href="https://bloomberg.com/news/articles/apple-chip"'), 'Expected headline link to remain intact');
 console.log('✓ (a) Default showTickers=true renders footer and ticker chips');
 
 // (b) with showTickers false, there is no footer, no chips, and no border-t divider
