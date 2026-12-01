@@ -5,6 +5,7 @@ import {
   findPivots,
   detectDoubleTopBottom,
   detectTripleTopBottom,
+  detectHeadAndShoulders,
   dedupeStructuralPatterns,
   areLevelsWithinTolerance,
   evaluateLineAtIndex,
@@ -453,4 +454,109 @@ test('Part E2/F: Triple Top & Triple Bottom positive, near-misses, precedence ov
   const tb = tbRes.find((p) => p.key === 'triple_bottom');
   assert.ok(tb && tb.status === 'confirmed' && tb.sentiment === 'bullish' && tb.confirmedAtIndex === tbBreakIdx);
   assertPrefixInvariance(tbBars, runTT, 'Triple Bottom');
+});
+
+function buildHeadAndShouldersBars(opts?: {
+  uptrend?: boolean;
+  lsHigh?: number;
+  n1Low?: number;
+  headHigh?: number;
+  n2Low?: number;
+  rsHigh?: number;
+  breakNeckline?: boolean;
+}): { bars: DetectionBar[]; breakoutIdx: number | null; rsIdx: number } {
+  const uptrend = opts?.uptrend ?? true;
+  const lsHigh = opts?.lsHigh ?? 120.0;
+  const n1Low = opts?.n1Low ?? 112.0;
+  const headHigh = opts?.headHigh ?? 126.0;
+  const n2Low = opts?.n2Low ?? 113.0; // slightly upward-sloped neckline!
+  const rsHigh = opts?.rsHigh ?? 120.5;
+  const breakNeckline = opts?.breakNeckline ?? true;
+
+  const bars = uptrend
+    ? buildWarmupBars(16, 100, 1.1, 0.7)
+    : buildWarmupBars(16, 117, 0.0, 0.7);
+
+  appendLeg(bars, lsHigh - 0.5, 2, 0.4, { high: lsHigh });
+  appendLeg(bars, n1Low + 0.5, 4, 0.4, { low: n1Low });
+  appendLeg(bars, headHigh - 0.5, 4, 0.4, { high: headHigh });
+  appendLeg(bars, n2Low + 0.5, 4, 0.4, { low: n2Low });
+  appendLeg(bars, rsHigh - 0.5, 4, 0.4, { high: rsHigh });
+  const rsIdx = bars.length - 1;
+
+  // Confirm right shoulder while staying above sloped neckline (~113.5..113.8)
+  bars.push(makeBar(bars.length, rsHigh - 0.6, rsHigh - 0.4, rsHigh - 2.0, rsHigh - 1.5));
+  bars.push(makeBar(bars.length, rsHigh - 1.5, rsHigh - 1.2, 115.2, 115.6));
+  // Wick dips below sloped neckline but closes above -> still forming
+  bars.push(makeBar(bars.length, 115.6, 115.8, 113.0, 114.6));
+
+  let breakoutIdx: number | null = null;
+  if (breakNeckline) {
+    breakoutIdx = bars.length;
+    bars.push(makeBar(bars.length, 114.6, 114.8, 111.5, 112.0));
+    bars.push(makeBar(bars.length, 112.0, 112.4, 110.2, 110.8));
+  }
+
+  return { bars, breakoutIdx, rsIdx };
+}
+
+test('Part E3/F: Head & Shoulders and Inverse H&S positive, sloped neckline, near-misses, precedence, and prefix-invariance', () => {
+  const { bars, breakoutIdx, rsIdx } = buildHeadAndShouldersBars({ breakNeckline: true });
+  const runHS = (slice: DetectionBar[]) => detectHeadAndShoulders(slice, findPivots(slice));
+
+  // Forming before sloped neckline close breaks
+  const beforeBreak = runHS(bars.slice(0, breakoutIdx!));
+  const hsForming = beforeBreak.find((p) => p.key === 'head_and_shoulders');
+  assert.ok(hsForming && hsForming.status === 'forming' && hsForming.sentiment === 'bearish');
+  assert.equal(hsForming.confirmedAtIndex, rsIdx + DEFAULT_STRUCTURAL_CONFIG.pivotStrength);
+  assert.equal(hsForming.keyPoints?.length, 5);
+  assert.equal(hsForming.lines?.length, 1);
+  // Sloped neckline: from.price !== to.price
+  assert.notEqual(hsForming.lines![0].from.price, hsForming.lines![0].to.price);
+
+  // Confirmed on exact breakout close
+  const fullHS = runHS(bars);
+  const hsConf = fullHS.find((p) => p.key === 'head_and_shoulders');
+  assert.ok(hsConf && hsConf.status === 'confirmed' && hsConf.confirmedAtIndex === breakoutIdx);
+  assertPrefixInvariance(bars, runHS, 'Head and Shoulders');
+
+  // Near-miss: head NOT the extreme (head <= left shoulder)
+  const flatHead = buildHeadAndShouldersBars({ lsHigh: 122.0, headHigh: 121.5, rsHigh: 122.0, breakNeckline: false });
+  assert.equal(runHS(flatHead.bars).some((p) => p.key === 'head_and_shoulders'), false);
+
+  // Near-miss: shoulders too unequal (119.0 vs 125.2, diff = 6.2 > 0.35 * headHeight)
+  const lopsided = buildHeadAndShouldersBars({ lsHigh: 119.0, headHigh: 128.0, rsHigh: 125.2, breakNeckline: false });
+  assert.equal(runHS(lopsided.bars).some((p) => p.key === 'head_and_shoulders'), false);
+
+  // Near-miss: no preceding uptrend
+  const noTrend = buildHeadAndShouldersBars({ uptrend: false, breakNeckline: false });
+  assert.equal(runHS(noTrend.bars).some((p) => p.key === 'head_and_shoulders'), false);
+
+  // Precedence: H&S beats Double Top when sharing >= 2 key pivots (e.g. boundary case where tol allows both)
+  const wideTolCfg: StructuralPatternConfig = { ...DEFAULT_STRUCTURAL_CONFIG, levelToleranceAtr: 3.0 };
+  const pivots = findPivots(bars, wideTolCfg);
+  const deduped = dedupeStructuralPatterns([
+    ...detectDoubleTopBottom(bars, pivots, wideTolCfg),
+    ...detectHeadAndShoulders(bars, pivots, wideTolCfg),
+  ]);
+  assert.equal(deduped.some((p) => p.key === 'head_and_shoulders'), true, 'H&S must win precedence');
+  assert.equal(deduped.some((p) => p.key === 'double_top'), false, 'Double Top sharing pivots with H&S must be dropped');
+
+  // Positive Inverse Head & Shoulders (bullish)
+  const invBars = buildWarmupBars(16, 150, -1.1, 0.7);
+  appendLeg(invBars, 129.5, 2, 0.4, { low: 129.0 }); // L Shoulder
+  appendLeg(invBars, 136.5, 4, 0.4, { high: 137.0 }); // Neckline 1
+  appendLeg(invBars, 123.5, 4, 0.4, { low: 123.0 }); // Head
+  appendLeg(invBars, 135.5, 4, 0.4, { high: 136.0 }); // Neckline 2 (downward-sloped)
+  appendLeg(invBars, 129.0, 4, 0.4, { low: 128.5 }); // R Shoulder
+  invBars.push(makeBar(invBars.length, 129.0, 131.5, 128.8, 131.0));
+  invBars.push(makeBar(invBars.length, 131.0, 134.2, 130.8, 133.8));
+  const invBreakIdx = invBars.length;
+  invBars.push(makeBar(invBars.length, 133.8, 137.5, 133.5, 136.8));
+  invBars.push(makeBar(invBars.length, 136.8, 138.8, 136.5, 138.2));
+
+  const invRes = runHS(invBars);
+  const ihs = invRes.find((p) => p.key === 'inverse_head_and_shoulders');
+  assert.ok(ihs && ihs.status === 'confirmed' && ihs.sentiment === 'bullish' && ihs.confirmedAtIndex === invBreakIdx);
+  assertPrefixInvariance(invBars, runHS, 'Inverse Head and Shoulders');
 });

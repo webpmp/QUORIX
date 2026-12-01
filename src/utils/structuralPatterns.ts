@@ -526,3 +526,136 @@ export function detectTripleTopBottom(
 
   return results;
 }
+
+/**
+ * E3: Detects Head & Shoulders (bearish) and Inverse Head & Shoulders (bullish) formations.
+ *
+ * Rules:
+ * - Three consecutive same-type pivots (`ls, head, rs`) with two intervening opposite pivots (`n1, n2`).
+ * - Middle pivot (`head`) exceeds BOTH shoulders by at least `headMinExcessAtr * ATR(14)`.
+ * - Shoulders are roughly equal: `|ls.price - rs.price| <= shoulderMaxDiffFraction * headHeight`,
+ *   where `headHeight` is the head's vertical distance from the sloped neckline through `(n1, n2)`
+ *   and must be at least `minDepthAtr * ATR(14)`.
+ * - Preceding uptrend (H&S) or downtrend (Inverse H&S) strictly before `ls`.
+ * - Confirmed on the first closed bar >= `rs.confirmedAtIndex` closing beyond the neckline evaluated at that bar.
+ */
+export function detectHeadAndShoulders(
+  bars: DetectionBar[],
+  pivots: Pivot[],
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+): DetectedPattern[] {
+  const results: DetectedPattern[] = [];
+  if (pivots.length < 5 || bars.length === 0) return results;
+
+  for (let i = 0; i <= pivots.length - 5; i++) {
+    const ls = pivots[i];
+    const n1 = pivots[i + 1];
+    const head = pivots[i + 2];
+    const n2 = pivots[i + 3];
+    const rs = pivots[i + 4];
+
+    if (ls.type !== head.type || head.type !== rs.type) continue;
+    if (n1.type === ls.type || n2.type === ls.type) continue;
+    if (rs.index - ls.index > config.maxPatternSpanBars) continue;
+
+    const atr = getStructuralAtr(bars, rs.index, config);
+    if (atr === null || atr <= 0) continue;
+
+    const isTop = ls.type === 'high';
+    const trend = getStructuralPrecedingTrend(bars, ls.index, config);
+    if (isTop && trend.direction !== 'uptrend') continue;
+    if (!isTop && trend.direction !== 'downtrend') continue;
+
+    // Head must extend beyond BOTH shoulders by at least headMinExcessAtr * ATR
+    const leftExcess = isTop ? head.price - ls.price : ls.price - head.price;
+    const rightExcess = isTop ? head.price - rs.price : rs.price - head.price;
+    const minExcess = config.headMinExcessAtr * atr;
+    if (leftExcess < minExcess || rightExcess < minExcess) continue;
+
+    // Sloped neckline through (n1, n2)
+    const neckAtHead = evaluateLineAtIndex(n1, n2, head.index);
+    const headHeight = isTop ? head.price - neckAtHead : neckAtHead - head.price;
+    if (headHeight < config.minDepthAtr * atr) continue;
+
+    const lsHeight = isTop
+      ? ls.price - evaluateLineAtIndex(n1, n2, ls.index)
+      : evaluateLineAtIndex(n1, n2, ls.index) - ls.price;
+    const rsHeight = isTop
+      ? rs.price - evaluateLineAtIndex(n1, n2, rs.index)
+      : evaluateLineAtIndex(n1, n2, rs.index) - rs.price;
+    if (lsHeight <= 0 || rsHeight <= 0) continue;
+
+    // Shoulders roughly equal within shoulderMaxDiffFraction of headHeight
+    const shoulderDiff = Math.abs(ls.price - rs.price);
+    if (shoulderDiff > config.shoulderMaxDiffFraction * headHeight) continue;
+
+    // Scan closed bars from rs.confirmedAtIndex for breakout beyond sloped neckline
+    const maxScan = Math.min(bars.length - 1, rs.index + config.maxBreakoutLookaheadBars);
+    let breakoutIndex: number | null = null;
+    for (let b = rs.confirmedAtIndex; b <= maxScan; b++) {
+      const close = bars[b].close;
+      const neckAtB = evaluateLineAtIndex(n1, n2, b);
+      if (isTop) {
+        if (close > head.price) break;
+        if (close < neckAtB) {
+          breakoutIndex = b;
+          break;
+        }
+      } else {
+        if (close < head.price) break;
+        if (close > neckAtB) {
+          breakoutIndex = b;
+          break;
+        }
+      }
+    }
+
+    const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : rs.confirmedAtIndex;
+    const endIndex = breakoutIndex !== null ? breakoutIndex : rs.index;
+    const neckAtEnd = evaluateLineAtIndex(n1, n2, endIndex);
+
+    const shoulderSymmetry = Math.max(
+      0,
+      1 - shoulderDiff / Math.max(0.0001, config.shoulderMaxDiffFraction * headHeight)
+    );
+    const minShoulderExcess = Math.min(leftExcess, rightExcess);
+    const prominenceBonus = Math.min(1, Math.max(0, (minShoulderExcess / atr - config.headMinExcessAtr) / 2.0));
+    const trendBonus = Math.min(1, Math.max(0, (trend.trendStrength - config.trendAtrMultiplier) / 2.0));
+    const statusBonus = status === 'confirmed' ? 0.08 : 0;
+    const confidence = clampConfidence(
+      0.64 + shoulderSymmetry * 0.10 + prominenceBonus * 0.08 + trendBonus * 0.05 + statusBonus
+    );
+
+    const key = isTop ? 'head_and_shoulders' : 'inverse_head_and_shoulders';
+    results.push({
+      id: `${key}-${bars[ls.index].timestamp}-${bars[rs.index].timestamp}`,
+      key,
+      name: isTop ? 'Head and Shoulders' : 'Inverse Head and Shoulders',
+      family: 'structural',
+      sentiment: isTop ? 'bearish' : 'bullish',
+      startIndex: ls.index,
+      endIndex,
+      confirmedAtIndex,
+      confidence,
+      supportedChartTypes: ['candle'],
+      status,
+      keyPoints: [
+        { index: ls.index, price: ls.price, label: 'L Shoulder' },
+        { index: n1.index, price: n1.price, label: 'Neckline 1' },
+        { index: head.index, price: head.price, label: 'Head' },
+        { index: n2.index, price: n2.price, label: 'Neckline 2' },
+        { index: rs.index, price: rs.price, label: 'R Shoulder' },
+      ],
+      lines: [
+        {
+          from: { index: n1.index, price: n1.price },
+          to: { index: endIndex, price: Number(neckAtEnd.toFixed(3)) },
+          label: 'Neckline',
+        },
+      ],
+    });
+  }
+
+  return results;
+}
