@@ -240,6 +240,68 @@ function clampConfidence(val: number, min = 0.55, max = 0.95): number {
 }
 
 /**
+ * Precedence order when structural patterns share 2 or more key pivots:
+ * Head & Shoulders (4) > Triple Top/Bottom (3) > Double Top/Bottom (2) > Rectangle (1).
+ */
+export const STRUCTURAL_PRECEDENCE: Record<string, number> = {
+  head_and_shoulders: 4,
+  inverse_head_and_shoulders: 4,
+  triple_top: 3,
+  triple_bottom: 3,
+  double_top: 2,
+  double_bottom: 2,
+  rectangle: 1,
+};
+
+/**
+ * Deduplicates structural patterns sharing 2 or more key pivot bar indices.
+ * Keeps only the highest-ranked pattern by:
+ * 1. Precedence (H&S > triple > double > rectangle)
+ * 2. Higher confidence
+ * 3. Most recent (higher endIndex, then confirmedAtIndex, then startIndex)
+ */
+export function dedupeStructuralPatterns(patterns: DetectedPattern[]): DetectedPattern[] {
+  if (patterns.length <= 1) return patterns;
+
+  const ranked = [...patterns].sort((a, b) => {
+    const precDiff = (STRUCTURAL_PRECEDENCE[b.key] ?? 0) - (STRUCTURAL_PRECEDENCE[a.key] ?? 0);
+    if (precDiff !== 0) return precDiff;
+    if (b.confidence !== a.confidence) return b.confidence - a.confidence;
+    if (b.endIndex !== a.endIndex) return b.endIndex - a.endIndex;
+    if (b.confirmedAtIndex !== a.confirmedAtIndex) return b.confirmedAtIndex - a.confirmedAtIndex;
+    if (b.startIndex !== a.startIndex) return b.startIndex - a.startIndex;
+    return a.id.localeCompare(b.id);
+  });
+
+  const accepted: Array<{ pattern: DetectedPattern; pivotSet: Set<number> }> = [];
+
+  for (const candidate of ranked) {
+    const candSet = new Set((candidate.keyPoints ?? []).map((kp) => kp.index));
+    let overlaps = false;
+    for (const kept of accepted) {
+      let shared = 0;
+      for (const idx of candSet) {
+        if (kept.pivotSet.has(idx)) {
+          shared++;
+          if (shared >= 2) {
+            overlaps = true;
+            break;
+          }
+        }
+      }
+      if (overlaps) break;
+    }
+    if (!overlaps) {
+      accepted.push({ pattern: candidate, pivotSet: candSet });
+    }
+  }
+
+  return accepted
+    .map((entry) => entry.pattern)
+    .sort((a, b) => a.startIndex - b.startIndex || a.endIndex - b.endIndex || a.id.localeCompare(b.id));
+}
+
+/**
  * E1: Detects Double Top (bearish) and Double Bottom (bullish) formations on alternating pivots.
  *
  * Rules:
@@ -334,6 +396,123 @@ export function detectDoubleTopBottom(
         { index: p1.index, price: p1.price, label: isTop ? 'Top 1' : 'Bottom 1' },
         { index: mid.index, price: mid.price, label: 'Neckline' },
         { index: p2.index, price: p2.price, label: isTop ? 'Top 2' : 'Bottom 2' },
+      ],
+      lines: [
+        {
+          from: { index: p1.index, price: necklinePrice },
+          to: { index: endIndex, price: necklinePrice },
+          label: 'Neckline',
+        },
+      ],
+    });
+  }
+
+  return results;
+}
+
+/**
+ * E2: Detects Triple Top (bearish) and Triple Bottom (bullish) formations on alternating pivots.
+ *
+ * Rules:
+ * - Three consecutive same-type pivots (`p1, p2, p3`) all within `levelToleranceAtr * ATR(14)`
+ *   of one another, each adjacent pair separated by at least `minBarsBetween` bars.
+ * - Two intervening opposite pivots (`v1, v2`), both at least `minDepthAtr * ATR(14)` away from the peaks/troughs.
+ * - Preceding uptrend (Triple Top) or downtrend (Triple Bottom) strictly before `p1`.
+ * - Confirmed on the first closed bar >= `p3.confirmedAtIndex` that closes beyond the neckline
+ *   (`min(v1, v2)` for tops, `max(v1, v2)` for bottoms).
+ */
+export function detectTripleTopBottom(
+  bars: DetectionBar[],
+  pivots: Pivot[],
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+): DetectedPattern[] {
+  const results: DetectedPattern[] = [];
+  if (pivots.length < 5 || bars.length === 0) return results;
+
+  for (let i = 0; i <= pivots.length - 5; i++) {
+    const p1 = pivots[i];
+    const v1 = pivots[i + 1];
+    const p2 = pivots[i + 2];
+    const v2 = pivots[i + 3];
+    const p3 = pivots[i + 4];
+
+    if (p1.type !== p2.type || p2.type !== p3.type) continue;
+    if (v1.type === p1.type || v2.type === p1.type) continue;
+
+    if (p2.index - p1.index < config.minBarsBetween) continue;
+    if (p3.index - p2.index < config.minBarsBetween) continue;
+    if (p3.index - p1.index > config.maxPatternSpanBars) continue;
+
+    const atr = getStructuralAtr(bars, p3.index, config);
+    if (atr === null || atr <= 0) continue;
+
+    const maxExtreme = Math.max(p1.price, p2.price, p3.price);
+    const minExtreme = Math.min(p1.price, p2.price, p3.price);
+    if (!areLevelsWithinTolerance(maxExtreme, minExtreme, atr, config)) continue;
+
+    const trend = getStructuralPrecedingTrend(bars, p1.index, config);
+    const isTop = p1.type === 'high';
+    if (isTop && trend.direction !== 'uptrend') continue;
+    if (!isTop && trend.direction !== 'downtrend') continue;
+
+    const depth1 = isTop ? minExtreme - v1.price : v1.price - maxExtreme;
+    const depth2 = isTop ? minExtreme - v2.price : v2.price - maxExtreme;
+    if (depth1 < config.minDepthAtr * atr || depth2 < config.minDepthAtr * atr) continue;
+
+    const necklinePrice = isTop ? Math.min(v1.price, v2.price) : Math.max(v1.price, v2.price);
+    const invTol = config.levelToleranceAtr * atr;
+    const maxScan = Math.min(bars.length - 1, p3.index + config.maxBreakoutLookaheadBars);
+    let breakoutIndex: number | null = null;
+
+    for (let b = p3.confirmedAtIndex; b <= maxScan; b++) {
+      const close = bars[b].close;
+      if (isTop) {
+        if (close > maxExtreme + invTol) break;
+        if (close < necklinePrice) {
+          breakoutIndex = b;
+          break;
+        }
+      } else {
+        if (close < minExtreme - invTol) break;
+        if (close > necklinePrice) {
+          breakoutIndex = b;
+          break;
+        }
+      }
+    }
+
+    const status: PatternStatus = breakoutIndex !== null ? 'confirmed' : 'forming';
+    const confirmedAtIndex = breakoutIndex !== null ? breakoutIndex : p3.confirmedAtIndex;
+    const endIndex = breakoutIndex !== null ? breakoutIndex : p3.index;
+
+    const tolClarity = Math.max(0, 1 - (maxExtreme - minExtreme) / (config.levelToleranceAtr * atr));
+    const avgDepth = (depth1 + depth2) / 2;
+    const depthBonus = Math.min(1, Math.max(0, (avgDepth / atr - config.minDepthAtr) / 2.0));
+    const trendBonus = Math.min(1, Math.max(0, (trend.trendStrength - config.trendAtrMultiplier) / 2.0));
+    const statusBonus = status === 'confirmed' ? 0.08 : 0;
+    const confidence = clampConfidence(
+      0.62 + tolClarity * 0.10 + depthBonus * 0.09 + trendBonus * 0.06 + statusBonus
+    );
+
+    const key = isTop ? 'triple_top' : 'triple_bottom';
+    results.push({
+      id: `${key}-${bars[p1.index].timestamp}-${bars[p3.index].timestamp}`,
+      key,
+      name: isTop ? 'Triple Top' : 'Triple Bottom',
+      family: 'structural',
+      sentiment: isTop ? 'bearish' : 'bullish',
+      startIndex: p1.index,
+      endIndex,
+      confirmedAtIndex,
+      confidence,
+      supportedChartTypes: ['candle'],
+      status,
+      keyPoints: [
+        { index: p1.index, price: p1.price, label: isTop ? 'Top 1' : 'Bottom 1' },
+        { index: v1.index, price: v1.price, label: 'Neckline 1' },
+        { index: p2.index, price: p2.price, label: isTop ? 'Top 2' : 'Bottom 2' },
+        { index: v2.index, price: v2.price, label: 'Neckline 2' },
+        { index: p3.index, price: p3.price, label: isTop ? 'Top 3' : 'Bottom 3' },
       ],
       lines: [
         {

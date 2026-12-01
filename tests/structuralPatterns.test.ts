@@ -4,6 +4,8 @@ import {
   DEFAULT_STRUCTURAL_CONFIG,
   findPivots,
   detectDoubleTopBottom,
+  detectTripleTopBottom,
+  dedupeStructuralPatterns,
   areLevelsWithinTolerance,
   evaluateLineAtIndex,
   getStructuralAtr,
@@ -352,4 +354,103 @@ test('Part E1/F: Double Bottom positive, forming-to-confirmed, and prefix-invari
   const dbConf = full.find((p) => p.key === 'double_bottom');
   assert.ok(dbConf && dbConf.status === 'confirmed' && dbConf.confirmedAtIndex === breakoutIdx);
   assertPrefixInvariance(bars, runDB, 'Double Bottom');
+});
+
+function buildTripleTopBars(opts?: {
+  uptrend?: boolean;
+  top3High?: number;
+  v2Low?: number;
+  breakNeckline?: boolean;
+}): { bars: DetectionBar[]; breakoutIdx: number | null; top3Idx: number } {
+  const uptrend = opts?.uptrend ?? true;
+  const top3High = opts?.top3High ?? 120.1;
+  const v2Low = opts?.v2Low ?? 112.2;
+  const breakNeckline = opts?.breakNeckline ?? true;
+
+  const bars = uptrend
+    ? buildWarmupBars(16, 100, 1.1, 0.7)
+    : buildWarmupBars(16, 117, 0.0, 0.7);
+
+  // Top 1 at 120.0
+  appendLeg(bars, 119.5, 2, 0.4, { high: 120.0 });
+  // Trough 1 at 112.0
+  appendLeg(bars, 112.5, 4, 0.4, { low: 112.0 });
+  // Top 2 at 119.8
+  appendLeg(bars, 119.4, 4, 0.4, { high: 119.8 });
+  // Trough 2 at v2Low
+  appendLeg(bars, v2Low + 0.5, 4, 0.4, { low: v2Low });
+  // Top 3 at top3High
+  appendLeg(bars, top3High - 0.5, 4, 0.4, { high: top3High });
+  const top3Idx = bars.length - 1;
+  // Pullback confirming Top 3 while staying above neckline
+  bars.push(makeBar(bars.length, top3High - 0.6, top3High - 0.4, top3High - 2.0, top3High - 1.5));
+  bars.push(makeBar(bars.length, top3High - 1.5, top3High - 1.2, 113.5, 114.0));
+  // Wick test without close below neckline (112.0)
+  bars.push(makeBar(bars.length, 114.0, 114.2, 111.7, 112.4));
+
+  let breakoutIdx: number | null = null;
+  if (breakNeckline) {
+    breakoutIdx = bars.length;
+    bars.push(makeBar(bars.length, 112.4, 112.6, 110.2, 110.6));
+    bars.push(makeBar(bars.length, 110.6, 111.0, 109.0, 109.4));
+  }
+
+  return { bars, breakoutIdx, top3Idx };
+}
+
+test('Part E2/F: Triple Top & Triple Bottom positive, near-misses, precedence over Double Top, and prefix-invariance', () => {
+  const { bars, breakoutIdx, top3Idx } = buildTripleTopBars({ breakNeckline: true });
+  const runTT = (slice: DetectionBar[]) => detectTripleTopBottom(slice, findPivots(slice));
+
+  // Forming before breakout close
+  const beforeBreak = runTT(bars.slice(0, breakoutIdx!));
+  const ttForming = beforeBreak.find((p) => p.key === 'triple_top');
+  assert.ok(ttForming && ttForming.status === 'forming' && ttForming.sentiment === 'bearish');
+  assert.equal(ttForming.confirmedAtIndex, top3Idx + DEFAULT_STRUCTURAL_CONFIG.pivotStrength);
+  assert.equal(ttForming.keyPoints?.length, 5);
+
+  // Confirmed on exact breakout close
+  const fullTT = runTT(bars);
+  const ttConf = fullTT.find((p) => p.key === 'triple_top');
+  assert.ok(ttConf && ttConf.status === 'confirmed' && ttConf.confirmedAtIndex === breakoutIdx);
+  assertPrefixInvariance(bars, runTT, 'Triple Top');
+
+  // Precedence over Double Top on shared pivots
+  const pivots = findPivots(bars);
+  const combined = dedupeStructuralPatterns([
+    ...detectDoubleTopBottom(bars, pivots),
+    ...detectTripleTopBottom(bars, pivots),
+  ]);
+  assert.equal(combined.some((p) => p.key === 'triple_top'), true, 'Triple Top must win precedence');
+  assert.equal(combined.some((p) => p.key === 'double_top'), false, 'Overlapping Double Tops must be deduped out');
+
+  // Near-miss: 3rd top outside tolerance
+  const badTop3 = buildTripleTopBars({ top3High: 125.0, breakNeckline: false });
+  assert.equal(runTT(badTop3.bars).some((p) => p.key === 'triple_top'), false);
+
+  // Near-miss: shallow 2nd trough
+  const shallowV2 = buildTripleTopBars({ v2Low: 118.4, breakNeckline: false });
+  assert.equal(runTT(shallowV2.bars).some((p) => p.key === 'triple_top'), false);
+
+  // Near-miss: no preceding uptrend
+  const noTrend = buildTripleTopBars({ uptrend: false, breakNeckline: false });
+  assert.equal(runTT(noTrend.bars).some((p) => p.key === 'triple_top'), false);
+
+  // Positive Triple Bottom
+  const tbBars = buildWarmupBars(16, 150, -1.1, 0.7);
+  appendLeg(tbBars, 129.5, 2, 0.4, { low: 129.0 });
+  appendLeg(tbBars, 137.0, 4, 0.4, { high: 137.5 });
+  appendLeg(tbBars, 129.6, 4, 0.4, { low: 129.2 });
+  appendLeg(tbBars, 136.8, 4, 0.4, { high: 137.2 });
+  appendLeg(tbBars, 129.5, 4, 0.4, { low: 129.1 });
+  tbBars.push(makeBar(tbBars.length, 129.6, 131.5, 129.4, 131.2));
+  tbBars.push(makeBar(tbBars.length, 131.2, 135.5, 131.0, 135.0));
+  const tbBreakIdx = tbBars.length;
+  tbBars.push(makeBar(tbBars.length, 135.0, 139.2, 134.8, 138.8));
+  tbBars.push(makeBar(tbBars.length, 138.8, 140.5, 138.5, 140.0));
+
+  const tbRes = runTT(tbBars);
+  const tb = tbRes.find((p) => p.key === 'triple_bottom');
+  assert.ok(tb && tb.status === 'confirmed' && tb.sentiment === 'bullish' && tb.confirmedAtIndex === tbBreakIdx);
+  assertPrefixInvariance(tbBars, runTT, 'Triple Bottom');
 });
