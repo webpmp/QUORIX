@@ -133,6 +133,13 @@ test('GP Glossary: dynamic config numbers match DEFAULT_CANDLESTICK_CONFIG and D
   assert.ok(rectEntry);
   assert.ok(rectEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minRectangleBars} bars`));
   assert.ok(rectEntry.definition.includes(`${DEFAULT_STRUCTURAL_CONFIG.minRectangleHeightAtr} ATR`));
+
+  const markersEntry = GP_GLOSSARY_TERMS.find((e) => e.id === 'gp-pattern-markers');
+  assert.ok(markersEntry);
+  assert.ok(
+    markersEntry.definition.includes('Candlestick patterns appear on views with wider candles'),
+    'GP glossary must document candlestick bar-spacing density rule'
+  );
 });
 
 test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays candlestick + structural terms', () => {

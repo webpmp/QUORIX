@@ -67,6 +67,12 @@ export interface CandlestickConfig {
   /** Minimum confidence threshold required to display a pattern on the chart (default: 0.50) */
   minConfidenceDisplayCutoff: number;
   /**
+   * Minimum horizontal pixel spacing between bars required to draw and count candlestick patterns (default: 12).
+   * When bar spacing falls below this threshold, candlestick patterns are suppressed to prevent overlap
+   * while structural patterns continue to render.
+   */
+  minBarSpacingPxForDisplay: number;
+  /**
    * Explicit opt-in flag controlling whether Doji patterns are drawn on the chart (default: false).
    * Because Doji confidence is capped at 0.48 (below the general 0.50 display cutoff),
    * setting `showDoji: true` deliberately bypasses `minConfidenceDisplayCutoff` for Doji
@@ -92,6 +98,7 @@ export const DEFAULT_CANDLESTICK_CONFIG: CandlestickConfig = {
   starMiddleMaxBodyRatio: 0.45,
   soldiersMinBodyAtrRatio: 0.35,
   minConfidenceDisplayCutoff: 0.50,
+  minBarSpacingPxForDisplay: 12,
   showDoji: false,
 };
 
@@ -664,15 +671,28 @@ export function shouldDisplayPattern(
 }
 
 /**
- * Filter mapped patterns to only those visible / supported under the current chartType.
- * (e.g. candlestick patterns are supported only on 'candle', whereas structural patterns
- * can support 'candle', 'line', and 'area').
+ * Filter mapped patterns to only those visible / supported under the current chartType
+ * and bar spacing density.
+ * - Candlestick patterns require `chartType` support AND (when `barSpacingPx` is provided)
+ *   `barSpacingPx >= config.minBarSpacingPxForDisplay` (default 12px) so markers do not overlap on dense views.
+ * - Structural patterns remain visible regardless of bar spacing density.
  */
 export function filterVisiblePatterns<T extends { pattern: DetectedPattern }>(
   patterns: T[],
-  chartType: ChartType
+  chartType: ChartType,
+  barSpacingPx?: number,
+  config: Pick<CandlestickConfig, 'minBarSpacingPxForDisplay'> = DEFAULT_CANDLESTICK_CONFIG
 ): T[] {
-  return patterns.filter((item) => item.pattern.supportedChartTypes.includes(chartType));
+  const suppressCandlestick =
+    typeof barSpacingPx === 'number' &&
+    Number.isFinite(barSpacingPx) &&
+    barSpacingPx < config.minBarSpacingPxForDisplay;
+
+  return patterns.filter((item) => {
+    if (!item.pattern.supportedChartTypes.includes(chartType)) return false;
+    if (suppressCandlestick && item.pattern.family === 'candlestick') return false;
+    return true;
+  });
 }
 
 export interface DisplayMappedKeyPoint {
