@@ -924,12 +924,33 @@ function isPatternAnchoredAtBar<
   return activeIndex === item.displayEndIndex;
 }
 
+function getPatternMarkerBarIndex<
+  T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }
+>(item: T): number {
+  if (item.pattern.family === 'candlestick') {
+    return item.displayEndIndex;
+  }
+  return Math.round((item.displayStartIndex + item.displayEndIndex) / 2);
+}
+
+function getPatternHoverTier<
+  T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }
+>(item: T, activeIndex: number): number {
+  if (activeIndex === getPatternMarkerBarIndex(item)) {
+    return 2;
+  }
+  if (isPatternAnchoredAtBar(item, activeIndex)) {
+    return 1;
+  }
+  return 0;
+}
+
 /**
  * Deterministically resolves hover at `activeIndex` to at most ONE pattern:
- * 1. Prefer patterns anchored at `activeIndex` (candlestick bars, 2B/trap reclaim bar,
- *    island bars, or structural confirmation bar) over wide background spans.
- * 2. If none are anchored, fall back to the smallest-span pattern containing `activeIndex`.
- * 3. Tie-break by precedence (STRUCTURAL_PRECEDENCE, with anchored candlesticks at 10),
+ * 1. Prefer patterns whose marker bar is `activeIndex` (tier 2).
+ * 2. Next prefer patterns whose signal/reclaim/island bar is `activeIndex` (tier 1).
+ * 3. Otherwise fall back to the smallest-span pattern containing `activeIndex` (tier 0).
+ * 4. Tie-break by precedence (STRUCTURAL_PRECEDENCE, with candlesticks at 10),
  *    then confidence, then most recent `displayEndIndex`, then `id`.
  */
 export function resolveHoveredPattern<
@@ -942,13 +963,20 @@ export function resolveHoveredPattern<
   );
   if (containing.length === 0) return null;
 
-  const anchored = containing.filter((item) => isPatternAnchoredAtBar(item, activeIndex));
-  const pool = anchored.length > 0 ? anchored : containing;
+  let best = containing[0];
+  let bestTier = getPatternHoverTier(best, activeIndex);
 
-  let best = pool[0];
-  for (let i = 1; i < pool.length; i++) {
-    const cur = pool[i];
-    if (anchored.length === 0) {
+  for (let i = 1; i < containing.length; i++) {
+    const cur = containing[i];
+    const curTier = getPatternHoverTier(cur, activeIndex);
+    if (curTier !== bestTier) {
+      if (curTier > bestTier) {
+        best = cur;
+        bestTier = curTier;
+      }
+      continue;
+    }
+    if (curTier === 0) {
       const bestSpan = best.displayEndIndex - best.displayStartIndex;
       const curSpan = cur.displayEndIndex - cur.displayStartIndex;
       if (curSpan !== bestSpan) {

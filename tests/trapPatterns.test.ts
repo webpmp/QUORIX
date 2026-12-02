@@ -303,4 +303,16 @@ test('resolveHoveredPattern: deterministic single-pattern resolution', () => {
     resolveHoveredPattern([trap, twoB, wedge], 136)?.pattern.id,
     resolveHoveredPattern([wedge, twoB, trap], 136)?.pattern.id
   );
+
+  // 5. Equal-span opposite-sentiment patterns (real MARA 3M indices): marker bar & signal bar each resolve to their own pattern
+  const maraBearTrap = mkItem('mara-bear-trap', 'bear_trap', 'structural', 'bullish', 154, 164, 0.8);
+  const maraTwoBTop = mkItem('mara-2b-top', 'two_b_top', 'structural', 'bearish', 157, 167, 0.75);
+  assert.strictEqual(resolveHoveredPattern([maraBearTrap, maraTwoBTop], 159)?.pattern.key, 'bear_trap');
+  assert.strictEqual(resolveHoveredPattern([maraBearTrap, maraTwoBTop], 164)?.pattern.key, 'bear_trap');
+  assert.strictEqual(resolveHoveredPattern([maraBearTrap, maraTwoBTop], 162)?.pattern.key, 'two_b_top');
+  assert.strictEqual(resolveHoveredPattern([maraBearTrap, maraTwoBTop], 167)?.pattern.key, 'two_b_top');
+
+  // 6. Unlabeled patterns (in visiblePatterns even if text label was dropped by collision) still resolve by hover
+  const unlabeled = mkItem('unlabeled-1', 'two_b_bottom', 'structural', 'bullish', 154, 158, 0.7);
+  assert.strictEqual(resolveHoveredPattern([unlabeled], 156)?.pattern.key, 'two_b_bottom');
 });
