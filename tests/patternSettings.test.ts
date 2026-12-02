@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import StudiesModal from '../src/components/StudiesModal';
 import type { DetectedPattern } from '../src/utils/patternDetection';
 import { DEFAULT_STRUCTURAL_CONFIG } from '../src/utils/structuralPatterns';
 import {
@@ -141,4 +144,46 @@ test('filterPatternsBySettings filters families, status, and confidence across a
     families: { candles: true, structure: false, trendlines: false },
   });
   assert.deepEqual(onlyCandles.map((p) => p.id), ['candle-1']);
+});
+
+test('StudiesModal renders pattern settings only when PATTERNS is active, with accessible groups and no nested buttons', () => {
+  const inactiveHtml = renderToStaticMarkup(
+    React.createElement(StudiesModal, {
+      isOpen: true,
+      onClose: () => {},
+      activeStudies: [],
+      onToggleStudy: () => {},
+      onResetDefaults: () => {},
+      onClearAll: () => {},
+      patternSettings: DEFAULT_PATTERN_SETTINGS,
+      onPatternSettingsChange: () => {},
+    })
+  );
+  assert.ok(!inactiveHtml.includes('data-testid="pattern-settings-subrow"'));
+  assert.ok(!inactiveHtml.includes('data-testid="patterns-active-card"'));
+
+  const activeHtml = renderToStaticMarkup(
+    React.createElement(StudiesModal, {
+      isOpen: true,
+      onClose: () => {},
+      activeStudies: ['patterns'],
+      onToggleStudy: () => {},
+      onResetDefaults: () => {},
+      onClearAll: () => {},
+      patternSettings: DEFAULT_PATTERN_SETTINGS,
+      onPatternSettingsChange: () => {},
+    })
+  );
+  assert.ok(activeHtml.includes('data-testid="patterns-active-card"'));
+  assert.ok(activeHtml.includes('data-testid="pattern-settings-subrow"'));
+  assert.ok(activeHtml.includes('>SHOW<'));
+  assert.ok(activeHtml.includes('>STATUS<'));
+  assert.ok(activeHtml.includes('>SENSITIVITY<'));
+
+  // Exactly one checked radio per radiogroup (2 radiogroups -> 2 aria-checked="true")
+  const checkedRadios = activeHtml.match(/role="radio"[^>]*aria-checked="true"/g) ?? [];
+  assert.equal(checkedRadios.length, 2);
+
+  // No nested <button> inside <button>
+  assert.ok(!/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s.test(activeHtml));
 });
