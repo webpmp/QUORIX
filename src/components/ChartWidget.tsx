@@ -24,6 +24,7 @@ import {
   detectPatterns,
   filterVisiblePatterns,
   findHoveredPatternsByFamily,
+  resolveHoveredPattern,
   formatPatternBadgeText,
   getPatternAnchorDisplayIndex,
   getPatternPlacementSide,
@@ -703,12 +704,16 @@ export default function ChartWidget({
     return baseVisible.filter((v) => allowed.has(v.pattern.id));
   }, [showPatterns, mappedPatterns, chartType, barSpacingPx, patternSettings]);
 
-  // Up to one candlestick and one structural pattern covering activeIndex (independent of marker/label dropping)
+  // Single hovered pattern covering activeIndex (never shows conflicting bullish + bearish badges)
   const hoveredPatterns = useMemo(() => {
     if (!showPatterns || chartType !== 'candle' || activeIndex < 0 || visiblePatterns.length === 0) {
       return { candlestick: null, structural: null };
     }
-    return findHoveredPatternsByFamily(visiblePatterns, activeIndex);
+    const resolved = resolveHoveredPattern(visiblePatterns, activeIndex);
+    if (!resolved) return { candlestick: null, structural: null };
+    return resolved.pattern.family === 'candlestick'
+      ? { candlestick: resolved, structural: null }
+      : { candlestick: null, structural: resolved };
   }, [showPatterns, chartType, activeIndex, visiblePatterns]);
 
   useEffect(() => {

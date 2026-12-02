@@ -12,6 +12,7 @@ import {
   detectStructuralPatterns,
   findPivots,
 } from '../src/utils/structuralPatterns';
+import { resolveHoveredPattern, type DetectedPattern } from '../src/utils/patternDetection';
 
 function makeBar(
   index: number,
@@ -254,5 +255,52 @@ test('Existing structural detectors output on fixed fixture is unchanged', () =>
       )
     ).length,
     0
+  );
+});
+
+test('resolveHoveredPattern: deterministic single-pattern resolution', () => {
+  const mkItem = (
+    id: string,
+    key: string,
+    family: 'candlestick' | 'structural',
+    sentiment: 'bullish' | 'bearish',
+    start: number,
+    end: number,
+    confidence = 0.8
+  ) => ({
+    pattern: {
+      id,
+      key,
+      name: key.toUpperCase(),
+      family,
+      sentiment,
+      startIndex: start,
+      endIndex: end,
+      confirmedAtIndex: end,
+      confidence,
+      supportedChartTypes: ['candle' as const],
+    } satisfies DetectedPattern,
+    displayStartIndex: start,
+    displayEndIndex: end,
+  });
+
+  const wedge = mkItem('wedge-1', 'falling_wedge', 'structural', 'bullish', 120, 160, 0.85);
+  const crows = mkItem('crows-1', 'three_black_crows', 'candlestick', 'bearish', 134, 136, 0.8);
+  const twoB = mkItem('2b-1', 'two_b_bottom', 'structural', 'bullish', 125, 136, 0.75);
+  const trap = mkItem('trap-1', 'bull_trap', 'structural', 'bearish', 125, 136, 0.75);
+
+  // 1. Anchored candle pattern inside a wider opposite-bias structural pattern resolves to the candle pattern
+  assert.strictEqual(resolveHoveredPattern([wedge, crows], 136)?.pattern.key, 'three_black_crows');
+
+  // 2. Plain bar inside only a wide pattern resolves to that pattern
+  assert.strictEqual(resolveHoveredPattern([wedge, crows], 145)?.pattern.key, 'falling_wedge');
+
+  // 3. Two anchored patterns of opposite sentiment resolve by precedence deterministically
+  assert.strictEqual(resolveHoveredPattern([twoB, trap], 136)?.pattern.key, 'bull_trap');
+
+  // 4. Order-independence: reversed input array produces identical output
+  assert.strictEqual(
+    resolveHoveredPattern([trap, twoB, wedge], 136)?.pattern.id,
+    resolveHoveredPattern([wedge, twoB, trap], 136)?.pattern.id
   );
 });

@@ -911,6 +911,73 @@ export function findHoveredPattern<T extends { pattern: DetectedPattern; display
   );
 }
 
+function isPatternAnchoredAtBar<
+  T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }
+>(item: T, activeIndex: number): boolean {
+  const { key, family } = item.pattern;
+  if (family === 'candlestick') {
+    return activeIndex >= item.displayStartIndex && activeIndex <= item.displayEndIndex;
+  }
+  if (key === 'island_reversal_top' || key === 'island_reversal_bottom') {
+    return activeIndex >= item.displayStartIndex && activeIndex <= item.displayEndIndex;
+  }
+  return activeIndex === item.displayEndIndex;
+}
+
+/**
+ * Deterministically resolves hover at `activeIndex` to at most ONE pattern:
+ * 1. Prefer patterns anchored at `activeIndex` (candlestick bars, 2B/trap reclaim bar,
+ *    island bars, or structural confirmation bar) over wide background spans.
+ * 2. If none are anchored, fall back to the smallest-span pattern containing `activeIndex`.
+ * 3. Tie-break by precedence (STRUCTURAL_PRECEDENCE, with anchored candlesticks at 10),
+ *    then confidence, then most recent `displayEndIndex`, then `id`.
+ */
+export function resolveHoveredPattern<
+  T extends { pattern: DetectedPattern; displayStartIndex: number; displayEndIndex: number }
+>(visiblePatterns: T[], activeIndex: number): T | null {
+  if (activeIndex < 0 || visiblePatterns.length === 0) return null;
+
+  const containing = visiblePatterns.filter(
+    (item) => activeIndex >= item.displayStartIndex && activeIndex <= item.displayEndIndex
+  );
+  if (containing.length === 0) return null;
+
+  const anchored = containing.filter((item) => isPatternAnchoredAtBar(item, activeIndex));
+  const pool = anchored.length > 0 ? anchored : containing;
+
+  let best = pool[0];
+  for (let i = 1; i < pool.length; i++) {
+    const cur = pool[i];
+    if (anchored.length === 0) {
+      const bestSpan = best.displayEndIndex - best.displayStartIndex;
+      const curSpan = cur.displayEndIndex - cur.displayStartIndex;
+      if (curSpan !== bestSpan) {
+        if (curSpan < bestSpan) best = cur;
+        continue;
+      }
+    }
+    const bestPrec = best.pattern.family === 'candlestick' ? 10 : (STRUCTURAL_PRECEDENCE[best.pattern.key] ?? 0);
+    const curPrec = cur.pattern.family === 'candlestick' ? 10 : (STRUCTURAL_PRECEDENCE[cur.pattern.key] ?? 0);
+    if (curPrec !== bestPrec) {
+      if (curPrec > bestPrec) best = cur;
+      continue;
+    }
+    if (cur.pattern.confidence !== best.pattern.confidence) {
+      if (cur.pattern.confidence > best.pattern.confidence) best = cur;
+      continue;
+    }
+    if (cur.displayEndIndex !== best.displayEndIndex) {
+      if (cur.displayEndIndex > best.displayEndIndex) best = cur;
+      continue;
+    }
+    if (cur.pattern.id < best.pattern.id) {
+      best = cur;
+    }
+  }
+
+  return best;
+}
+
 /**
  * Finds up to one candlestick pattern and up to one structural pattern covering `activeIndex`.
  * When multiple patterns of the same family cover the bar, selects the highest-precedence / highest-confidence one.

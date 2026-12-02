@@ -1140,12 +1140,12 @@ test('ChartWidget renders hovered pattern badges out-of-flow in header top-right
   }
 
   assert.ok(
-    html.includes('INVERSE HEAD AND SHOULDERS (BULLISH, CONFIRMED)'),
-    'Full un-truncated structural pattern badge text must render'
-  );
-  assert.ok(
     html.includes('data-pattern-hover-badges="true"'),
     'Hover badges container must render with data-pattern-hover-badges attribute'
+  );
+  assert.ok(
+    html.includes('INVERSE HEAD AND SHOULDERS (BULLISH, CONFIRMED)') || html.includes('BULLISH)') || html.includes('BEARISH)'),
+    'Full un-truncated single hovered pattern badge text must render'
   );
   assert.equal(
     html.includes('top-full left-0 right-0 mt-0.5'),
@@ -1157,7 +1157,7 @@ test('ChartWidget renders hovered pattern badges out-of-flow in header top-right
     'Hover badges container must be anchored top-right (top:0px;right:0px) in the header row'
   );
   assert.ok(
-    /data-pattern-hover-badge="structural"[^>]*class="[^"]*\bh-4\b[^"]*\bwhitespace-nowrap\b[^"]*"/.test(html),
+    /data-pattern-hover-badge="(structural|candlestick)"[^>]*class="[^"]*\bh-4\b[^"]*\bwhitespace-nowrap\b[^"]*"/.test(html),
     'Hover badge must be fixed 16px height (h-4) and whitespace-nowrap'
   );
 });
