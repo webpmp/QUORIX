@@ -732,9 +732,9 @@ test('CorrelationAnalyzerScreen renders populated matrix/charts, empty state, si
 
   // Removed instructional / redundant prose and ACTIVE indicator should no longer clutter the workspace
   assert.equal(populatedHtml.includes('ACTIVE:'), false);
-  assert.equal(populatedHtml.includes('INTERVAL:'), true);
-  assert.equal(populatedHtml.includes('METHOD:'), true);
-  assert.equal(populatedHtml.includes('SECURITIES:'), true);
+  assert.equal(populatedHtml.includes('INTERVAL:'), false);
+  assert.equal(populatedHtml.includes('METHOD:'), false);
+  assert.equal(populatedHtml.includes('SECURITIES:'), false);
   assert.equal(
     populatedHtml.includes('Historical Pearson correlation, rolling co-movement, normalized return paths'),
     false
@@ -768,9 +768,6 @@ test('CorrelationAnalyzerScreen renders populated matrix/charts, empty state, si
 
   // Contextual tooltips across configuration, matrix cells, scale classifications popover, KPIs, charts, and insights
   const expectedTooltipFragments = [
-    'Historical period used for correlation calculations.',
-    'daily percentage returns from consecutive trading sessions.',
-    'strength and direction of the linear relationship',
     'separate from the overall lookback period.',
     'Each cell represents the Pearson correlation',
     'SPY / QQQ · Pearson:',

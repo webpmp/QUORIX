@@ -1387,67 +1387,30 @@ export default function CorrelationAnalyzerScreen({
             </div>
           </div>
 
-          {/* Active Configuration Readout + Controls */}
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
-            {/* Lookback Period Controls */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 text-xs text-zinc-300 uppercase font-bold tracking-wider">
-                <span>LOOKBACK PERIOD</span>
-                <InfoTooltipIcon
-                  label="Lookback period explanation"
-                  title="LOOKBACK PERIOD"
-                  content={CORR_TOOLTIPS.lookbackPeriod}
-                />
-              </span>
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Lookback period">
-                {LOOKBACK_PERIODS.map((period) => {
-                  const isActive = lookbackPeriod === period.id;
-                  return (
-                    <button
-                      key={period.id}
-                      type="button"
-                      onClick={() => setLookbackPeriod(period.id)}
-                      aria-pressed={isActive}
-                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                        isActive
-                          ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                          : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#444]'
-                      }`}
-                    >
-                      {period.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Active Config Summary (clean unboxed tabular metadata) */}
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-300 tabular-nums">
-              <span className="inline-flex items-center gap-1">
-                <span>
-                  INTERVAL: <strong className="text-zinc-200">DAILY</strong>
-                </span>
-                <InfoTooltipIcon
-                  label="Daily return interval explanation"
-                  title="DAILY RETURNS"
-                  content={CORR_TOOLTIPS.daily}
-                />
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
-                <span>
-                  METHOD: <strong className="text-zinc-200">PEARSON</strong>
-                </span>
-                <InfoTooltipIcon
-                  label="Pearson correlation method explanation"
-                  title="PEARSON CORRELATION"
-                  content={CORR_TOOLTIPS.pearson}
-                />
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                SECURITIES: <strong className="text-zinc-200">{selectedSymbols.length}</strong>
-              </span>
+          {/* Lookback Period Controls */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-zinc-300 uppercase font-bold tracking-wider">
+              LOOKBACK PERIOD
+            </span>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Lookback period">
+              {LOOKBACK_PERIODS.map((period) => {
+                const isActive = lookbackPeriod === period.id;
+                return (
+                  <button
+                    key={period.id}
+                    type="button"
+                    onClick={() => setLookbackPeriod(period.id)}
+                    aria-pressed={isActive}
+                    className={`px-2 py-0.5 rounded text-xs font-bold uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                      isActive
+                        ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                        : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#444]'
+                    }`}
+                  >
+                    {period.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
