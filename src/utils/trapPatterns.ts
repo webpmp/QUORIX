@@ -36,34 +36,34 @@ export interface TrapPatternConfig {
 
 export const TRAP_SENSITIVITY_CONFIG: Record<PatternSensitivity, TrapPatternConfig> = {
   LOW: {
-    twoBMinPenetrationAtr: 0.15,
-    twoBMaxPenetrationAtr: 0.85,
-    twoBMaxReclaimBars: 2,
-    trapMinBreakoutAtr: 0.25,
-    trapMaxBreakoutAtr: 1.5,
-    trapMaxBars: 3,
+    twoBMinPenetrationAtr: 0.25,
+    twoBMaxPenetrationAtr: 0.7,
+    twoBMaxReclaimBars: 1,
+    trapMinBreakoutAtr: 0.45,
+    trapMaxBreakoutAtr: 1.25,
+    trapMaxBars: 2,
     islandMinGapAtr: 0.25,
     islandMinGapPct: 0.004,
     islandMaxBars: 3,
   },
   MED: {
-    twoBMinPenetrationAtr: 0.1,
-    twoBMaxPenetrationAtr: 1.1,
-    twoBMaxReclaimBars: 3,
-    trapMinBreakoutAtr: 0.15,
-    trapMaxBreakoutAtr: 2.0,
-    trapMaxBars: 5,
+    twoBMinPenetrationAtr: 0.2,
+    twoBMaxPenetrationAtr: 0.85,
+    twoBMaxReclaimBars: 2,
+    trapMinBreakoutAtr: 0.35,
+    trapMaxBreakoutAtr: 1.5,
+    trapMaxBars: 3,
     islandMinGapAtr: 0.15,
     islandMinGapPct: 0.0025,
     islandMaxBars: 5,
   },
   HIGH: {
-    twoBMinPenetrationAtr: 0.05,
-    twoBMaxPenetrationAtr: 1.4,
-    twoBMaxReclaimBars: 4,
-    trapMinBreakoutAtr: 0.08,
-    trapMaxBreakoutAtr: 2.5,
-    trapMaxBars: 7,
+    twoBMinPenetrationAtr: 0.12,
+    twoBMaxPenetrationAtr: 1.1,
+    twoBMaxReclaimBars: 3,
+    trapMinBreakoutAtr: 0.2,
+    trapMaxBreakoutAtr: 2.0,
+    trapMaxBars: 5,
     islandMinGapAtr: 0.08,
     islandMinGapPct: 0.0015,
     islandMaxBars: 7,
@@ -98,10 +98,11 @@ export function detect2BReversals(
 
   for (const pivot of pivots) {
     const startSearch = Math.max(pivot.confirmedAtIndex + 1, pivot.index + structuralConfig.minBarsBetweenPivots);
-    if (startSearch >= bars.length) continue;
+    const endSearch = Math.min(bars.length, pivot.index + 60);
+    if (startSearch >= endSearch) continue;
 
     // Look for the first poke beyond the pivot level
-    for (let pokeIdx = startSearch; pokeIdx < bars.length; pokeIdx++) {
+    for (let pokeIdx = startSearch; pokeIdx < endSearch; pokeIdx++) {
       const atr = computePriorATR(bars, pokeIdx, structuralConfig.atrPeriod);
       if (atr === null || atr <= 0) continue;
 
@@ -311,9 +312,10 @@ export function detectBullBearTraps(
 
   for (const pivot of pivots) {
     const startSearch = Math.max(pivot.confirmedAtIndex + 1, pivot.index + structuralConfig.minBarsBetweenPivots);
-    if (startSearch >= bars.length) continue;
+    const endSearch = Math.min(bars.length, pivot.index + 60);
+    if (startSearch >= endSearch) continue;
 
-    for (let brkIdx = startSearch; brkIdx < bars.length; brkIdx++) {
+    for (let brkIdx = startSearch; brkIdx < endSearch; brkIdx++) {
       const atr = computePriorATR(bars, brkIdx, structuralConfig.atrPeriod);
       if (atr === null || atr <= 0) continue;
 
