@@ -659,3 +659,49 @@ test('Stage 3.3: stale forming patterns expire after maxFormingBars, while confi
   );
   assert.ok(confirmedRes.length >= 1, 'Confirmed ascending_triangle must not expire');
 });
+
+test('Stage 3.3 Part A: H&S and Double Top price invalidation and maxFormingBars expiry', () => {
+  // Double Top: peaks at 110, neckline at 100
+  const dtBase = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 95, type: 'low' },
+    { offset: 4, price: 110, type: 'high' },
+    { offset: 8, price: 100, type: 'low' },
+    { offset: 12, price: 110, type: 'high' },
+  ], [
+    { open: 108, high: 109, low: 106, close: 107 },
+    { open: 107, high: 108, low: 105, close: 106 },
+  ]);
+
+  // 1. Price invalidation: close > 110 + tol
+  const dtInvalid = [...dtBase, makeBar(dtBase.length, 108, 114, 107, 113.5)];
+  const dtInvalidRes = detectStructuralPatterns(dtInvalid).filter((p) => p.key === 'double_top');
+  assert.equal(dtInvalidRes.length, 0, 'Double top must be invalidated by close above maxTop + tol');
+
+  // 2. Stale forming expiry (> 20 bars after p2)
+  const dtStale = [...dtBase];
+  for (let i = 0; i < 25; i++) {
+    dtStale.push(makeBar(dtBase.length + i, 105, 107, 103, 105));
+  }
+  const dtStaleRes = detectStructuralPatterns(dtStale).filter(
+    (p) => p.key === 'double_top' && p.status === 'forming'
+  );
+  assert.equal(dtStaleRes.length, 0, 'Stale forming double_top must expire after 20 bars');
+
+  // 3. Head & Shoulders: LS 110, Head 118, RS 110
+  const hsBase = buildSeriesFromWaypoints(20, [
+    { offset: 0, price: 95, type: 'low' },
+    { offset: 4, price: 110, type: 'high' },
+    { offset: 8, price: 100, type: 'low' },
+    { offset: 12, price: 118, type: 'high' },
+    { offset: 16, price: 100, type: 'low' },
+    { offset: 20, price: 110, type: 'high' },
+  ], [
+    { open: 108, high: 109, low: 106, close: 107 },
+    { open: 107, high: 108, low: 105, close: 106 },
+  ]);
+  const hsInvalid = [...hsBase, makeBar(hsBase.length, 115, 121, 114, 120)];
+  const hsInvalidRes = detectStructuralPatterns(hsInvalid).filter(
+    (p) => p.key === 'head_and_shoulders'
+  );
+  assert.equal(hsInvalidRes.length, 0, 'H&S must be invalidated by close above head.price');
+});

@@ -14,7 +14,7 @@ export interface PriceChangeResult {
  * to prevent vertical layout shift and allows wrapping instead of clipping at
  * narrow 2-column widths.
  */
-export const PRICE_CHANGE_LINE_CLASS = 'text-xs font-bold leading-4 min-h-4 block break-words';
+export const PRICE_CHANGE_LINE_CLASS = 'text-xs font-bold leading-4 min-h-4 block whitespace-nowrap';
 
 /**
  * Computes price change and percent change relative to a reference close price.
