@@ -12,7 +12,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen } from 'lucide-react';
+import { CircleHelp } from 'lucide-react';
 import {
   HOVER_OPEN_DELAY_MS,
   HOVER_CLOSE_DELAY_MS,
@@ -210,7 +210,7 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
         }}
         className={className ? `${defaultButtonClass} ${className}`.trim() : defaultButtonClass}
       >
-        <BookOpen size={13} aria-hidden="true" />
+        <CircleHelp size={13} aria-hidden="true" />
       </button>
 
       {isOpen &&

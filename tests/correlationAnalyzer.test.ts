@@ -844,7 +844,7 @@ test('CorrelationAnalyzerScreen renders populated matrix/charts, empty state, si
 
   // Portfolio usage help tooltip appears immediately to the LEFT of REFRESH DATA with exact 6-step content
   const helpBtnMarker = 'aria-label="How do I use the CORR Workspace?"';
-  const refreshBtnMarker = '<span>REFRESH DATA</span>';
+  const refreshBtnMarker = 'aria-label="Refresh data"';
   const helpIdx = populatedHtml.indexOf(helpBtnMarker);
   const refreshIdx = populatedHtml.indexOf(refreshBtnMarker);
   assert.ok(helpIdx > -1 && refreshIdx > helpIdx, 'Help icon must appear to the left of REFRESH DATA');

@@ -31,14 +31,18 @@ assert.ok(
   'Expected explainer text to be present in data-tooltip-text'
 );
 
-// 3. Asserts that old lucide-info class is NOT present, and lucide-book-open is present instead
+// 3. Asserts that old lucide-info / lucide-book-open classes are NOT present, and lucide-circle-help is present instead
 assert.ok(
   !html.includes('lucide-info'),
   'Expected lucide-info icon class to NOT be present on ExplainerButton'
 );
 assert.ok(
-  html.includes('lucide-book-open'),
-  'Expected lucide-book-open icon class to be present on ExplainerButton'
+  !html.includes('lucide-book-open'),
+  'Expected lucide-book-open icon class to NOT be present on ExplainerButton'
+);
+assert.ok(
+  html.includes('lucide-circle-question-mark') || html.includes('lucide-circle-help'),
+  'Expected lucide-circle-question-mark (or lucide-circle-help) icon class to be present on ExplainerButton'
 );
 
 // 4. Asserts that styling classes match the standard

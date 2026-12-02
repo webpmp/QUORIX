@@ -1378,10 +1378,11 @@ export default function CorrelationAnalyzerScreen({
                 type="button"
                 onClick={handleRefreshAll}
                 disabled={selectedSymbols.length === 0 || anyLoading}
-                className="px-2.5 py-1 rounded bg-[#0c0c0c] border border-[#333] hover:border-[#ff9900] text-zinc-300 hover:text-white text-xs font-bold uppercase flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
+                aria-label="Refresh data"
+                title="Refresh data"
+                className="p-1.5 rounded bg-[#0c0c0c] border border-[#333] hover:border-[#ff9900] text-zinc-300 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
               >
-                <RefreshCw size={11} className={anyLoading ? 'animate-spin text-[#ff9900]' : ''} />
-                <span>REFRESH DATA</span>
+                <RefreshCw size={11} className={anyLoading ? 'animate-spin text-[#ff9900]' : ''} aria-hidden="true" />
               </button>
             </div>
           </div>
