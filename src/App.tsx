@@ -533,12 +533,15 @@ export default function App() {
       activeScreen === 'HP' ||
       activeScreen === 'POLY' ||
       activeScreen === 'DES' ||
-      activeScreen === 'ANR' ||
-      activeScreen === 'UA'
+      activeScreen === 'ANR'
     ) {
       const sym = (selectedTicker || '').trim().toUpperCase();
       const prefix = activeScreen === 'DES' && activeDesTab === 'FUNDAMENTALS' ? 'FND' : activeScreen;
       const cmd = sym ? `${prefix} ${sym}` : `${prefix} `;
+      lastPrefilledCommandRef.current = cmd;
+      setCurrentCommand(cmd);
+    } else if (activeScreen === 'UA') {
+      const cmd = 'UA';
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
     } else if (activeScreen === 'INST') {

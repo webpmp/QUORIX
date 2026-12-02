@@ -2,6 +2,8 @@ import {
   getAlpacaMarketMovers,
   getAlpacaMostActives,
   getAlpacaHistoricalBars,
+  getAlpacaMultiHistoricalBars,
+  getAlpacaActiveAssets,
   getAlpacaStockSnapshot,
   isAlpacaConfigured,
   ALPACA_FEED_METADATA,
@@ -117,12 +119,148 @@ export interface UnusualActivityScannerResponse {
 // In-memory cache for scanner results (TTL: 45 seconds)
 let scannerCache: {
   timestamp: number;
+  minPrice: number;
   data: UnusualActivityScannerResponse;
 } | null = null;
 const SCANNER_CACHE_TTL_MS = 45000;
 
 // Ongoing refresh deduplication promise
 let activeRefreshPromise: Promise<UnusualActivityScannerResponse> | null = null;
+
+// 24-hour cache for eligible US common stock symbols from Alpaca /v2/assets
+let eligibleAssetsCache: { timestamp: number; symbols: string[] } | null = null;
+const ASSETS_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+// 15-minute cache for market-wide 52-week High/Low candidates (independent of minPrice)
+let universe52wCache: { timestamp: number; candidates: ScannerCandidate[] } | null = null;
+const UNIVERSE_52W_CACHE_TTL_MS = 15 * 60 * 1000;
+const MAJOR_US_EXCHANGES = new Set(['NYSE', 'NASDAQ', 'AMEX', 'ARCA', 'BATS']);
+const MULTI_BARS_BATCH_SIZE = 35;
+const MULTI_BARS_MAX_BATCHES = 45; // ~1,575 symbols per scan; well within Alpaca rate limits
+const MULTI_BARS_CONCURRENCY = 5;
+
+export async function getEligibleUsCommonStocks(): Promise<string[]> {
+  const now = Date.now();
+  if (eligibleAssetsCache && now - eligibleAssetsCache.timestamp < ASSETS_CACHE_TTL_MS) {
+    return eligibleAssetsCache.symbols;
+  }
+  const res = await getAlpacaActiveAssets();
+  if (!res.success || !Array.isArray(res.data)) {
+    return eligibleAssetsCache?.symbols || [];
+  }
+  const seen = new Set<string>();
+  const symbols: string[] = [];
+  for (const asset of res.data) {
+    if (!asset.tradable || asset.status !== 'active') continue;
+    if (!MAJOR_US_EXCHANGES.has(asset.exchange)) continue;
+    const sym = asset.symbol?.trim().toUpperCase();
+    if (!sym || seen.has(sym)) continue;
+    if (!classifySecuritySymbol(sym).isCommonStock) continue;
+    seen.add(sym);
+    symbols.push(sym);
+  }
+  eligibleAssetsCache = { timestamp: now, symbols };
+  return symbols;
+}
+
+export async function discoverUniverse52WeekCandidates(
+  alreadyEvaluated: Set<string>,
+  nowIso: string
+): Promise<ScannerCandidate[]> {
+  const now = Date.now();
+  if (universe52wCache && now - universe52wCache.timestamp < UNIVERSE_52W_CACHE_TTL_MS) {
+    return universe52wCache.candidates.filter((c) => !alreadyEvaluated.has(c.symbol));
+  }
+
+  const allSymbols = await getEligibleUsCommonStocks();
+  const targetSymbols = allSymbols
+    .filter((s) => !alreadyEvaluated.has(s))
+    .slice(0, MULTI_BARS_BATCH_SIZE * MULTI_BARS_MAX_BATCHES);
+
+  if (targetSymbols.length === 0) return [];
+
+  const oneYearAgo = new Date(Date.now() - 365 * 24 * 3600 * 1000).toISOString();
+  const batches: string[][] = [];
+  for (let i = 0; i < targetSymbols.length; i += MULTI_BARS_BATCH_SIZE) {
+    batches.push(targetSymbols.slice(i, i + MULTI_BARS_BATCH_SIZE));
+  }
+
+  const discovered: ScannerCandidate[] = [];
+  for (let i = 0; i < batches.length; i += MULTI_BARS_CONCURRENCY) {
+    const chunk = batches.slice(i, i + MULTI_BARS_CONCURRENCY);
+    const results = await Promise.all(
+      chunk.map((batch) =>
+        getAlpacaMultiHistoricalBars(batch, {
+          timeframe: '1Day',
+          start: oneYearAgo,
+          limit: 10000,
+          feed: 'sip',
+        })
+      )
+    );
+
+    for (const res of results) {
+      if (!res.success || !res.data?.bars) continue;
+      for (const [symbol, bars] of Object.entries(res.data.bars)) {
+        if (!Array.isArray(bars) || bars.length < 180) continue;
+        const todayBar = bars[bars.length - 1];
+        const prevBar = bars[bars.length - 2];
+        const price = todayBar?.c || 0;
+        if (price <= 0) continue;
+
+        const validHighs = bars.map((b) => b.h).filter((v) => typeof v === 'number' && v > 0);
+        const validLows = bars.map((b) => b.l).filter((v) => typeof v === 'number' && v > 0);
+        if (validHighs.length === 0 || validLows.length === 0) continue;
+
+        const high52w = Math.max(...validHighs);
+        const low52w = Math.min(...validLows);
+        const isAt52wHigh = price >= high52w * 0.995;
+        const isAt52wLow = price <= low52w * 1.005;
+        if (!isAt52wHigh && !isAt52wLow) continue;
+
+        const prevClose = prevBar?.c || 0;
+        const change = prevClose > 0 ? price - prevClose : 0;
+        const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
+
+        const recent20 = bars.slice(Math.max(0, bars.length - 21), bars.length - 1);
+        let avgVolume20d: number | null = null;
+        let relativeVolume: number | null = null;
+        if (recent20.length >= 5) {
+          avgVolume20d = Math.round(recent20.reduce((acc, b) => acc + (b.v || 0), 0) / recent20.length);
+          if (avgVolume20d > 0 && typeof todayBar.v === 'number' && todayBar.v > 0) {
+            relativeVolume = parseFloat((todayBar.v / avgVolume20d).toFixed(2));
+          }
+        }
+
+        discovered.push({
+          symbol,
+          price,
+          change: parseFloat(change.toFixed(2)),
+          changePercent: parseFloat(changePercent.toFixed(2)),
+          volume: typeof todayBar.v === 'number' ? todayBar.v : null,
+          volumeScope: 'CONSOLIDATED_SIP',
+          isConsolidatedVolume: true,
+          relativeVolume,
+          avgVolumeBaseline: avgVolume20d,
+          tradeCount: typeof todayBar.n === 'number' ? todayBar.n : null,
+          signal: isAt52wHigh ? '52-WEEK HIGH BREAKOUT' : '52-WEEK LOW BREAKDOWN',
+          category: 'NEW_HIGHS_LOWS',
+          high52w,
+          low52w,
+          intradayHigh: todayBar.h > 0 ? todayBar.h : null,
+          intradayLow: todayBar.l > 0 ? todayBar.l : null,
+          highLowType: isAt52wHigh ? '52W_HIGH' : '52W_LOW',
+          feed: 'sip',
+          lastUpdated: nowIso,
+          instrumentType: classifySecuritySymbol(symbol).instrumentType,
+        });
+      }
+    }
+  }
+
+  universe52wCache = { timestamp: Date.now(), candidates: discovered };
+  return discovered;
+}
 
 /**
  * Calculates 20-day relative volume and 52-week high/low metrics using consolidated SIP historical bars.
@@ -221,7 +359,12 @@ export async function runUnusualActivityScan(options: {
   const now = Date.now();
   const minPrice = typeof options.minPrice === 'number' && options.minPrice >= 0 ? options.minPrice : 1.0;
 
-  if (!options.force && scannerCache && now - scannerCache.timestamp < SCANNER_CACHE_TTL_MS) {
+  if (
+    !options.force &&
+    scannerCache &&
+    scannerCache.minPrice === minPrice &&
+    now - scannerCache.timestamp < SCANNER_CACHE_TTL_MS
+  ) {
     return scannerCache.data;
   }
 
@@ -429,6 +572,50 @@ export async function runUnusualActivityScan(options: {
         return (b.volume || 0) - (a.volume || 0);
       });
 
+      // Also evaluate price momentum candidates (not already checked via volumeMetrics) for 52-week High/Low
+      const evaluatedSymbols = new Set(volumeMetrics.map((v) => v.cand.symbol));
+      const momentumFor52w = priceMomentumCandidates.filter((c) => !evaluatedSymbols.has(c.symbol));
+      const momentumMetrics = await Promise.all(
+        momentumFor52w.map(async (cand) => ({
+          cand,
+          metrics: await calculateHistoricalMetrics(cand.symbol),
+        }))
+      );
+
+      for (const { cand, metrics } of momentumMetrics) {
+        if (cand.price > 0 && metrics.hasSufficient52wData && metrics.high52w && metrics.low52w) {
+          const isAt52wHigh = cand.price >= metrics.high52w * 0.995;
+          const isAt52wLow = cand.price <= metrics.low52w * 1.005;
+
+          if (isAt52wHigh || isAt52wLow) {
+            newHighsLowsCandidates.push({
+              ...cand,
+              relativeVolume: metrics.relativeVolume,
+              avgVolumeBaseline: metrics.avgVolume20d,
+              signal: isAt52wHigh ? '52-WEEK HIGH BREAKOUT' : '52-WEEK LOW BREAKDOWN',
+              category: 'NEW_HIGHS_LOWS',
+              high52w: metrics.high52w,
+              low52w: metrics.low52w,
+              intradayHigh: metrics.intradayHigh,
+              intradayLow: metrics.intradayLow,
+              highLowType: isAt52wHigh ? '52W_HIGH' : '52W_LOW',
+            });
+          }
+        }
+      }
+
+      // Also scan broader eligible US equity universe via batched multi-symbol historical bars
+      const allEvaluated = new Set<string>([
+        ...Array.from(evaluatedSymbols),
+        ...momentumFor52w.map((c) => c.symbol),
+      ]);
+      const universe52w = await discoverUniverse52WeekCandidates(allEvaluated, nowIso);
+      for (const cand of universe52w) {
+        if (cand.price >= minPrice) {
+          newHighsLowsCandidates.push(cand);
+        }
+      }
+
       // 3. TRADE ACTIVITY CANDIDATES
       const rawTradesActives: AlpacaActiveItem[] = activesTradesRes.data?.most_actives || [];
       const tradeCandidatesRaw: Array<{
@@ -541,6 +728,7 @@ export async function runUnusualActivityScan(options: {
 
       scannerCache = {
         timestamp: now,
+        minPrice,
         data: responsePayload,
       };
 

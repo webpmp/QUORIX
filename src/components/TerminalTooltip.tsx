@@ -36,6 +36,8 @@ export interface TerminalTooltipProps {
   ariaText?: string;
   /** Preferred maximum tooltip width in pixels (default: 260). */
   maxWidth?: number;
+  /** Horizontal alignment relative to the trigger element (default: 'center'). */
+  align?: 'center' | 'right';
   /** When true, tooltip ignores pointer events (ideal for interactive matrix cells so clicks are never blocked). */
   nonInteractive?: boolean;
   /** Element that triggers the tooltip on hover, focus, or touch/click. */
@@ -63,6 +65,7 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
   title,
   ariaText,
   maxWidth = 260,
+  align = 'center',
   nonInteractive = true,
   children,
   className = '',
@@ -84,7 +87,8 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
     const margin = 10;
     const width = Math.min(maxWidth, Math.max(180, vw - margin * 2));
     const triggerCenterX = rect.left + rect.width / 2;
-    const clampedLeft = Math.max(margin, Math.min(triggerCenterX - width / 2, vw - width - margin));
+    const preferredLeft = align === 'right' ? rect.right - width : triggerCenterX - width / 2;
+    const clampedLeft = Math.max(margin, Math.min(preferredLeft, vw - width - margin));
     const arrowLeft = Math.max(12, Math.min(width - 12, triggerCenterX - clampedLeft));
 
     // Prefer above the trigger when near bottom of viewport, otherwise below (or above if space allows)
@@ -252,7 +256,7 @@ export const TerminalTooltip: React.FC<TerminalTooltipProps> = ({
             }}
             className={`${
               nonInteractive ? 'pointer-events-none' : ''
-            } z-50 max-w-xs rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal`}
+            } z-50 rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal`}
           >
             <span
               aria-hidden="true"

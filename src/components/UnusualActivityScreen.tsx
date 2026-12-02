@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   RefreshCw,
   Search,
@@ -263,7 +263,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'PRICE MOMENTUM SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-nowrap">
+          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Intraday price momentum and breakout strength.
             </div>
@@ -313,7 +313,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'UNUSUAL VOLUME SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-nowrap">
+          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Volume intensity compared against 20-day historical baseline.
             </div>
@@ -373,7 +373,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'TRADE VELOCITY SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-nowrap">
+          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Consolidated execution intensity and trade count velocity.
             </div>
@@ -415,7 +415,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: '52-WEEK HIGH / LOW SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-nowrap">
+          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Price testing or breaking 52-week historical boundary extremes.
             </div>
@@ -466,6 +466,7 @@ interface UnusualActivityCacheEntry {
 // Module-level cache and in-flight request tracker surviving component unmounts
 let globalScanCache: UnusualActivityCacheEntry | null = null;
 let globalInFlightScanPromise: Promise<UnusualActivityScannerResponse> | null = null;
+let globalInFlightMinPrice: number | null = null;
 
 export default function UnusualActivityScreen({
   selectedTicker,
@@ -482,6 +483,7 @@ export default function UnusualActivityScreen({
   const [minPrice, setMinPrice] = useState<number>(() => globalScanCache?.minPrice ?? 1.0);
   const [sortField, setSortField] = useState<string>('signalRank');
   const [sortAsc, setSortAsc] = useState<boolean>(false);
+  const latestRequestIdRef = useRef<number>(0);
 
   // Synchronize ticker query if external filter ticker prop changes
   useEffect(() => {
@@ -493,7 +495,7 @@ export default function UnusualActivityScreen({
   const executeScan = useCallback(
     async (force = false, targetMinPrice = minPrice): Promise<UnusualActivityScannerResponse> => {
       // If there is already an in-flight scan for the exact same parameters and not forcing, reuse it
-      if (globalInFlightScanPromise && !force) {
+      if (globalInFlightScanPromise && !force && globalInFlightMinPrice === targetMinPrice) {
         return globalInFlightScanPromise;
       }
 
@@ -504,6 +506,7 @@ export default function UnusualActivityScreen({
       })();
 
       globalInFlightScanPromise = scanPromise;
+      globalInFlightMinPrice = targetMinPrice;
 
       try {
         const data = await scanPromise;
@@ -542,12 +545,15 @@ export default function UnusualActivityScreen({
         return;
       }
 
-      // If we have cached results, keep them visible while refreshing in background
+      const requestId = ++latestRequestIdRef.current;
+
+      // If we have cached results or existing results on screen, keep them visible while refreshing
       if (hasUsableCache && globalScanCache) {
         setScanData(globalScanCache.data);
         setIsLoading(false);
         setIsRefreshing(true);
-      } else if (force) {
+      } else if (force || scanData !== null) {
+        setIsLoading(false);
         setIsRefreshing(true);
       } else {
         setIsLoading(true);
@@ -555,6 +561,7 @@ export default function UnusualActivityScreen({
 
       try {
         const data = await executeScan(force, minPrice);
+        if (requestId !== latestRequestIdRef.current) return;
 
         if (data.success) {
           setScanData(data);
@@ -566,10 +573,13 @@ export default function UnusualActivityScreen({
           }
         }
       } catch (err: any) {
+        if (requestId !== latestRequestIdRef.current) return;
         setErrorMessage(err?.message || 'Network error fetching scan results.');
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (requestId === latestRequestIdRef.current) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [minPrice, executeScan]
@@ -684,16 +694,18 @@ export default function UnusualActivityScreen({
                 UPDATED: {new Date(scanData.timestamp).toLocaleTimeString()}
               </span>
             )}
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-              className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
-              title="Refresh unusual activity"
-              aria-label="Refresh unusual activity"
-            >
-              <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-            </button>
+            {(activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)) && (
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isRefreshing}
+                className="text-zinc-300 hover:text-[#00ff00] transition-colors cursor-pointer"
+                title="Refresh unusual activity"
+                aria-label="Refresh unusual activity"
+              >
+                <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
+              </button>
+            )}
           </div>
         </div>
 
@@ -783,11 +795,20 @@ export default function UnusualActivityScreen({
             </button>
           </div>
         ) : filteredCandidates.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-64 gap-1 text-zinc-300 font-mono">
-            <span>NO QUALIFYING CANDIDATES FOUND</span>
-            <span className="text-[11px] text-zinc-300">
-              Try adjusting the minimum price filter or searching for a different ticker.
-            </span>
+          <div className="flex flex-col items-center justify-center h-64 gap-1 text-zinc-300 font-mono text-center px-4">
+            {activeTab === 'NEW_HIGHS_LOWS' ? (
+              <span>
+                No stocks met the 52-week highs or lows criteria with Minimum Price set to{' '}
+                {minPrice <= 0 ? 'ALL' : `$${minPrice.toFixed(2)}`}.
+              </span>
+            ) : (
+              <>
+                <span>NO QUALIFYING CANDIDATES FOUND</span>
+                <span className="text-[11px] text-zinc-300">
+                  Try adjusting the minimum price filter or searching for a different ticker.
+                </span>
+              </>
+            )}
           </div>
         ) : (
           <table className="w-full text-left border-collapse font-mono text-xs">
@@ -880,6 +901,7 @@ export default function UnusualActivityScreen({
                       title={getSignalCategoryLegend(activeTab).title}
                       content={getSignalCategoryLegend(activeTab).content}
                       maxWidth={480}
+                      align="right"
                     >
                       <button
                         type="button"
@@ -1033,23 +1055,6 @@ export default function UnusualActivityScreen({
         )}
       </div>
 
-      {/* Feed & Transparency Notice Banner */}
-      <div className="flex flex-wrap items-center justify-between text-[10px] text-zinc-300 py-1.5 px-2.5 bg-[#0a0a0a] border border-[#222] rounded mt-2 shrink-0">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="w-3.5 h-3.5 text-[#38bdf8]" />
-          <span>
-            {activeTab === 'PRICE_MOMENTUM' &&
-              'SIP pricing feed for percentage gainers/losers. Volume is omitted because movers API does not provide volume measurements.'}
-            {activeTab === 'UNUSUAL_VOLUME' &&
-              'Ranked by consolidated SIP volume across all US exchanges. Relative volume compares today vs. 20-day historical baseline.'}
-            {activeTab === 'TRADE_ACTIVITY' &&
-              'Ranked by SIP trade order frequency. Trade count reflects execution count, not share volume.'}
-            {activeTab === 'NEW_HIGHS_LOWS' &&
-              '52-week extremes calculated over verified >=180-day consolidated SIP daily bar histories.'}
-          </span>
-        </div>
-        <span className="text-zinc-300">DATA SOURCE: ALPACA CONSOLIDATED SIP</span>
-      </div>
     </div>
   );
 }

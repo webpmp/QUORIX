@@ -351,6 +351,76 @@ export async function getAlpacaHistoricalBars(
   return fetchAlpacaEndpoint(`/stocks/${sym}/bars${qs}`, config, options);
 }
 
+export interface AlpacaAsset {
+  id: string;
+  class: string;
+  exchange: string;
+  symbol: string;
+  name: string;
+  status: string;
+  tradable: boolean;
+}
+
+/**
+ * Retrieves active US equity assets from Alpaca Trading API.
+ */
+export async function getAlpacaActiveAssets(
+  config: AlpacaProviderConfig = getAlpacaConfig(),
+  options?: { fetchImpl?: typeof fetch }
+): Promise<AlpacaFetchResult<AlpacaAsset[]>> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  if (!config.apiKey || !config.apiSecret) {
+    return { success: false, data: null, requestId: null, error: 'Alpaca credentials not configured' };
+  }
+  try {
+    const res = await fetchFn('https://paper-api.alpaca.markets/v2/assets?status=active&asset_class=us_equity', {
+      headers: {
+        'APCA-API-KEY-ID': config.apiKey,
+        'APCA-API-SECRET-KEY': config.apiSecret,
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) {
+      return { success: false, data: null, requestId: null, error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as AlpacaAsset[];
+    return { success: true, data, requestId: null };
+  } catch (err: any) {
+    return { success: false, data: null, requestId: null, error: err?.message || 'Asset fetch failed' };
+  }
+}
+
+/**
+ * Retrieves historical bars for multiple symbols in a single Alpaca request.
+ */
+export async function getAlpacaMultiHistoricalBars(
+  symbols: string[],
+  params: {
+    timeframe?: string;
+    start?: string;
+    end?: string;
+    limit?: number;
+    feed?: 'iex' | 'sip';
+    page_token?: string;
+  } = {},
+  config: AlpacaProviderConfig = getAlpacaConfig(),
+  options?: { fetchImpl?: typeof fetch }
+): Promise<AlpacaFetchResult<{ bars: Record<string, AlpacaBar[]>; next_page_token: string | null }>> {
+  if (symbols.length === 0) {
+    return { success: true, data: { bars: {}, next_page_token: null }, requestId: null };
+  }
+  const symList = symbols.map((s) => s.toUpperCase().trim()).join(',');
+  const queryParts: string[] = [`symbols=${encodeURIComponent(symList)}`];
+  if (params.timeframe) queryParts.push(`timeframe=${encodeURIComponent(params.timeframe)}`);
+  if (params.start) queryParts.push(`start=${encodeURIComponent(params.start)}`);
+  if (params.end) queryParts.push(`end=${encodeURIComponent(params.end)}`);
+  if (params.limit) queryParts.push(`limit=${params.limit}`);
+  if (params.feed) queryParts.push(`feed=${encodeURIComponent(params.feed)}`);
+  if (params.page_token) queryParts.push(`page_token=${encodeURIComponent(params.page_token)}`);
+
+  return fetchAlpacaEndpoint(`/stocks/bars?${queryParts.join('&')}`, config, options);
+}
+
 /**
  * Retrieves latest stock quote from Alpaca (IEX only under Basic plan).
  */
