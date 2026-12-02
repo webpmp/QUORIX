@@ -210,6 +210,54 @@ export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
     category: 'STRUCTURAL',
     definition: `A sharp flagpole followed by a small converging triangle (${DEFAULT_STRUCTURAL_CONFIG.flagMinSpanBars} to ${DEFAULT_STRUCTURAL_CONFIG.pennantMaxSpanBars} bars) retracing at most ${Math.round(DEFAULT_STRUCTURAL_CONFIG.flagMaxRetracement * 100)}% of the pole. Sentiment follows the pole and confirms on a closing breakout.`,
   },
+  {
+    id: 'gp-two-b-top',
+    term: '2B Top (Bearish)',
+    patternKey: 'two_b_top',
+    category: 'STRUCTURAL',
+    definition:
+      'A quick poke or wick above a prior confirmed swing high followed by an immediate close back below that level within a few bars. Unlike a Bull Trap, a 2B does not require a sustained breakout close beyond resistance.',
+  },
+  {
+    id: 'gp-two-b-bottom',
+    term: '2B Bottom (Bullish)',
+    patternKey: 'two_b_bottom',
+    category: 'STRUCTURAL',
+    definition:
+      'A quick poke or wick below a prior confirmed swing low followed by an immediate close back above that level within a few bars. Unlike a Bear Trap, a 2B does not require a sustained breakdown close below support.',
+  },
+  {
+    id: 'gp-bull-trap',
+    term: 'Bull Trap (Bearish)',
+    patternKey: 'bull_trap',
+    category: 'STRUCTURAL',
+    definition:
+      'Price breaks and closes above a prior confirmed swing high (resistance), then fails and closes back below that level within a short window, trapping breakout buyers.',
+  },
+  {
+    id: 'gp-bear-trap',
+    term: 'Bear Trap (Bullish)',
+    patternKey: 'bear_trap',
+    category: 'STRUCTURAL',
+    definition:
+      'Price breaks and closes below a prior confirmed swing low (support), then fails and closes back above that level within a short window, trapping breakdown sellers.',
+  },
+  {
+    id: 'gp-island-reversal-top',
+    term: 'Island Reversal Top (Bearish)',
+    patternKey: 'island_reversal_top',
+    category: 'STRUCTURAL',
+    definition:
+      'On daily views (3M/6M/1Y), price gaps up above the prior high, trades in an isolated 1-5 bar cluster, and then gaps down below the island low, signaling an abrupt bearish reversal.',
+  },
+  {
+    id: 'gp-island-reversal-bottom',
+    term: 'Island Reversal Bottom (Bullish)',
+    patternKey: 'island_reversal_bottom',
+    category: 'STRUCTURAL',
+    definition:
+      'On daily views (3M/6M/1Y), price gaps down below the prior low, trades in an isolated 1-5 bar cluster, and then gaps up above the island high, signaling an abrupt bullish reversal.',
+  },
 
   // --- CONCEPT TERMS ---
   {
