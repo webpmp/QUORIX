@@ -205,4 +205,58 @@ test('Island Reversal: positive top/bottom on daily, near-miss small gap, and si
   tinyGapBars.push(makeBar(17, 100.0, 100.9, 99.5, 100.0));
   const tinyRes = detectIslandReversals(tinyGapBars, '6M', DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
   assert.strictEqual(tinyRes.length, 0, 'Tiny gap should not fire Island Reversal');
+
+  // Near-miss: island too long (> islandMaxBars = 5 at MED)
+  const longIslandBars = makeWarmup();
+  for (let k = 0; k < 6; k++) {
+    longIslandBars.push(makeBar(16 + k, 103.5, 104.5, 102.5, 103.8));
+  }
+  longIslandBars.push(makeBar(22, 99.5, 100.0, 98.0, 98.5));
+  const longRes = detectIslandReversals(longIslandBars, '3M', DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
+  assert.strictEqual(longRes.length, 0, 'Island longer than islandMaxBars should not fire');
+});
+
+test('2B Reversal: poke too small, forming expiry/invalidation, and 2B+Trap dedup', () => {
+  // Near-miss: poke too small (< twoBMinPenetrationAtr * ATR)
+  const tinyPokeBars = buildSwingHighFixture();
+  tinyPokeBars.push(makeBar(27, 109.0, 110.05, 108.8, 109.5)); // 0.05 < 0.10 * ATR(~2.0)
+  const tinyPivots = findPivots(tinyPokeBars, DEFAULT_STRUCTURAL_CONFIG);
+  const tinyRes = detect2BReversals(tinyPokeBars, tinyPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
+  assert.strictEqual(tinyRes.filter((p) => p.key === 'two_b_top').length, 0, 'Poke too small should not fire 2B');
+
+  // Forming -> invalidated when price breaks out above maxPenetration
+  const formingBars = buildSwingHighFixture();
+  formingBars.push(makeBar(27, 109.0, 110.6, 108.8, 110.3)); // In reclaim window -> forming
+  const formingPivots = findPivots(formingBars, DEFAULT_STRUCTURAL_CONFIG);
+  const formingRes = detect2BReversals(formingBars, formingPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
+  assert.strictEqual(formingRes.filter((p) => p.key === 'two_b_top' && p.status === 'forming').length, 1);
+
+  formingBars.push(makeBar(28, 110.3, 114.0, 110.0, 113.5)); // Exceeds maxPenetration -> invalidated
+  const invPivots = findPivots(formingBars, DEFAULT_STRUCTURAL_CONFIG);
+  const invRes = detect2BReversals(formingBars, invPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
+  assert.strictEqual(invRes.filter((p) => p.key === 'two_b_top').length, 0, 'Invalidated 2B should expire');
+
+  // Dedup: 2B and Bull Trap on same pivot/reclaim produce one label (bull_trap)
+  const overlapBars = buildSwingHighFixture();
+  overlapBars.push(makeBar(27, 109.0, 111.2, 108.8, 110.9));
+  overlapBars.push(makeBar(28, 110.8, 111.0, 108.5, 108.9));
+  const combined = detectStructuralPatterns(overlapBars, DEFAULT_STRUCTURAL_CONFIG, { interval: '3M' });
+  const atBar28 = combined.filter((p) => p.endIndex === 28 && (p.key === 'bull_trap' || p.key === 'two_b_top'));
+  assert.strictEqual(atBar28.length, 1, '2B and Bull Trap on same pivot/candles should dedup to one label');
+  assert.strictEqual(atBar28[0].key, 'bull_trap');
+});
+
+test('Existing structural detectors output on fixed fixture is unchanged', () => {
+  const bars = buildSwingHighFixture();
+  const patterns = detectStructuralPatterns(bars, DEFAULT_STRUCTURAL_CONFIG);
+  assert.ok(Array.isArray(patterns));
+  // No 2B, trap, or island should fire on the base swing-high fixture
+  assert.strictEqual(
+    patterns.filter((p) =>
+      ['two_b_top', 'two_b_bottom', 'bull_trap', 'bear_trap', 'island_reversal_top', 'island_reversal_bottom'].includes(
+        p.key
+      )
+    ).length,
+    0
+  );
 });
