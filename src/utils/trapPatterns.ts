@@ -170,35 +170,6 @@ export function detect2BReversals(
             lines,
           });
           break;
-        } else if (bars.length - 1 - pokeIdx < trapConfig.twoBMaxReclaimBars) {
-          // Still within the reclaim window at the right edge -> forming
-          const confidence = 0.55;
-          results.push({
-            id: `two_b_top-${bars[bars.length - 1].timestamp}`,
-            key: 'two_b_top',
-            name: '2B TOP',
-            family: 'structural',
-            sentiment: 'bearish',
-            startIndex: pivot.index,
-            endIndex: bars.length - 1,
-            confirmedAtIndex: bars.length - 1,
-            confidence,
-            supportedChartTypes: ['candle'],
-            status: 'forming',
-            keyPoints: [
-              { index: pivot.index, price: pivot.price, label: 'Pivot High' },
-              { index: pokeIdx, price: pokeBar.high, label: 'Poke' },
-            ],
-            lines: [
-              {
-                from: { index: pivot.index, price: pivot.price },
-                to: { index: bars.length - 1, price: pivot.price },
-                label: 'Pivot High',
-                kind: 'boundary',
-              },
-            ],
-          });
-          break;
         }
         break;
       } else {
@@ -252,33 +223,6 @@ export function detect2BReversals(
               {
                 from: { index: pivot.index, price: pivot.price },
                 to: { index: reclaimIdx, price: pivot.price },
-                label: 'Pivot Low',
-                kind: 'boundary',
-              },
-            ],
-          });
-          break;
-        } else if (bars.length - 1 - pokeIdx < trapConfig.twoBMaxReclaimBars) {
-          results.push({
-            id: `two_b_bottom-${bars[bars.length - 1].timestamp}`,
-            key: 'two_b_bottom',
-            name: '2B BOTTOM',
-            family: 'structural',
-            sentiment: 'bullish',
-            startIndex: pivot.index,
-            endIndex: bars.length - 1,
-            confirmedAtIndex: bars.length - 1,
-            confidence: 0.55,
-            supportedChartTypes: ['candle'],
-            status: 'forming',
-            keyPoints: [
-              { index: pivot.index, price: pivot.price, label: 'Pivot Low' },
-              { index: pokeIdx, price: pokeBar.low, label: 'Poke' },
-            ],
-            lines: [
-              {
-                from: { index: pivot.index, price: pivot.price },
-                to: { index: bars.length - 1, price: pivot.price },
                 label: 'Pivot Low',
                 kind: 'boundary',
               },

@@ -224,13 +224,9 @@ test('2B Reversal: poke too small, forming expiry/invalidation, and 2B+Trap dedu
   const tinyRes = detect2BReversals(tinyPokeBars, tinyPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
   assert.strictEqual(tinyRes.filter((p) => p.key === 'two_b_top').length, 0, 'Poke too small should not fire 2B');
 
-  // Forming -> invalidated when price breaks out above maxPenetration
+  // Unconfirmed poke invalidated when price breaks out above maxPenetration
   const formingBars = buildSwingHighFixture();
-  formingBars.push(makeBar(27, 109.0, 110.6, 108.8, 110.3)); // In reclaim window -> forming
-  const formingPivots = findPivots(formingBars, DEFAULT_STRUCTURAL_CONFIG);
-  const formingRes = detect2BReversals(formingBars, formingPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
-  assert.strictEqual(formingRes.filter((p) => p.key === 'two_b_top' && p.status === 'forming').length, 1);
-
+  formingBars.push(makeBar(27, 109.0, 110.6, 108.8, 110.3)); // Poke without reclaim
   formingBars.push(makeBar(28, 110.3, 114.0, 110.0, 113.5)); // Exceeds maxPenetration -> invalidated
   const invPivots = findPivots(formingBars, DEFAULT_STRUCTURAL_CONFIG);
   const invRes = detect2BReversals(formingBars, invPivots, DEFAULT_STRUCTURAL_CONFIG, TRAP_SENSITIVITY_CONFIG.MED);
