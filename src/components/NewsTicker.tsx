@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, ExternalLink, AlertCircle, Info } from 'lucide-react';
+import { RefreshCw, ExternalLink, AlertCircle } from 'lucide-react';
 import { NewsItem } from '../types';
 import NewsPaywallBadge from './NewsPaywallBadge';
 import {
@@ -97,6 +97,20 @@ const NEWS_TICKER_STYLES = `
       background-color 150ms ease,
       border-color 150ms ease,
       opacity ${FADE_IN_ITEM_DURATION_MS}ms ease-out var(--ticker-fade-delay, 0ms);
+  }
+  .news-tape-controls-paused .news-tape-source-btn,
+  .news-tape-controls-paused .news-tape-source-btn:hover,
+  .news-tape-controls-paused .news-tape-source-btn:active {
+    opacity: 0.45;
+    color: #a1a1aa;
+    border-color: rgba(82, 82, 91, 0.6);
+    background-color: #18181b;
+  }
+  .news-tape-controls-paused .news-tape-refresh-btn,
+  .news-tape-controls-paused .news-tape-refresh-btn:hover,
+  .news-tape-controls-paused .news-tape-refresh-btn:active {
+    opacity: 0.45;
+    color: #a1a1aa;
   }
 `;
 
@@ -709,7 +723,11 @@ export default function NewsTicker() {
       <style>{NEWS_TICKER_STYLES}</style>
 
       {/* Source Badge Prefix */}
-      <div className="bg-[#111] border-r border-[#333] px-3 py-1 flex items-center gap-2 text-xs font-extrabold uppercase shrink-0 h-full relative z-30">
+      <div
+        className={`bg-[#111] border-r border-[#333] px-3 py-1 flex items-center gap-2 text-xs font-extrabold uppercase shrink-0 h-full relative z-30 ${
+          isPaused ? 'news-tape-controls-paused' : ''
+        }`}
+      >
         <button
           onClick={() => setIsPaused(!isPaused)}
           className={`text-black font-extrabold px-1.5 py-0.5 rounded-sm transition-all cursor-pointer ${
@@ -742,7 +760,7 @@ export default function NewsTicker() {
                 onClick={() => {
                   if (src.active) handleToggleSource(src.id);
                 }}
-                className={`text-xs px-1 rounded-sm border transition-colors ${
+                className={`news-tape-source-btn text-xs px-1 rounded-sm border transition-colors ${
                   !src.active
                     ? 'bg-zinc-900 text-zinc-300 border-zinc-700/80 cursor-default'
                     : !isEnabled
@@ -775,7 +793,7 @@ export default function NewsTicker() {
             window.dispatchEvent(new Event('quorix-news-refresh'));
           }}
           disabled={loading}
-          className="text-zinc-300 hover:text-[#00ff00] active:text-[#00ff00] disabled:text-zinc-700 transition-colors ml-1 cursor-pointer"
+          className="news-tape-refresh-btn text-zinc-300 hover:text-[#00ff00] active:text-[#00ff00] disabled:text-zinc-700 transition-colors ml-1 cursor-pointer"
           title="Manual news refresh"
         >
           <RefreshCw size={10} className={`${loading ? 'animate-spin' : ''}`} />
@@ -824,12 +842,6 @@ export default function NewsTicker() {
             </div>
           </div>
         )}
-      </div>
-
-      {/* Info indicator */}
-      <div className="hidden lg:flex items-center gap-1.5 px-3 border-l border-[#333] text-zinc-300 text-xs shrink-0 h-full">
-        <Info size={10} className="text-[#3498db]" />
-        <span>HOVER TO PAUSE</span>
       </div>
     </div>
   );
