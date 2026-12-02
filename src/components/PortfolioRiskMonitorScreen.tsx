@@ -667,8 +667,9 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               </button>
               <button
                 type="button"
-                disabled={activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0}
+                disabled={!activePortfolio || (activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0)}
                 onClick={() => {
+                  if (!activePortfolio) return;
                   const escapeCsv = (val: string | number) => {
                     const str = String(val);
                     return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
