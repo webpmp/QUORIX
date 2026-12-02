@@ -761,14 +761,23 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => onToggleTrackTicker?.(row.ticker)}
-                        className={`px-1.5 py-0.5 rounded text-xs font-bold cursor-pointer transition-colors border ${
+                        className={`inline-flex items-center justify-center w-[22px] h-[22px] p-0 rounded text-xs font-bold cursor-pointer transition-colors border ${
                           isTracked
                             ? 'bg-[#1a1a1a] text-[#00ff00] border-[#00ff00]/60'
                             : 'bg-black text-zinc-300 hover:text-white border-[#3a3a3a] hover:border-[#ff9900]'
                         }`}
-                        title={isTracked ? `Remove ${row.ticker} from tracked list` : `Add ${row.ticker} to tracked list`}
+                        title={
+                          isTracked
+                            ? `Remove ${row.ticker} from tracked equities`
+                            : `Add ${row.ticker} to tracked equities`
+                        }
+                        aria-label={
+                          isTracked
+                            ? `Remove ${row.ticker} from tracked equities`
+                            : `Add ${row.ticker} to tracked equities`
+                        }
                       >
-                        {isTracked ? 'TRACKED' : 'TRACK'}
+                        {isTracked ? '−' : '+'}
                       </button>
                     </div>
                   </td>
