@@ -1067,10 +1067,15 @@ export function detectPatterns(
   options?: {
     candlestickConfig?: CandlestickConfig;
     structuralConfig?: StructuralPatternConfig;
+    interval?: string;
+    trapConfig?: import('./trapPatterns').TrapPatternConfig;
   }
 ): DetectedPattern[] {
   return [
     ...detectCandlestickPatterns(bars, options?.candlestickConfig),
-    ...detectStructuralPatterns(bars, options?.structuralConfig),
+    ...detectStructuralPatterns(bars, options?.structuralConfig, {
+      interval: options?.interval,
+      trapConfig: options?.trapConfig,
+    }),
   ];
 }

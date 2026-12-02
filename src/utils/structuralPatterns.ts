@@ -11,6 +11,12 @@ import {
   detectFlagsAndPennants,
   detectTrianglesAndWedges,
 } from './trendlinePatterns';
+import {
+  detect2BReversals,
+  detectBullBearTraps,
+  detectIslandReversals,
+  type TrapPatternConfig,
+} from './trapPatterns';
 
 export type PivotType = 'high' | 'low';
 
@@ -302,12 +308,18 @@ function clampConfidence(val: number, min = 0.55, max = 0.95): number {
  * Wedge (4) > Triangle (3) > Broadening (2) > Rectangle (1).
  */
 export const STRUCTURAL_PRECEDENCE: Record<string, number> = {
+  island_reversal_top: 9,
+  island_reversal_bottom: 9,
   head_and_shoulders: 8,
   inverse_head_and_shoulders: 8,
   triple_top: 7,
   triple_bottom: 7,
+  bull_trap: 6.5,
+  bear_trap: 6.5,
   double_top: 6,
   double_bottom: 6,
+  two_b_top: 5.5,
+  two_b_bottom: 5.5,
   bull_flag: 5,
   bear_flag: 5,
   pennant: 5,
@@ -933,20 +945,33 @@ export function detectRectangles(
  */
 export function detectStructuralPatterns(
   bars: DetectionBar[],
-  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG
+  config: StructuralPatternConfig = DEFAULT_STRUCTURAL_CONFIG,
+  options?: { interval?: string; trapConfig?: TrapPatternConfig }
 ): DetectedPattern[] {
   if (bars.length === 0) return [];
   const pivots = findPivots(bars, config);
-  if (pivots.length < 3) return [];
 
   const candidates: DetectedPattern[] = [
-    ...detectDoubleTopBottom(bars, pivots, config),
-    ...detectTripleTopBottom(bars, pivots, config),
-    ...detectHeadAndShoulders(bars, pivots, config),
-    ...detectRectangles(bars, pivots, config),
-    ...detectTrianglesAndWedges(bars, pivots, config),
-    ...detectFlagsAndPennants(bars, pivots, config),
+    ...detectIslandReversals(bars, options?.interval, config, options?.trapConfig),
   ];
+
+  if (pivots.length >= 1) {
+    candidates.push(
+      ...detect2BReversals(bars, pivots, config, options?.trapConfig),
+      ...detectBullBearTraps(bars, pivots, config, options?.trapConfig)
+    );
+  }
+
+  if (pivots.length >= 3) {
+    candidates.push(
+      ...detectDoubleTopBottom(bars, pivots, config),
+      ...detectTripleTopBottom(bars, pivots, config),
+      ...detectHeadAndShoulders(bars, pivots, config),
+      ...detectRectangles(bars, pivots, config),
+      ...detectTrianglesAndWedges(bars, pivots, config),
+      ...detectFlagsAndPennants(bars, pivots, config)
+    );
+  }
 
   return dedupeStructuralPatterns(candidates);
 }

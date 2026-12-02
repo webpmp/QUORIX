@@ -9,6 +9,7 @@ import {
   savePatternSettings,
   type PatternSettings,
 } from '../utils/patternSettings';
+import { TRAP_SENSITIVITY_CONFIG } from '../utils/trapPatterns';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
 import { PatternOverlayLayer, PATTERN_SPACING, SHORT_PATTERN_NAMES, type DisplayMappedPattern } from './PatternOverlayLayer';
@@ -669,8 +670,10 @@ export default function ChartWidget({
     return detectPatterns(detectionBars, {
       candlestickConfig: DEFAULT_CANDLESTICK_CONFIG,
       structuralConfig,
+      interval,
+      trapConfig: TRAP_SENSITIVITY_CONFIG[patternSettings.sensitivity],
     });
-  }, [showPatterns, detectionBars, structuralConfig]);
+  }, [showPatterns, detectionBars, structuralConfig, interval, patternSettings.sensitivity]);
 
   // Map detected patterns from detection series indices to displayed history indices (memoized)
   // Exact timestamp matching only (no snapping); partial patterns outside the visible window are dropped.
