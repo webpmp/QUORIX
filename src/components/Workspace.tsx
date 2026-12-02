@@ -1795,10 +1795,21 @@ export default function Workspace({
         const anrConsensus = getAnrConsensusRating(anrData);
         return (
         <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl">
-          <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2 select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider">
-              Analyst Consensus Rating
+          {/* Row 1: Title matching SECURITY ANALYTICS */}
+          <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
+            <span className="text-white text-md font-bold uppercase tracking-wider block">
+              ANALYST CONSENSUS RATING
             </span>
+          </div>
+
+          {/* Row 2: Company Identity Bar matching SECURITY ANALYTICS */}
+          <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
+            <CompanyIdentityBar
+              symbol={currentStock.symbol}
+              name={currentStock.name}
+              exchange={currentStock.exchange}
+              logoSize={32}
+            />
           </div>
 
           {anrLoading ? (
@@ -1808,19 +1819,12 @@ export default function Workspace({
             </div>
           ) : (() => {
             const { title, body } = splitReportTitleAndBody(anrData);
-            const showLogoHeader = Boolean(title && isCompanyEquitySymbol(currentStock.symbol));
 
             return (
               <div className="space-y-4">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
-                  {showLogoHeader && (
-                    <div className="flex items-center gap-3 pb-3 border-b border-[#2e2e2e]">
-                      <CompanyLogo symbol={currentStock.symbol} size={32} className="shrink-0" />
-                      <span className="text-zinc-200 font-sans font-bold text-base tracking-wide">{title}</span>
-                    </div>
-                  )}
                   <StructuredAnrReport
-                    rawText={showLogoHeader ? body : anrData}
+                    rawText={title ? body : anrData}
                     consensusLabel={anrConsensus.label}
                     consensusColorClass={anrConsensus.colorClass}
                     onSelectTicker={onSelectTicker}

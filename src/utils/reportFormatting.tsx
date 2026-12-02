@@ -600,81 +600,156 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
   }
 
   return (
-    <div className="font-sans space-y-4 text-zinc-300">
+    <div className="font-sans space-y-5 text-zinc-300">
       {sections.map((sec, sIdx) => {
         if (sec.type === 'summary' && sec.metrics) {
+          const recMetric = sec.metrics.find((m) => m.label.toUpperCase() === 'RECOMMENDATION');
+          const countMetric = sec.metrics.find((m) => m.label.toUpperCase() === 'ANALYST COUNT');
+          const otherMetrics = sec.metrics.filter(
+            (m) => m.label.toUpperCase() !== 'RECOMMENDATION' && m.label.toUpperCase() !== 'ANALYST COUNT'
+          );
+
           return (
-            <div
-              key={sIdx}
-              className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3 rounded bg-zinc-900/30 border border-[#222]"
-            >
-              {sec.metrics.map((m, mIdx) => {
-                const isRec = m.label.toUpperCase() === 'RECOMMENDATION';
-                return (
-                  <div key={mIdx} className="flex items-baseline gap-2 text-xs leading-normal">
-                    <span className="text-zinc-400 font-medium uppercase tracking-wider shrink-0">
-                      {m.label}:
-                    </span>
-                    {isRec && consensusLabel ? (
-                      <span className={`font-bold font-mono uppercase tracking-wider text-sm ${consensusColorClass}`}>
-                        {consensusLabel}
+            <div key={sIdx} className="space-y-3">
+              {(recMetric || countMetric) && (
+                <div className="flex flex-col sm:flex-row sm:items-stretch gap-3 w-full sm:w-fit">
+                  {recMetric && (
+                    <div className="bg-zinc-900/50 border border-[#333] rounded px-4 py-3 flex flex-col justify-center min-w-[180px]">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
+                        RECOMMENDATION
                       </span>
-                    ) : (
+                      <span
+                        className={`text-2xl sm:text-3xl font-extrabold font-mono uppercase tracking-wider leading-none ${consensusColorClass}`}
+                      >
+                        {consensusLabel || recMetric.value}
+                      </span>
+                    </div>
+                  )}
+                  {countMetric && (
+                    <div className="bg-zinc-900/30 border border-[#2a2a2a] rounded px-4 py-3 flex flex-col justify-center">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
+                        ANALYST COUNT
+                      </span>
+                      <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-zinc-100 leading-none">
+                        {countMetric.value}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {otherMetrics.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2 p-3 rounded bg-zinc-900/30 border border-[#222]">
+                  {otherMetrics.map((m, mIdx) => (
+                    <div key={mIdx} className="flex items-baseline gap-2 text-xs leading-normal">
+                      <span className="text-zinc-400 font-medium uppercase tracking-wider shrink-0">
+                        {m.label}:
+                      </span>
                       <span className="text-zinc-100 font-semibold tabular-nums font-mono truncate">
                         {m.value}
                       </span>
-                    )}
-                  </div>
-                );
-              })}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           );
         }
 
         if (sec.type === 'table') {
+          const ratingCategories = [
+            { key: 'strongBuy' as const, label: 'STRONG BUY', barClass: 'bg-[#00ff00]', textClass: 'text-[#00ff00]' },
+            { key: 'buy' as const, label: 'BUY', barClass: 'bg-[#00ff00]/65', textClass: 'text-[#00ff00]' },
+            { key: 'hold' as const, label: 'HOLD', barClass: 'bg-[#ff9900]', textClass: 'text-[#ff9900]' },
+            { key: 'sell' as const, label: 'SELL', barClass: 'bg-[#ff4444]/70', textClass: 'text-[#ff4444]' },
+            { key: 'strongSell' as const, label: 'STRONG SELL', barClass: 'bg-[#ff4444]', textClass: 'text-[#ff4444]' },
+          ];
+
+          const formatPeriodLabel = (period: string): string => {
+            const p = period.trim().toLowerCase();
+            if (p === '0m') return 'CURRENT';
+            if (p === '-1m') return '1 MONTH AGO';
+            const match = p.match(/^-(\d+)m$/);
+            if (match) return `${match[1]} MONTHS AGO`;
+            return period.trim().toUpperCase();
+          };
+
           return (
-            <div key={sIdx} className="space-y-2">
+            <div key={sIdx} className="space-y-3">
               <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
                 {sec.heading || 'RATING BREAKDOWN (BY PERIOD)'}
               </div>
+
               {tableRows.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="border-b border-[#333] text-zinc-400 font-semibold uppercase">
-                        <th className="py-2 pr-3">PERIOD</th>
-                        <th className="py-2 px-3 text-right">STRONG BUY</th>
-                        <th className="py-2 px-3 text-right">BUY</th>
-                        <th className="py-2 px-3 text-right">HOLD</th>
-                        <th className="py-2 px-3 text-right">SELL</th>
-                        <th className="py-2 pl-3 text-right">STRONG SELL</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#222]">
-                      {tableRows.map((row, rIdx) => (
-                        <tr key={rIdx} className="hover:bg-zinc-900/40">
-                          <td className="py-2 pr-3 font-mono font-medium text-zinc-200">
-                            {row.period}
-                          </td>
-                          <td className="py-2 px-3 text-right tabular-nums font-mono text-[#00ff00]">
-                            {row.strongBuy}
-                          </td>
-                          <td className="py-2 px-3 text-right tabular-nums font-mono text-[#00ff00]">
-                            {row.buy}
-                          </td>
-                          <td className="py-2 px-3 text-right tabular-nums font-mono text-[#ff9900]">
-                            {row.hold}
-                          </td>
-                          <td className="py-2 px-3 text-right tabular-nums font-mono text-[#ff4444]">
-                            {row.sell}
-                          </td>
-                          <td className="py-2 pl-3 text-right tabular-nums font-mono text-[#ff4444]">
-                            {row.strongSell}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {tableRows.slice(0, 3).map((row, rIdx) => {
+                    const counts = {
+                      strongBuy: Number(row.strongBuy) || 0,
+                      buy: Number(row.buy) || 0,
+                      hold: Number(row.hold) || 0,
+                      sell: Number(row.sell) || 0,
+                      strongSell: Number(row.strongSell) || 0,
+                    };
+                    const total =
+                      counts.strongBuy + counts.buy + counts.hold + counts.sell + counts.strongSell;
+
+                    return (
+                      <div
+                        key={rIdx}
+                        className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col gap-3"
+                      >
+                        {/* Card Header */}
+                        <div className="border-b border-[#2a2a2a] pb-2">
+                          <span className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-200">
+                            {formatPeriodLabel(row.period)}
+                          </span>
+                        </div>
+
+                        {/* Analyst Total */}
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-xl font-bold font-mono tabular-nums text-zinc-100 leading-none">
+                            {total}
+                          </span>
+                          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                            {total === 1 ? 'ANALYST' : 'ANALYSTS'}
+                          </span>
+                        </div>
+
+                        {/* Rating Categories */}
+                        <div className="space-y-2">
+                          {ratingCategories.map((cat) => {
+                            const count = counts[cat.key];
+                            const pct = total > 0 ? (count / total) * 100 : 0;
+
+                            return (
+                              <div key={cat.key} className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <span className="text-xs font-medium text-zinc-300 uppercase tracking-wide">
+                                    {cat.label}
+                                  </span>
+                                  <span
+                                    className={`text-sm font-bold font-mono tabular-nums ${
+                                      count > 0 ? cat.textClass : 'text-zinc-400'
+                                    }`}
+                                  >
+                                    {count}
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
+                                  {count > 0 && (
+                                    <div
+                                      style={{ width: `${pct}%` }}
+                                      className={`h-full ${cat.barClass}`}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="text-zinc-400 text-xs italic">No breakdown trend data available.</div>
@@ -685,19 +760,22 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
 
         if (sec.type === 'drivers' && sec.listItems) {
           return (
-            <div key={sIdx} className="space-y-2">
+            <div key={sIdx} className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
                 {sec.heading}
               </div>
-              <ul className="space-y-1.5 text-[13px] leading-relaxed">
+              <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                 {sec.listItems.map((item, lIdx) => {
-                  let cleaned = item.startsWith('•') ? item.slice(1).trim() : item;
+                  const cleaned = item.startsWith('•') ? item.slice(1).trim() : item;
                   const colonIdx = cleaned.indexOf(':');
                   if (colonIdx !== -1) {
                     const label = cleaned.slice(0, colonIdx).trim();
                     const val = cleaned.slice(colonIdx + 1).trim();
                     return (
-                      <li key={lIdx} className="flex items-baseline justify-between gap-4 text-xs">
+                      <li
+                        key={lIdx}
+                        className="flex items-baseline justify-between gap-4 px-3 py-2 rounded bg-zinc-900/25 border border-[#222] text-xs"
+                      >
                         <span className="text-zinc-400 font-medium">{label}</span>
                         <span className="text-zinc-100 font-semibold tabular-nums font-mono text-right">
                           {val}
@@ -706,7 +784,10 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
                     );
                   }
                   return (
-                    <li key={lIdx} className="text-zinc-300">
+                    <li
+                      key={lIdx}
+                      className="px-3 py-2 rounded bg-zinc-900/25 border border-[#222] text-xs text-zinc-300"
+                    >
                       {cleaned}
                     </li>
                   );

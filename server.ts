@@ -1039,11 +1039,26 @@ function formatAnalystReport(sym: string, summary: any, chart: any) {
     ? (((targetMean - currentPrice) / currentPrice) * 100).toFixed(2)
     : null;
 
+  const currentTrend = trend.find(
+    (row: any) => String(row?.period || "").trim().toLowerCase() === "0m"
+  );
+  const ratingKeys = ["strongBuy", "buy", "hold", "sell", "strongSell"] as const;
+  const hasUsableCurrentTrend =
+    currentTrend != null &&
+    ratingKeys.some((k) => typeof currentTrend[k] === "number" && Number.isFinite(currentTrend[k]));
+  const currentTrendTotal = hasUsableCurrentTrend
+    ? ratingKeys.reduce((sum, k) => {
+        const val = currentTrend[k];
+        return sum + (typeof val === "number" && Number.isFinite(val) ? val : 0);
+      }, 0)
+    : null;
+  const analystCount = currentTrendTotal !== null ? currentTrendTotal : (fin.numberOfAnalystOpinions?.raw ?? "N/A");
+
   const lines: string[] = [];
   lines.push(`${name.toUpperCase()} (${sym})`);
   lines.push(`${"=".repeat(72)}`);
   lines.push(
-    `RECOMMENDATION : ${(fin.recommendationKey || "N/A").replace(/_/g, " ").toUpperCase()}  |  ANALYST COUNT: ${fin.numberOfAnalystOpinions?.raw ?? "N/A"}`
+    `RECOMMENDATION : ${(fin.recommendationKey || "N/A").replace(/_/g, " ").toUpperCase()}  |  ANALYST COUNT: ${analystCount}`
   );
   lines.push(
     `CURRENT PRICE  : ${currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : "N/A"}`
