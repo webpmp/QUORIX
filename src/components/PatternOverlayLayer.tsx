@@ -226,18 +226,23 @@ export function computePatternLabelPlacement(params: {
     }
   }
 
-  // Check collision with already placed labels
+  // Check collision with already placed labels; nudge vertically once before dropping
   if (renderLabel && existingLabels.length > 0) {
-    const collides = existingLabels.some((box) => {
-      return !(
-        right < box.left - 4 ||
-        left > box.right + 4 ||
-        labelBottom < box.top - 2 ||
-        labelTop > box.bottom + 2
+    const hasCollision = (t: number, b: number) =>
+      existingLabels.some(
+        (box) => !(right < box.left - 4 || left > box.right + 4 || b < box.top - 2 || t > box.bottom + 2)
       );
-    });
-    if (collides) {
-      renderLabel = false;
+    if (hasCollision(labelTop, labelBottom)) {
+      const nudgeDir = isBullish ? -12 : 12;
+      const nudgedTop = labelTop + nudgeDir;
+      const nudgedBottom = labelBottom + nudgeDir;
+      if (nudgedTop >= plotTop && nudgedBottom <= plotBottom && !hasCollision(nudgedTop, nudgedBottom)) {
+        labelTop = nudgedTop;
+        labelBottom = nudgedBottom;
+        labelY = labelBottom - 2;
+      } else {
+        renderLabel = false;
+      }
     }
   }
 
@@ -267,8 +272,13 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     return null;
   }
 
-  // Label cap: prioritize structural over candlestick, then rarity, confidence, recency (max 6 text labels)
+  // Label cap: prioritize structural/trap over candlestick, then rarity, confidence, recency (max 6 text labels)
   const sortedForLabels = [...mappedPatterns].sort((a, b) => {
+    const famA = a.pattern.family === 'structural' ? 1 : 0;
+    const famB = b.pattern.family === 'structural' ? 1 : 0;
+    if (famB !== famA) {
+      return famB - famA;
+    }
     const rarityA = PATTERN_RARITY_PRIORITY[a.pattern.key] ?? 2;
     const rarityB = PATTERN_RARITY_PRIORITY[b.pattern.key] ?? 2;
     if (rarityB !== rarityA) {
