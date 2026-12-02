@@ -3238,9 +3238,6 @@ export default function ChartWidget({
                         <p className="text-xs text-zinc-400 pt-1 border-t border-[#333]">
                           Bias comes from pattern geometry and preceding trend, not candle color. Closed bars only. Informational, not financial advice.
                         </p>
-                        <p className="text-xs text-zinc-300">
-                          Open the <span className="text-[#ff9900] font-bold">GLOSSARY</span> button (GP tab) in the header for full pattern definitions.
-                        </p>
                       </div>
                     </div>
                   </div>

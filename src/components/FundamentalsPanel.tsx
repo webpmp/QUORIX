@@ -174,6 +174,9 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
   const [error, setError] = useState<string | null>(null);
   const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const savedScrollTopRef = useRef<number>(0);
+  const prevExpandedIdRef = useRef<string | null>(null);
 
   const fetchFundamentals = async (force = false) => {
     if (!symbol) return;
@@ -203,56 +206,65 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
   }, [symbol, periodType]);
 
   const toggleExpand = (id: string) => {
+    if (expandedChartId === null && scrollContainerRef.current) {
+      savedScrollTopRef.current = scrollContainerRef.current.scrollTop;
+    }
     setExpandedChartId((prev) => (prev === id ? null : id));
   };
+
+  useLayoutEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) {
+      prevExpandedIdRef.current = expandedChartId;
+      return;
+    }
+
+    if (expandedChartId !== null && prevExpandedIdRef.current === null) {
+      container.scrollTo({ top: 0, behavior: 'auto' });
+    } else if (expandedChartId === null && prevExpandedIdRef.current !== null) {
+      container.scrollTo({ top: savedScrollTopRef.current, behavior: 'auto' });
+    }
+
+    prevExpandedIdRef.current = expandedChartId;
+  }, [expandedChartId]);
 
   const periods: FundamentalsPeriodItem[] = data?.periods || [];
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col font-mono overflow-y-auto pr-1">
+    <div ref={scrollContainerRef} className="flex-1 min-h-0 flex flex-col font-mono overflow-y-auto pr-1">
       {/* Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 mb-3 border-b border-[#262626] bg-black/40 select-none">
         {/* Period Selector Toggle */}
-        <div className="inline-flex items-center gap-1 bg-black border border-[#3a3a3a] p-0.5 rounded font-mono">
+        <div className="inline-flex items-center gap-4 font-mono">
           <button
             type="button"
             aria-pressed={periodType === 'annual'}
             onClick={() => setPeriodType('annual')}
-            className={`min-h-7 px-2.5 py-1 rounded text-xs font-bold uppercase font-mono transition-colors cursor-pointer border ${
+            className={`py-1 text-xs font-bold uppercase font-mono transition-colors cursor-pointer border-b ${
               periodType === 'annual'
-                ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                : 'text-zinc-300 hover:text-white border-transparent hover:border-[#ff9900]'
+                ? 'text-[#ff9900] border-[#ff9900]'
+                : 'text-zinc-400 hover:text-white border-transparent'
             }`}
           >
-            ANNUAL (5-YR)
+            ANNUAL
           </button>
           <button
             type="button"
             aria-pressed={periodType === 'quarterly'}
             onClick={() => setPeriodType('quarterly')}
-            className={`min-h-7 px-2.5 py-1 rounded text-xs font-bold uppercase font-mono transition-colors cursor-pointer border ${
+            className={`py-1 text-xs font-bold uppercase font-mono transition-colors cursor-pointer border-b ${
               periodType === 'quarterly'
-                ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                : 'text-zinc-300 hover:text-white border-transparent hover:border-[#ff9900]'
+                ? 'text-[#ff9900] border-[#ff9900]'
+                : 'text-zinc-400 hover:text-white border-transparent'
             }`}
           >
-            QUARTERLY (DISCRETE)
+            QUARTERLY
           </button>
         </div>
 
-        {/* Right Tools: Refresh & Glossary */}
+        {/* Right Tools: Glossary */}
         <div className="flex items-center gap-2">
           <TerminalGlossaryButton onClick={() => setGlossaryOpen(true)} />
-
-          <button
-            type="button"
-            onClick={() => fetchFundamentals(true)}
-            disabled={loading}
-            title="Force refresh financial data from 3spread"
-            className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#00ff00] text-zinc-300 hover:text-[#00ff00] disabled:opacity-40 inline-flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
-          </button>
         </div>
       </div>
 
@@ -275,10 +287,10 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pb-4">
           {/* 1. REVENUE AND EARNINGS */}
+          {(!expandedChartId || expandedChartId === 'chart-revenue-earnings') && (
           <ExpandableChartCard
             id="chart-revenue-earnings"
             title="Revenue & Earnings Trends"
-            subtitle={`${periods.length} Periods`}
             isExpanded={expandedChartId === 'chart-revenue-earnings'}
             onToggleExpand={() => toggleExpand('chart-revenue-earnings')}
             legend={
@@ -302,12 +314,13 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
               isExpanded={expandedChartId === 'chart-revenue-earnings'}
             />
           </ExpandableChartCard>
+          )}
 
           {/* 2. PROFITABILITY */}
+          {(!expandedChartId || expandedChartId === 'chart-profitability') && (
           <ExpandableChartCard
             id="chart-profitability"
             title="Profitability Margins & ROE"
-            subtitle="Percentage Scale"
             isExpanded={expandedChartId === 'chart-profitability'}
             onToggleExpand={() => toggleExpand('chart-profitability')}
             legend={
@@ -334,12 +347,13 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
               isExpanded={expandedChartId === 'chart-profitability'}
             />
           </ExpandableChartCard>
+          )}
 
           {/* 3. CASH FLOW */}
+          {(!expandedChartId || expandedChartId === 'chart-cash-flow') && (
           <ExpandableChartCard
             id="chart-cash-flow"
             title="Cash Flow Dynamics"
-            subtitle="Operating, Capex & FCF"
             isExpanded={expandedChartId === 'chart-cash-flow'}
             onToggleExpand={() => toggleExpand('chart-cash-flow')}
             legend={
@@ -363,12 +377,13 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
               isExpanded={expandedChartId === 'chart-cash-flow'}
             />
           </ExpandableChartCard>
+          )}
 
           {/* 4. FINANCIAL HEALTH */}
+          {(!expandedChartId || expandedChartId === 'chart-financial-health') && (
           <ExpandableChartCard
             id="chart-financial-health"
             title="Financial Health & Liquidity"
-            subtitle="Cash vs Debt & Current Ratio"
             isExpanded={expandedChartId === 'chart-financial-health'}
             onToggleExpand={() => toggleExpand('chart-financial-health')}
             legend={
@@ -392,6 +407,7 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
               isExpanded={expandedChartId === 'chart-financial-health'}
             />
           </ExpandableChartCard>
+          )}
         </div>
       )}
 

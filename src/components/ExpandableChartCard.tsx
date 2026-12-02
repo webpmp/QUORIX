@@ -33,7 +33,7 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
       {/* Card Header Top: Title Row (Title on left, EXPAND/COLLAPSE on right) & Subtitle Row */}
       <div className="px-3 py-2.5 bg-[#0a0a0a] border-b border-[#262626] select-none flex flex-col gap-1">
         {/* Row 1: Title (left, wraps if needed) + Expand/Collapse button (top-right, shrink-0) */}
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <span className="text-[13px] font-bold text-white uppercase tracking-wider block">
               {title}

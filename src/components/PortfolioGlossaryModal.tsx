@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
 import { GP_GLOSSARY_TERMS } from '../utils/patternGlossary';
+import { GlossaryPatternIllustration } from './GlossaryPatternIllustration';
 
 export type TerminalGlossaryTermId =
   // Portfolio Risk Monitor terms
@@ -815,6 +816,9 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                         </span>
                       )}
                     </dt>
+                    {(entry.category === 'CANDLESTICK' || entry.category === 'STRUCTURAL') && (
+                      <GlossaryPatternIllustration entryId={entry.id} />
+                    )}
                     <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">
                       {entry.definition}
                     </dd>
