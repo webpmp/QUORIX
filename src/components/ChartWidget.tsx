@@ -3202,8 +3202,8 @@ export default function ChartWidget({
               {showPatterns && (
                 <div className="flex items-center gap-1.5 shrink-0">
                   {chartType === 'candle' ? (
-                    <span className="text-[#e879f9] font-bold tabular-nums whitespace-nowrap">
-                      PATTERNS ({visiblePatterns.length})
+                    <span className="text-[#e879f9] font-bold whitespace-nowrap">
+                      PATTERNS
                     </span>
                   ) : (
                     <span className="text-zinc-400 font-bold uppercase tracking-wider whitespace-nowrap">
@@ -3570,14 +3570,11 @@ export default function ChartWidget({
             </svg>
             <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                <span className="text-zinc-300 inline-flex items-center gap-2">
-                  <span>VOLUME STUDY</span>
-                  <span className="text-zinc-300 tabular-nums">
-                    BAR:{' '}
-                    {typeof hoveredData.volume === 'number' && Number.isFinite(hoveredData.volume)
-                      ? formatAxisVolume(hoveredData.volume)
-                      : '--'}
-                  </span>
+                <span className="text-zinc-300 tabular-nums">
+                  VOLUME:{' '}
+                  {typeof hoveredData.volume === 'number' && Number.isFinite(hoveredData.volume)
+                    ? formatAxisVolume(hoveredData.volume)
+                    : '--'}
                 </span>
                 {showVolMaStudy && (
                   <span className="text-[#ff9900] tabular-nums">
@@ -4191,20 +4188,25 @@ export default function ChartWidget({
                       className="hidden group-hover/macd-tip:block group-focus-within/macd-tip:block absolute right-0 bottom-full mb-1.5 w-[340px] sm:w-[440px] max-w-[calc(100vw-6rem)] z-50 bg-[#0a0a0a] border border-[#444] rounded p-3 shadow-2xl shadow-black/95 normal-case tracking-normal font-mono font-normal text-xs leading-relaxed text-zinc-300 text-left select-text"
                     >
                       <div className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] border-b border-[#3a3a3a] pb-1 mb-2">
-                        MACD Study
+                        MACD (12,26,9)
                       </div>
                       <div className="space-y-2">
                         <p>
-                          <span className="text-[#38bdf8] font-bold">MACD (M):</span> The MACD line. Measures the difference between the 12-period and 26-period exponential moving averages (EMAs). It helps identify trend direction and momentum. Positive values indicate the shorter-term average is above the longer-term average; negative values indicate it is below.
+                          Tracks trend direction and momentum using moving average convergence and divergence.
                         </p>
-                        <p>
-                          <span className="text-[#ff9900] font-bold">Signal (S):</span> The signal line, a 9-period EMA of the MACD line. It smooths the MACD line and helps identify potential momentum shifts. When MACD crosses above the signal line, it can indicate bullish momentum. When it crosses below, it can indicate bearish momentum.
-                        </p>
-                        <p>
-                          <span className="text-[#00ff00] font-bold">Histogram (H):</span> The difference between the MACD line and signal line (M − S). Positive values indicate MACD is above the signal line; negative values indicate it is below. Increasing histogram bars suggest widening momentum separation, while decreasing bars suggest weakening separation.
-                        </p>
-                        <p className="border-t border-[#2a2a2a] pt-2">
-                          MACD is a lagging momentum indicator. Crossovers and changes in momentum can help identify potential trend shifts, but should not be treated as standalone buy or sell signals.
+                        <ul className="list-disc pl-4 space-y-1.5">
+                          <li>
+                            <span className="text-[#38bdf8] font-bold">MACD (M):</span> Difference between the 12-period and 26-period EMAs. Positive values show upward trend bias; negative values show downward bias.
+                          </li>
+                          <li>
+                            <span className="text-[#ff9900] font-bold">Signal (S):</span> 9-period EMA of the MACD line. Crossovers between M and S highlight potential momentum shifts.
+                          </li>
+                          <li>
+                            <span className="text-[#00ff00] font-bold">Histogram (H):</span> Distance between MACD and Signal (<code>M − S</code>). Bars above zero show bullish momentum; bars below zero show bearish momentum.
+                          </li>
+                        </ul>
+                        <p className="border-t border-[#2a2a2a] pt-2 text-zinc-400 italic">
+                          Lagging indicator—best used alongside price action and volume rather than as a standalone signal.
                         </p>
                       </div>
                     </div>
