@@ -1895,7 +1895,7 @@ export default function ChartWidget({
 
   const statsColClass =
     showVolumeStudy && showRsiStudy
-      ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'
+      ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-[minmax(145px,1.4fr)_minmax(135px,1.3fr)_repeat(4,minmax(0,1fr))_minmax(56px,0.7fr)]'
       : showVolumeStudy || showRsiStudy
       ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
       : 'grid-cols-2 sm:grid-cols-5';
@@ -2227,7 +2227,7 @@ export default function ChartWidget({
           </div>
 
           {/* Top statistics summary (Interactive hover feedback) */}
-          <div className={`grid gap-2 bg-[#050505] border border-[#333] p-2 rounded text-xs tabular-nums ${statsColClass}`}>
+          <div className={`grid gap-x-1.5 gap-y-2 bg-[#050505] border border-[#333] p-2 rounded text-xs tabular-nums ${statsColClass}`}>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">
                 LAST PRICE
