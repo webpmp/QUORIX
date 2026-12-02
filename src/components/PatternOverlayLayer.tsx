@@ -233,7 +233,7 @@ export function computePatternLabelPlacement(params: {
         (box) => !(right < box.left - 4 || left > box.right + 4 || b < box.top - 2 || t > box.bottom + 2)
       );
     if (hasCollision(labelTop, labelBottom)) {
-      const nudgeDir = isBullish ? -12 : 12;
+      const nudgeDir = sentiment === 'bullish' ? -12 : 12;
       const nudgedTop = labelTop + nudgeDir;
       const nudgedBottom = labelBottom + nudgeDir;
       if (nudgedTop >= plotTop && nudgedBottom <= plotBottom && !hasCollision(nudgedTop, nudgedBottom)) {
