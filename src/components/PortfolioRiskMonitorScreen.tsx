@@ -2127,7 +2127,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="text-zinc-300 uppercase font-bold">
-                    PORTFOLIO CORRELATION MATRIX ({lookback} DAILY RETURNS · CORR ENGINE)
+                    PORTFOLIO CORRELATION MATRIX
                   </span>
                   <div className="flex items-center gap-2 text-xs text-zinc-300">
                     <span className="text-[#00ff00] font-bold">Low (-1.0)</span>
@@ -2136,16 +2136,21 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   </div>
                 </div>
                 <div className="overflow-x-auto">
-                  <table className="border-collapse text-xs font-mono">
+                  <table
+                    className="w-full table-fixed border-collapse text-xs font-mono"
+                    style={{
+                      minWidth: `${88 + analysis.diversification.matrix.symbols.length * 54}px`,
+                    }}
+                  >
                     <thead>
                       <tr>
-                        <th className="p-1.5 text-left text-zinc-300 border border-[#3a3a3a] bg-[#0a0a0a]">
+                        <th className="w-[88px] p-1.5 text-left text-zinc-300 border border-[#3a3a3a] bg-[#0a0a0a]">
                           TICKER
                         </th>
                         {analysis.diversification.matrix.symbols.map((sym) => (
                           <th
                             key={`col-${sym}`}
-                            className="p-1.5 text-center text-[#3498db] font-bold border border-[#3a3a3a] bg-[#0a0a0a] min-w-[54px]"
+                            className="p-1.5 text-center text-[#3498db] font-bold border border-[#3a3a3a] bg-[#0a0a0a]"
                           >
                             {sym}
                           </th>
@@ -2166,6 +2171,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                                 className="p-0.5 border border-[#1a1a1a]"
                               >
                                 <TerminalTooltip
+                                  className="block w-full"
                                   title={`${cell.rowSymbol} / ${cell.colSymbol}`}
                                   content={
                                     cell.correlation !== null
