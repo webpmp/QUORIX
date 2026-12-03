@@ -296,6 +296,9 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   // Label cap: prioritize structural/trap over candlestick, then rarity, confidence, recency (max 6 text labels)
   const sortedForLabels = sortPatternsForLabelPlacement(mappedPatterns);
 
+  const getPlacementKey = (p: { key: string; startIndex: number; endIndex: number; sentiment: string }) =>
+    `${p.key}:${p.startIndex}:${p.endIndex}:${p.sentiment}`;
+
   const labelPlacements = new Map<string, LabelPlacement>();
   const placedBoxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
   let labeledCount = 0;
@@ -373,7 +376,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     const effectivePlacement: LabelPlacement =
       labeledCount >= 6 ? { ...placement, renderLabel: false } : placement;
 
-    labelPlacements.set(item.pattern.id, effectivePlacement);
+    labelPlacements.set(getPlacementKey(item.pattern), effectivePlacement);
 
     if (effectivePlacement.renderLabel) {
       let bLeft = effectivePlacement.x - estWidth / 2;
@@ -400,7 +403,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
       {mappedPatterns.map((item) => {
         const { pattern, displayStartIndex, displayEndIndex, displayKeyPoints, displayLines } = item;
         const color = '#e879f9';
-        const placement = labelPlacements.get(pattern.id);
+        const placement = labelPlacements.get(getPlacementKey(pattern));
         const isBullish = pattern.sentiment === 'bullish';
         const isBearish = pattern.sentiment === 'bearish';
         const isNeutral = pattern.sentiment === 'neutral';
