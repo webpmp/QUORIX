@@ -13,6 +13,10 @@ import {
   findPivots,
 } from '../src/utils/structuralPatterns';
 import { resolveHoveredPattern, type DetectedPattern } from '../src/utils/patternDetection';
+import {
+  computePatternLabelPlacement,
+  sortPatternsForLabelPlacement,
+} from '../src/components/PatternOverlayLayer';
 
 function makeBar(
   index: number,
@@ -315,4 +319,94 @@ test('resolveHoveredPattern: deterministic single-pattern resolution', () => {
   // 6. Unlabeled patterns (in visiblePatterns even if text label was dropped by collision) still resolve by hover
   const unlabeled = mkItem('unlabeled-1', 'two_b_bottom', 'structural', 'bullish', 154, 158, 0.7);
   assert.strictEqual(resolveHoveredPattern([unlabeled], 156)?.pattern.key, 'two_b_bottom');
+});
+
+test('Label placement: structural priority, vertical nudge away from marker, non-colliding pair, and 6-label cap', () => {
+  const mkMapped = (
+    id: string,
+    key: string,
+    family: 'candlestick' | 'structural',
+    sentiment: 'bullish' | 'bearish',
+    endIndex: number,
+    confidence = 0.8
+  ) => ({
+    pattern: {
+      id,
+      key,
+      name: key.toUpperCase(),
+      family,
+      sentiment,
+      startIndex: endIndex - 2,
+      endIndex,
+      confirmedAtIndex: endIndex,
+      confidence,
+      supportedChartTypes: ['candle' as const],
+    } satisfies DetectedPattern,
+    displayStartIndex: endIndex - 2,
+    displayEndIndex: endIndex,
+  });
+
+  // 1. Structural sorts ahead of candlestick even if candlestick has higher rarity/confidence
+  const crows = mkMapped('crows', 'three_black_crows', 'candlestick', 'bearish', 50, 0.95);
+  const twoB = mkMapped('twob', 'two_b_top', 'structural', 'bearish', 50, 0.65);
+  const sorted = sortPatternsForLabelPlacement([crows, twoB]);
+  assert.strictEqual(sorted[0].pattern.key, 'two_b_top');
+  assert.strictEqual(sorted[1].pattern.key, 'three_black_crows');
+
+  // 2. Colliding label with free vertical space is nudged away from its marker/candle instead of dropped
+  const base = computePatternLabelPlacement({
+    text: '2B TOP',
+    sentiment: 'bearish',
+    candleX: 200,
+    signalHighY: 100,
+    signalLowY: 120,
+    plotTop: 10,
+    plotBottom: 260,
+    plotLeft: 20,
+    plotRight: 500,
+    existingLabels: [],
+  });
+  assert.strictEqual(base.renderLabel, true);
+  const nudged = computePatternLabelPlacement({
+    text: 'BEARISH',
+    sentiment: 'bearish',
+    candleX: 200,
+    signalHighY: 100,
+    signalLowY: 120,
+    plotTop: 10,
+    plotBottom: 260,
+    plotLeft: 20,
+    plotRight: 500,
+    existingLabels: [{ left: 175, right: 225, top: base.y - 6, bottom: base.y + 2 }],
+  });
+  assert.strictEqual(nudged.renderLabel, true, 'Colliding bearish label with free space should be nudged');
+  assert.ok(nudged.y < base.y, 'Bearish label nudge must move upward, away from its marker and candle');
+
+  // 3. Non-colliding pair: both kept
+  const far = computePatternLabelPlacement({
+    text: 'BEAR TRAP',
+    sentiment: 'bullish',
+    candleX: 350,
+    signalHighY: 100,
+    signalLowY: 120,
+    plotTop: 10,
+    plotBottom: 260,
+    plotLeft: 20,
+    plotRight: 500,
+    existingLabels: [{ left: 175, right: 225, top: base.y - 6, bottom: base.y + 2 }],
+  });
+  assert.strictEqual(far.renderLabel, true);
+
+  // 4. Cap of 6 labels: structural patterns fill the cap before candlesticks
+  const many = [
+    mkMapped('c1', 'three_black_crows', 'candlestick', 'bearish', 10, 0.95),
+    mkMapped('s1', 'two_b_top', 'structural', 'bearish', 20, 0.7),
+    mkMapped('s2', 'two_b_bottom', 'structural', 'bullish', 30, 0.7),
+    mkMapped('s3', 'bull_trap', 'structural', 'bearish', 40, 0.7),
+    mkMapped('s4', 'bear_trap', 'structural', 'bullish', 50, 0.7),
+    mkMapped('s5', 'island_reversal_top', 'structural', 'bearish', 60, 0.7),
+    mkMapped('s6', 'island_reversal_bottom', 'structural', 'bullish', 70, 0.7),
+  ];
+  const top6 = sortPatternsForLabelPlacement(many).slice(0, 6);
+  assert.strictEqual(top6.every((p) => p.pattern.family === 'structural'), true);
 });

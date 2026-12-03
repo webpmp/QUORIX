@@ -233,7 +233,7 @@ export function computePatternLabelPlacement(params: {
         (box) => !(right < box.left - 4 || left > box.right + 4 || b < box.top - 2 || t > box.bottom + 2)
       );
     if (hasCollision(labelTop, labelBottom)) {
-      const nudgeDir = sentiment === 'bullish' ? -12 : 12;
+      const nudgeDir = sentiment === 'bullish' ? 12 : -12;
       const nudgedTop = labelTop + nudgeDir;
       const nudgedBottom = labelBottom + nudgeDir;
       if (nudgedTop >= plotTop && nudgedBottom <= plotBottom && !hasCollision(nudgedTop, nudgedBottom)) {
@@ -257,6 +257,27 @@ export function computePatternLabelPlacement(params: {
   };
 }
 
+export function sortPatternsForLabelPlacement(
+  mappedPatterns: DisplayMappedPattern[]
+): DisplayMappedPattern[] {
+  return [...mappedPatterns].sort((a, b) => {
+    const famA = a.pattern.family === 'structural' ? 1 : 0;
+    const famB = b.pattern.family === 'structural' ? 1 : 0;
+    if (famB !== famA) {
+      return famB - famA;
+    }
+    const rarityA = PATTERN_RARITY_PRIORITY[a.pattern.key] ?? 2;
+    const rarityB = PATTERN_RARITY_PRIORITY[b.pattern.key] ?? 2;
+    if (rarityB !== rarityA) {
+      return rarityB - rarityA;
+    }
+    if (b.pattern.confidence !== a.pattern.confidence) {
+      return b.pattern.confidence - a.pattern.confidence;
+    }
+    return b.displayEndIndex - a.displayEndIndex;
+  });
+}
+
 export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   mappedPatterns,
   displayBars,
@@ -273,22 +294,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
   }
 
   // Label cap: prioritize structural/trap over candlestick, then rarity, confidence, recency (max 6 text labels)
-  const sortedForLabels = [...mappedPatterns].sort((a, b) => {
-    const famA = a.pattern.family === 'structural' ? 1 : 0;
-    const famB = b.pattern.family === 'structural' ? 1 : 0;
-    if (famB !== famA) {
-      return famB - famA;
-    }
-    const rarityA = PATTERN_RARITY_PRIORITY[a.pattern.key] ?? 2;
-    const rarityB = PATTERN_RARITY_PRIORITY[b.pattern.key] ?? 2;
-    if (rarityB !== rarityA) {
-      return rarityB - rarityA;
-    }
-    if (b.pattern.confidence !== a.pattern.confidence) {
-      return b.pattern.confidence - a.pattern.confidence;
-    }
-    return b.displayEndIndex - a.displayEndIndex;
-  });
+  const sortedForLabels = sortPatternsForLabelPlacement(mappedPatterns);
 
   const labelPlacements = new Map<string, LabelPlacement>();
   const placedBoxes: Array<{ left: number; right: number; top: number; bottom: number }> = [];
