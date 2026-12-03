@@ -87,6 +87,43 @@ function clamp01(v: number): number {
  * - If both a 2B and a Trap fire on the same pivot and reclaim bar, `STRUCTURAL_PRECEDENCE`
  *   prefers the Trap (more specific).
  */
+/**
+ * Enforces at most one 2B/trap pattern per reclaim bar (endIndex) and at most one per pivot (startIndex).
+ * Rule: when multiple pivots qualify for the same reclaim bar, keep the pivot closest to the reclaim bar
+ * (largest startIndex), breaking ties by higher confidence.
+ */
+function dedupeTrapByReclaimBar(patterns: DetectedPattern[]): DetectedPattern[] {
+  if (patterns.length <= 1) return patterns;
+
+  const byReclaim = new Map<string, DetectedPattern>();
+  for (const pat of patterns) {
+    const reclaimKey = `${pat.key}:${pat.endIndex}`;
+    const existing = byReclaim.get(reclaimKey);
+    if (
+      !existing ||
+      pat.startIndex > existing.startIndex ||
+      (pat.startIndex === existing.startIndex && pat.confidence > existing.confidence)
+    ) {
+      byReclaim.set(reclaimKey, pat);
+    }
+  }
+
+  const byPivot = new Map<string, DetectedPattern>();
+  for (const pat of byReclaim.values()) {
+    const pivotKey = `${pat.key}:${pat.startIndex}`;
+    const existing = byPivot.get(pivotKey);
+    if (
+      !existing ||
+      pat.endIndex < existing.endIndex ||
+      (pat.endIndex === existing.endIndex && pat.confidence > existing.confidence)
+    ) {
+      byPivot.set(pivotKey, pat);
+    }
+  }
+
+  return Array.from(byPivot.values());
+}
+
 export function detect2BReversals(
   bars: DetectionBar[],
   pivots: Pivot[],
@@ -151,7 +188,7 @@ export function detect2BReversals(
           ];
 
           results.push({
-            id: `two_b_top-${bars[reclaimIdx].timestamp}`,
+            id: `two_b_top-${pivot.index}-${reclaimIdx}-bearish`,
             key: 'two_b_top',
             name: '2B TOP',
             family: 'structural',
@@ -203,7 +240,7 @@ export function detect2BReversals(
           const confidence = Number(clamp01(0.55 + 0.25 * penScore + 0.2 * speedScore).toFixed(2));
 
           results.push({
-            id: `two_b_bottom-${bars[reclaimIdx].timestamp}`,
+            id: `two_b_bottom-${pivot.index}-${reclaimIdx}-bullish`,
             key: 'two_b_bottom',
             name: '2B BOTTOM',
             family: 'structural',
@@ -235,7 +272,7 @@ export function detect2BReversals(
     }
   }
 
-  return results;
+  return dedupeTrapByReclaimBar(results);
 }
 
 /**
@@ -286,7 +323,7 @@ export function detectBullBearTraps(
           const confidence = Number(clamp01(0.6 + 0.25 * speedScore).toFixed(2));
 
           results.push({
-            id: `bull_trap-${bars[failIdx].timestamp}`,
+            id: `bull_trap-${pivot.index}-${failIdx}-bearish`,
             key: 'bull_trap',
             name: 'BULL TRAP',
             family: 'structural',
@@ -333,7 +370,7 @@ export function detectBullBearTraps(
           const confidence = Number(clamp01(0.6 + 0.25 * speedScore).toFixed(2));
 
           results.push({
-            id: `bear_trap-${bars[failIdx].timestamp}`,
+            id: `bear_trap-${pivot.index}-${failIdx}-bullish`,
             key: 'bear_trap',
             name: 'BEAR TRAP',
             family: 'structural',
@@ -365,7 +402,7 @@ export function detectBullBearTraps(
     }
   }
 
-  return results;
+  return dedupeTrapByReclaimBar(results);
 }
 
 /**
@@ -413,7 +450,7 @@ export function detectIslandReversals(
           const confidence = Number(clamp01(0.62 + 0.3 * gapScore).toFixed(2));
 
           results.push({
-            id: `island_reversal_top-${next.timestamp}`,
+            id: `island_reversal_top-${i}-${end + 1}-bearish`,
             key: 'island_reversal_top',
             name: 'ISLAND REVERSAL TOP',
             family: 'structural',
@@ -471,7 +508,7 @@ export function detectIslandReversals(
           const confidence = Number(clamp01(0.62 + 0.3 * gapScore).toFixed(2));
 
           results.push({
-            id: `island_reversal_bottom-${next.timestamp}`,
+            id: `island_reversal_bottom-${i}-${end + 1}-bullish`,
             key: 'island_reversal_bottom',
             name: 'ISLAND REVERSAL BOTTOM',
             family: 'structural',

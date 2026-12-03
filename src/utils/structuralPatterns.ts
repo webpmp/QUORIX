@@ -358,6 +358,15 @@ export function dedupeStructuralPatterns(patterns: DetectedPattern[]): DetectedP
     const candSet = new Set((candidate.keyPoints ?? []).map((kp) => kp.index));
     let overlaps = false;
     for (const kept of accepted) {
+      if (
+        candidate.key === kept.pattern.key &&
+        candidate.startIndex === kept.pattern.startIndex &&
+        candidate.endIndex === kept.pattern.endIndex &&
+        candidate.sentiment === kept.pattern.sentiment
+      ) {
+        overlaps = true;
+        break;
+      }
       let shared = 0;
       for (const idx of candSet) {
         if (kept.pivotSet.has(idx)) {
