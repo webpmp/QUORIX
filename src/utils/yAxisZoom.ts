@@ -31,6 +31,7 @@ export const BASE_PRICE_HEIGHT = 260;
 export const MAX_PRICE_EXPANSION_PX = 60;
 export const PRICE_MIN_CANDLE_HEIGHT_RATIO = 0.25;
 export const PRICE_MIN_CANDLE_HEIGHT_PX = 40;
+export const PRICE_MAX_ZOOM_IN = 4;
 export const REFERENCE_LABEL_MIN_GAP_PX = 11;
 
 export interface PriceZoomLimits {
@@ -94,7 +95,7 @@ export function computePriceZoomLimits(params: {
       ? rawCandleSpan
       : autoSpan / (1 + 2 * PRICE_AUTO_PADDING_RATIO);
 
-  const minVisibleSpan = Math.max(autoSpan * 0.15, Math.abs(autoMid) * 0.002, 0.02);
+  const minVisibleSpan = Math.max(autoSpan / PRICE_MAX_ZOOM_IN, Math.abs(autoMid) * 0.002, 0.02);
   const maxSpanFromCandles = effectiveCandleSpan / Math.max(effectiveMinRatio, 0.05);
   const maxVisibleSpan = Math.max(maxSpanFromCandles, autoSpan, minVisibleSpan);
   const minZoomFactor = autoSpan / Math.max(maxVisibleSpan, 0.0001);

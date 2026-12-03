@@ -1555,8 +1555,6 @@ export default function ChartWidget({
   const normalizeYRange = (range: YRange): YRange =>
     ensureRangeIncludesFocusBand({
       range,
-      focusMin: visibleCandlesLow,
-      focusMax: visibleCandlesHigh,
       anchorValue: anchorPrice,
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
@@ -1576,8 +1574,6 @@ export default function ChartWidget({
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
       anchorValue: anchorPrice,
-      focusMin: visibleCandlesLow,
-      focusMax: visibleCandlesHigh,
       boundMin: priceBoundMin,
       edgePaddingRatio: PRICE_ZOOM_EDGE_PADDING_RATIO,
     });
@@ -1594,8 +1590,6 @@ export default function ChartWidget({
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
       anchorValue: anchorPrice,
-      focusMin: visibleCandlesLow,
-      focusMax: visibleCandlesHigh,
       boundMin: priceBoundMin,
       edgePaddingRatio: PRICE_ZOOM_EDGE_PADDING_RATIO,
     });
@@ -1607,11 +1601,7 @@ export default function ChartWidget({
     ? Math.max(maxPrice - minPrice, 0.0001)
     : autoPriceRange;
   const isYZoomed = effectiveCustomYRange !== null;
-  const requiredSpanForCandles =
-    visibleCandlesSpan > 0
-      ? visibleCandlesSpan / (1 - 2 * PRICE_ZOOM_EDGE_PADDING_RATIO)
-      : 0;
-  const effectiveMinPriceRange = Math.max(minVisibleRange, requiredSpanForCandles);
+  const effectiveMinPriceRange = minVisibleRange;
   const rawMaxZoomMultiplier = autoPriceRange / Math.max(effectiveMinPriceRange, 0.0001);
   const maxZoomInMultiplier = Number.isFinite(rawMaxZoomMultiplier)
     ? Math.max(1.2, rawMaxZoomMultiplier)
