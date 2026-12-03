@@ -187,3 +187,33 @@ test('StudiesModal renders pattern settings only when PATTERNS is active, with a
   // No nested <button> inside <button>
   assert.ok(!/<button\b[^>]*>(?:(?!<\/button>).)*<button\b/s.test(activeHtml));
 });
+
+test('quorix_pattern_settings_v1 back-compat: old saved object without new keys loads defaults and filters new patterns', () => {
+  const oldSaved = sanitizePatternSettings({
+    families: { candles: false, structure: true },
+    statusFilter: 'CONFIRMED',
+  });
+  assert.equal(oldSaved.families.candles, false);
+  assert.equal(oldSaved.families.structure, true);
+  assert.equal(oldSaved.families.trendlines, true);
+  assert.equal(oldSaved.statusFilter, 'CONFIRMED');
+  assert.equal(oldSaved.sensitivity, 'MED');
+
+  const newPatterns = [
+    { id: '1', key: 'two_b_top', name: '2B TOP', family: 'structural' as const, sentiment: 'bearish' as const, startIndex: 1, endIndex: 5, confirmedAtIndex: 5, confidence: 0.75, supportedChartTypes: ['candle' as const], status: 'confirmed' as const },
+    { id: '2', key: 'bull_trap', name: 'BULL TRAP', family: 'structural' as const, sentiment: 'bearish' as const, startIndex: 1, endIndex: 5, confirmedAtIndex: 5, confidence: 0.65, supportedChartTypes: ['candle' as const], status: 'forming' as const },
+    { id: '3', key: 'island_reversal_top', name: 'ISLAND REVERSAL TOP', family: 'structural' as const, sentiment: 'bearish' as const, startIndex: 1, endIndex: 5, confirmedAtIndex: 5, confidence: 0.85, supportedChartTypes: ['candle' as const], status: 'confirmed' as const },
+  ];
+
+  // Respects STRUCTURE toggle and CONFIRMED filter
+  assert.equal(filterPatternsBySettings(newPatterns, oldSaved).length, 2);
+  assert.equal(
+    filterPatternsBySettings(newPatterns, { ...oldSaved, families: { ...oldSaved.families, structure: false } }).length,
+    0
+  );
+  // Respects LOW sensitivity confidence cutoff (0.80)
+  assert.equal(
+    filterPatternsBySettings(newPatterns, { ...oldSaved, statusFilter: 'ALL', sensitivity: 'LOW' }).length,
+    1
+  );
+});
