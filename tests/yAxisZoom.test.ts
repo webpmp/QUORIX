@@ -678,7 +678,7 @@ test('ChartWidget keeps ALL candlesticks and current-price indicator unclipped a
         initialCustomYRange: { min: 157.15, max: 164.12 },
       })
     );
-    assert.equal(zoomedHtml.includes('Y-SCALE:'), true);
+    assert.equal(zoomedHtml.includes('X: 1.00x Y:'), true);
     const zoomedMetrics = extractPriceSvgMetrics(zoomedHtml);
     assert.equal(zoomedMetrics.wicks.length, wideRallyBars.length);
     for (const wick of zoomedMetrics.wicks) {
@@ -1169,8 +1169,8 @@ test('ChartWidget clamps extreme zoom-out (bug-report $143..$230 / 0.06x case), 
     );
 
     // Y-SCALE must NOT collapse to 0.06x
-    const yScaleMatch = html.match(/Y-SCALE:\s*([0-9.]+)×/);
-    assert.ok(yScaleMatch, 'Expected Y-SCALE indicator when zoomed out');
+    const yScaleMatch = html.match(/X:\s*\d+\.\d{2}x\s+Y:\s*([0-9.]+)x/);
+    assert.ok(yScaleMatch, 'Expected X/Y zoom indicator when zoomed out');
     const yScaleVal = Number(yScaleMatch[1]);
     assert.ok(yScaleVal >= 0.3, `Y-SCALE (${yScaleVal}x) must be clamped well above 0.06x`);
 

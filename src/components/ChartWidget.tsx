@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
-import { Info, X } from 'lucide-react';
+import { Info, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import {
   filterPatternsBySettings,
@@ -97,6 +97,13 @@ import {
   type YRange,
 } from '../utils/yAxisZoom';
 import {
+  clampXRange,
+  computeCursorCenteredXZoom,
+  panXRange as panXAxisRange,
+  xPixelToCursorRatio,
+  type XRange,
+} from '../utils/xAxisZoom';
+import {
   dispatchChartResetShortcut,
   isEditableKeyboardTarget,
   isZoomableChartPanel,
@@ -162,6 +169,21 @@ export default function ChartWidget({
 }: ChartWidgetProps) {
   const [chartType, setChartType] = useState<ChartType>('candle');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
+  const pendingHoverIndexRef = useRef<number | null>(null);
+  const scheduleHoverIndex = (nextIndex: number | null) => {
+    pendingHoverIndexRef.current = nextIndex;
+    if (hoverRafRef.current !== null) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      setHoverIndex(nextIndex);
+      return;
+    }
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      const target = pendingHoverIndexRef.current;
+      setHoverIndex((prev) => (prev === target ? prev : target));
+    });
+  };
   const [activeStudies, setActiveStudies] = useState<StudyId[]>(loadSavedStudies);
   const [isStudiesModalOpen, setIsStudiesModalOpen] = useState<boolean>(false);
   const [patternSettings, setPatternSettings] = useState<PatternSettings>(() => loadPatternSettings());
@@ -212,12 +234,24 @@ export default function ChartWidget({
   const [isYAxisHovered, setIsYAxisHovered] = useState<boolean>(false);
   const [isYAxisDragging, setIsYAxisDragging] = useState<boolean>(false);
   const [isPlotPanning, setIsPlotPanning] = useState<boolean>(false);
+  const [customXRange, setCustomXRange] = useState<XRange | null>(null);
+  const priceSvgRef = useRef<SVGSVGElement | null>(null);
+  const xContextRef = useRef<{
+    totalBars: number;
+    plotLeft: number;
+    adjWidth: number;
+    svgWidth: number;
+  } | null>(null);
   const dragStateRef = useRef<{ startY: number; startMin: number; startMax: number } | null>(null);
   const panStateRef = useRef<{
+    startX: number;
     startY: number;
     startMin: number;
     startMax: number;
+    startXRange: XRange | null;
+    plotWidth: number;
     plotHeight: number;
+    axis: 'x' | 'y' | null;
     hasMoved: boolean;
   } | null>(null);
   const scaleContextRef = useRef<{
@@ -318,6 +352,7 @@ export default function ChartWidget({
         setIsYAxisDragging(false);
         setIsPlotPanning(false);
         setCustomYRange(null);
+        setCustomXRange(null);
         return;
       case 'volume':
         volDragStateRef.current = null;
@@ -825,6 +860,54 @@ export default function ChartWidget({
     }
   }, [showObvStudy]);
 
+  // Attach non-passive wheel listener on Price Chart SVG for cursor-centered X-axis zoom (Shift+wheel for Y-axis)
+  useEffect(() => {
+    if (!hasChartData) return;
+    const svgEl = priceSvgRef.current;
+    if (!svgEl) return;
+
+    const handlePlotWheel = (e: WheelEvent) => {
+      const xCtx = xContextRef.current;
+      if (!xCtx || xCtx.totalBars <= 1) return;
+      const rect = svgEl.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      const svgX = ((e.clientX - rect.left) / rect.width) * xCtx.svgWidth;
+      if (svgX < xCtx.plotLeft) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+      focusChart('price');
+
+      const factor = wheelDeltaToZoomFactor(e.deltaY);
+      if (e.shiftKey) {
+        const yCtx = scaleContextRef.current;
+        if (!yCtx) return;
+        setCustomYRange((prev) => {
+          const base = prev
+            ? yCtx.normalizeYRange(prev)
+            : { min: yCtx.minPrice, max: yCtx.maxPrice };
+          return yCtx.computeScaledYRange(base.min, base.max, factor);
+        });
+        return;
+      }
+
+      const cursorRatio = xPixelToCursorRatio(svgX, xCtx.plotLeft, xCtx.adjWidth);
+      setCustomXRange((prev) =>
+        computeCursorCenteredXZoom({
+          currentRange: prev,
+          totalBars: xCtx.totalBars,
+          cursorRatio,
+          factor,
+        })
+      );
+    };
+
+    svgEl.addEventListener('wheel', handlePlotWheel, { passive: false });
+    return () => {
+      svgEl.removeEventListener('wheel', handlePlotWheel);
+    };
+  }, [hasChartData]);
+
   // Attach non-passive wheel listener on Price Chart left Y-axis area to zoom without scrolling page
   useEffect(() => {
     if (!hasChartData) return;
@@ -1019,10 +1102,28 @@ export default function ChartWidget({
     const handleMouseMove = (e: MouseEvent) => {
       const pan = panStateRef.current;
       const ctx = scaleContextRef.current;
+      const xCtx = xContextRef.current;
       if (!pan || !ctx) return;
+      const dx = e.clientX - pan.startX;
       const dy = e.clientY - pan.startY;
-      if (!pan.hasMoved && Math.abs(dy) < 3) return;
+      if (!pan.hasMoved && Math.abs(dx) < 3 && Math.abs(dy) < 3) return;
+      if (!pan.axis) {
+        pan.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      }
       pan.hasMoved = true;
+      if (pan.axis === 'x') {
+        if (!xCtx || !pan.startXRange) return;
+        const xSpan = Math.max(pan.startXRange.end - pan.startXRange.start, 1);
+        const deltaBars = -(dx / Math.max(pan.plotWidth, 1)) * xSpan;
+        setCustomXRange(
+          panXAxisRange({
+            currentRange: pan.startXRange,
+            totalBars: xCtx.totalBars,
+            deltaBars,
+          })
+        );
+        return;
+      }
       const startSpan = Math.max(pan.startMax - pan.startMin, 0.0001);
       const deltaPrice = (dy / Math.max(pan.plotHeight, 1)) * startSpan;
       setCustomYRange(ctx.panYRange(pan.startMin, pan.startMax, deltaPrice));
@@ -1035,9 +1136,13 @@ export default function ChartWidget({
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('blur', handleMouseUp);
+    window.addEventListener('pointercancel', handleMouseUp);
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('blur', handleMouseUp);
+      window.removeEventListener('pointercancel', handleMouseUp);
     };
   }, [isPlotPanning]);
 
@@ -1555,7 +1660,7 @@ export default function ChartWidget({
   const normalizeYRange = (range: YRange): YRange =>
     ensureRangeIncludesFocusBand({
       range,
-      anchorValue: anchorPrice,
+      anchorValue: isPlotPanning ? undefined : anchorPrice,
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
       boundMin: priceBoundMin,
@@ -1589,7 +1694,6 @@ export default function ChartWidget({
       deltaPrice,
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
-      anchorValue: anchorPrice,
       boundMin: priceBoundMin,
       edgePaddingRatio: PRICE_ZOOM_EDGE_PADDING_RATIO,
     });
@@ -1652,10 +1756,14 @@ export default function ChartWidget({
     e.preventDefault();
     focusChart('price');
     panStateRef.current = {
+      startX: e.clientX,
       startY: e.clientY,
       startMin: minPrice,
       startMax: maxPrice,
+      startXRange: effectiveXRange,
+      plotWidth: adjWidth,
       plotHeight: priceAdjHeight,
+      axis: null,
       hasMoved: false,
     };
     setIsPlotPanning(true);
@@ -1758,9 +1866,22 @@ export default function ChartWidget({
     setIsRsiYAxisDragging(true);
   };
 
+  const effectiveXRange =
+    customXRange && history.length > 1 ? clampXRange(customXRange, history.length) : null;
+  const xStart = effectiveXRange ? effectiveXRange.start : 0;
+  const xEnd = effectiveXRange ? effectiveXRange.end : Math.max(0, history.length - 1);
+  const xSpan = Math.max(xEnd - xStart, 1);
+
+  xContextRef.current = {
+    totalBars: history.length,
+    plotLeft,
+    adjWidth,
+    svgWidth: width,
+  };
+
   const getX = (index: number) => {
     if (history.length <= 1) return plotLeft + adjWidth / 2;
-    return plotLeft + (index / (history.length - 1)) * adjWidth;
+    return plotLeft + ((index - xStart) / xSpan) * adjWidth;
   };
 
   const getPriceVolX = (index: number) => {
@@ -2444,10 +2565,11 @@ export default function ChartWidget({
             <>
               <svg
                 width={width}
+                ref={priceSvgRef}
                 height={priceSvgHeight}
                 viewBox={`0 0 ${width} ${priceSvgHeight}`}
                 className="block w-full overflow-visible"
-                onMouseLeave={() => setHoverIndex(null)}
+                onMouseLeave={() => scheduleHoverIndex(null)}
               >
             {/* Subtle interactive backdrop for left Y-axis scale */}
             <rect
@@ -3072,24 +3194,34 @@ export default function ChartWidget({
 
             {/* Vertical Time Axis ticks */}
             {history.map((h, i) => {
+              const tickX = getPriceVolX(i);
+              if (tickX < plotLeft || tickX > plotLeft + adjWidth) {
+                return null;
+              }
               const showTick =
                 i === lastIdx ||
                 (i % priceVolLabelStep === 0 &&
-                  getPriceVolX(lastIdx) - getPriceVolX(i) >= minLabelGapPx * 0.78);
+                  getPriceVolX(lastIdx) - tickX >= minLabelGapPx * 0.78);
               if (showTick) {
+                const anchor =
+                  tickX < plotLeft + 28
+                    ? 'start'
+                    : tickX > plotLeft + adjWidth - 28
+                      ? 'end'
+                      : 'middle';
                 return (
                   <g key={`text-${i}`}>
                     <line
-                      x1={getPriceVolX(i)}
+                      x1={tickX}
                       y1={pricePaddingTop + priceAdjHeight + 4}
-                      x2={getPriceVolX(i)}
+                      x2={tickX}
                       y2={pricePaddingTop + priceAdjHeight + 7}
                       stroke="#444"
                     />
                     <text
-                      x={getPriceVolX(i)}
+                      x={tickX}
                       y={pricePaddingTop + priceAdjHeight + 17}
-                      textAnchor="middle"
+                      textAnchor={anchor}
                       fill="#e4e4e7"
                       fontSize="12"
                       fontFamily="monospace"
@@ -3115,7 +3247,7 @@ export default function ChartWidget({
                   height={priceAdjHeight}
                   fill="transparent"
                   className={isPlotPanning ? 'cursor-grabbing' : 'cursor-crosshair'}
-                  onMouseEnter={() => setHoverIndex(i)}
+                  onMouseEnter={() => scheduleHoverIndex(i)}
                   onMouseDown={handlePlotMouseDown}
                 />
               );
@@ -3242,19 +3374,29 @@ export default function ChartWidget({
                 </div>
               )}
             </div>
-            {isPriceYScaleVisible && (
-              <div ref={priceHeaderYScaleRef} className="flex items-center gap-2 shrink-0">
-                <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
-                  Y-SCALE: {yZoomFactor.toFixed(2)}×
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="p-0.5 shrink-0 inline-flex items-center justify-center invisible"
-                >
-                  <X size={11} />
-                </span>
-              </div>
-            )}
+            <div
+              ref={priceHeaderYScaleRef}
+              className="relative z-30 pointer-events-auto flex items-center justify-end gap-2 shrink-0 min-w-[148px]"
+            >
+              <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
+                X: {(history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1).toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
+              </span>
+              <button
+                type="button"
+                onClick={() => resetChartPanel('price')}
+                title="Reset chart view"
+                aria-label="Reset chart view"
+                aria-hidden={!(effectiveXRange !== null || isYZoomed)}
+                tabIndex={effectiveXRange !== null || isYZoomed ? 0 : -1}
+                className={`relative z-30 p-0.5 text-zinc-400 hover:text-[#ff9900] transition-colors shrink-0 inline-flex items-center justify-center ${
+                  effectiveXRange !== null || isYZoomed
+                    ? 'visible pointer-events-auto cursor-pointer'
+                    : 'invisible pointer-events-none'
+                }`}
+              >
+                <Maximize2 size={11} />
+              </button>
+            </div>
             {hasHoveredPatternBadges && (
               <div
                 data-pattern-hover-badges="true"
@@ -3345,7 +3487,7 @@ export default function ChartWidget({
               height={volHeight}
               viewBox={`0 0 ${width} ${volHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {/* Subtle interactive backdrop for left Volume Y-axis scale */}
               <rect
@@ -3513,7 +3655,7 @@ export default function ChartWidget({
                     height={volPlotHeight}
                     fill="transparent"
                     className="cursor-crosshair"
-                    onMouseEnter={() => setHoverIndex(i)}
+                    onMouseEnter={() => scheduleHoverIndex(i)}
                   />
                 );
               })}
@@ -3656,7 +3798,7 @@ export default function ChartWidget({
               height={rsiHeight}
               viewBox={`0 0 ${width} ${rsiHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {/* Subtle interactive backdrop for left RSI Y-axis scale */}
               <rect
@@ -3819,7 +3961,7 @@ export default function ChartWidget({
                     height={rsiAdjHeight}
                     fill="transparent"
                     className="cursor-crosshair"
-                    onMouseEnter={() => setHoverIndex(i)}
+                    onMouseEnter={() => scheduleHoverIndex(i)}
                   />
                 );
               })}
@@ -3965,7 +4107,7 @@ export default function ChartWidget({
               height={macdHeight}
               viewBox={`0 0 ${width} ${macdHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {/* Subtle interactive backdrop for left MACD Y-axis scale (matches RSI spacing) */}
               <rect
@@ -4085,7 +4227,7 @@ export default function ChartWidget({
                     height={macdAdjHeight}
                     fill="transparent"
                     className="cursor-crosshair"
-                    onMouseEnter={() => setHoverIndex(i)}
+                    onMouseEnter={() => scheduleHoverIndex(i)}
                   />
                 );
               })}
@@ -4238,7 +4380,7 @@ export default function ChartWidget({
               height={subPanelHeight}
               viewBox={`0 0 ${width} ${subPanelHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               <rect
                 x={plotLeft}
@@ -4330,7 +4472,7 @@ export default function ChartWidget({
               height={subPanelHeight}
               viewBox={`0 0 ${width} ${subPanelHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {[100, 0, -100].map((lvl) => (
                 <g key={`cci-lvl-${lvl}`}>
@@ -4398,7 +4540,7 @@ export default function ChartWidget({
               height={subPanelHeight}
               viewBox={`0 0 ${width} ${subPanelHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {[25, Math.round(adxMax)].map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
@@ -4486,7 +4628,7 @@ export default function ChartWidget({
               height={atrHeight}
               viewBox={`0 0 ${width} ${atrHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {/* Subtle interactive backdrop for left ATR Y-axis scale (matches MACD spacing) */}
               <rect
@@ -4564,7 +4706,7 @@ export default function ChartWidget({
                     height={atrAdjHeight}
                     fill="transparent"
                     className="cursor-crosshair"
-                    onMouseEnter={() => setHoverIndex(i)}
+                    onMouseEnter={() => scheduleHoverIndex(i)}
                   />
                 );
               })}
@@ -4673,7 +4815,7 @@ export default function ChartWidget({
               height={obvHeight}
               viewBox={`0 0 ${width} ${obvHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {/* Subtle interactive backdrop for left OBV Y-axis scale (matches MACD spacing) */}
               <rect
@@ -4765,7 +4907,7 @@ export default function ChartWidget({
                     height={obvAdjHeight}
                     fill="transparent"
                     className="cursor-crosshair"
-                    onMouseEnter={() => setHoverIndex(i)}
+                    onMouseEnter={() => scheduleHoverIndex(i)}
                   />
                 );
               })}
@@ -4876,7 +5018,7 @@ export default function ChartWidget({
               height={subPanelHeight}
               viewBox={`0 0 ${width} ${subPanelHeight}`}
               className="block w-full overflow-visible"
-              onMouseLeave={() => setHoverIndex(null)}
+              onMouseLeave={() => scheduleHoverIndex(null)}
             >
               <line
                 x1={plotLeft}
