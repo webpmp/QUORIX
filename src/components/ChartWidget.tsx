@@ -1657,15 +1657,17 @@ export default function ChartWidget({
     plotHeightPx: basePricePlotHeight,
   });
 
-  const normalizeYRange = (range: YRange): YRange =>
-    ensureRangeIncludesFocusBand({
+  const normalizeYRange = (range: YRange): YRange => {
+    const rawSpan = Number.isFinite(range.max - range.min) ? range.max - range.min : 0;
+    return ensureRangeIncludesFocusBand({
       range,
-      anchorValue: isPlotPanning ? undefined : anchorPrice,
+      anchorValue: rawSpan > maxVisibleRange ? anchorPrice : undefined,
       minVisibleSpan: minVisibleRange,
       maxVisibleSpan: maxVisibleRange,
       boundMin: priceBoundMin,
       edgePaddingRatio: PRICE_ZOOM_EDGE_PADDING_RATIO,
     });
+  };
 
   const computeScaledYRange = (
     baseMin: number,
