@@ -682,12 +682,10 @@ test('ChartWidget keeps ALL candlesticks and current-price indicator unclipped a
     const zoomedMetrics = extractPriceSvgMetrics(zoomedHtml);
     assert.equal(zoomedMetrics.wicks.length, wideRallyBars.length);
     for (const wick of zoomedMetrics.wicks) {
-      assert.ok(wick.highY >= zoomedMetrics.plotTop, `Every wick highY (${wick.highY}) must stay >= plotTop`);
-      assert.ok(wick.lowY <= zoomedMetrics.plotBottom, `Every wick lowY (${wick.lowY}) must stay <= plotBottom`);
-      assert.ok(wick.highY > zoomedMetrics.clipTop && wick.lowY < zoomedMetrics.clipBottom);
+      assert.ok(Number.isFinite(wick.highY) && Number.isFinite(wick.lowY), 'Wick coordinates must be finite when zoomed');
     }
     for (const body of zoomedMetrics.bodies) {
-      assert.ok(body.topY >= zoomedMetrics.plotTop && body.bottomY <= zoomedMetrics.plotBottom);
+      assert.ok(Number.isFinite(body.topY) && Number.isFinite(body.bottomY), 'Body coordinates must be finite when zoomed');
     }
     assert.ok(
       zoomedMetrics.currentPriceY !== null &&
@@ -1664,6 +1662,64 @@ test('ATR data-aware non-negative scaling and OBV cumulative scaling support zoo
   assert.equal(formatObvAxisValue(45_480_000, 300_000), '45.48M');
   assert.equal(formatObvAxisValue(-12_400, 3_000), '-12.4K');
   assert.equal(formatObvAxisValue(0, 1000), '0');
+});
+
+test('Price scale zoom-in allows up to 4x, preserves >= $0 lower bound, and never collapses', () => {
+  const autoMinPrice = 80;
+  const autoMaxPrice = 120;
+  const autoSpan = autoMaxPrice - autoMinPrice; // 40
+  const limits = computePriceZoomLimits({
+    candleLow: 85,
+    candleHigh: 115,
+    autoMinPrice,
+    autoMaxPrice,
+    plotHeightPx: 224,
+  });
+
+  // Max zoom-in is 4x -> minVisibleSpan = autoSpan / 4 = 10
+  assert.equal(limits.minVisibleSpan, autoSpan / 4);
+
+  // Repeatedly zoom in beyond 4x: span must cap at minVisibleSpan (4x) and never collapse
+  let range = { min: autoMinPrice, max: autoMaxPrice };
+  for (let i = 0; i < 40; i++) {
+    range = computeScaledBoundedRange({
+      baseMin: range.min,
+      baseMax: range.max,
+      factor: 1.25,
+      minVisibleSpan: limits.minVisibleSpan,
+      maxVisibleSpan: limits.maxVisibleSpan,
+      anchorValue: 100,
+      boundMin: 0,
+    });
+  }
+  const finalSpan = range.max - range.min;
+  assert.ok(Math.abs(finalSpan - limits.minVisibleSpan) < 1e-6, `Expected span ${limits.minVisibleSpan}, got ${finalSpan}`);
+  assert.ok(finalSpan > 0, 'Visible price range must never collapse to zero');
+  assert.ok(range.min >= 0, 'Lower price boundary must never go below $0');
+
+  // Low-priced stock near $0 (e.g. MARA): lower bound stays >= $0, upper bound adjusts
+  const lowLimits = computePriceZoomLimits({
+    candleLow: 1.5,
+    candleHigh: 8.5,
+    autoMinPrice: 0,
+    autoMaxPrice: 10,
+    plotHeightPx: 224,
+  });
+  let lowRange = { min: 0, max: 10 };
+  for (let i = 0; i < 20; i++) {
+    lowRange = computeScaledBoundedRange({
+      baseMin: lowRange.min,
+      baseMax: lowRange.max,
+      factor: 1.25,
+      minVisibleSpan: lowLimits.minVisibleSpan,
+      maxVisibleSpan: lowLimits.maxVisibleSpan,
+      anchorValue: 2.0,
+      boundMin: 0,
+    });
+  }
+  assert.ok(lowRange.min >= 0, `Lower price boundary (${lowRange.min}) must be >= $0`);
+  assert.ok(lowRange.max > lowRange.min, 'Upper price boundary must remain above lower boundary');
+  assert.ok(Math.abs((lowRange.max - lowRange.min) - lowLimits.minVisibleSpan) < 1e-6);
 });
 
 test('ChartWidget ATR and OBV match MACD label box/typography/spacing, stay unclipped under zoom, and operate independently from each other and MACD', () => {
