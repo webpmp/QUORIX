@@ -4,7 +4,6 @@ import { getAlpacaConfig, type AlpacaProviderConfig } from './alpacaService';
 export type DiagnosticProviderId =
   | 'ALPACA'
   | 'ALPHA_VANTAGE'
-  | 'NYT'
   | 'NEWS_API'
   | 'NEWSDATA'
   | 'FRED'
@@ -13,7 +12,6 @@ export type DiagnosticProviderId =
 export const DIAGNOSTIC_PROVIDER_IDS: readonly DiagnosticProviderId[] = [
   'ALPACA',
   'ALPHA_VANTAGE',
-  'NYT',
   'NEWS_API',
   'NEWSDATA',
   'FRED',
@@ -196,55 +194,6 @@ export async function runProviderConnectionTest(params: {
           ok: false,
           status: 'FAILED',
           message: 'Alpha Vantage returned an empty quote payload. Verify the configured API key.',
-          latencyMs: elapsed(),
-        };
-      }
-
-      case 'NYT': {
-        const url = `https://api.nytimes.com/svc/topstories/v2/business.json?api-key=${encodeURIComponent(key)}`;
-        const res = await fetchImpl(url, {
-          method: 'GET',
-          headers: { Accept: 'application/json' },
-          signal: AbortSignal.timeout(DIAGNOSTIC_TIMEOUT_MS),
-        });
-        const data = await safeParseJson(res);
-        if (res.status === 401 || res.status === 403) {
-          return {
-            ok: false,
-            status: 'FAILED',
-            message: 'Invalid or unauthorized New York Times API key.',
-            latencyMs: elapsed(),
-          };
-        }
-        if (res.status === 429) {
-          return {
-            ok: false,
-            status: 'FAILED',
-            message: 'New York Times API rate limit reached. Retry shortly.',
-            latencyMs: elapsed(),
-          };
-        }
-        if (!res.ok) {
-          const fault = data?.fault?.faultstring || `HTTP ${res.status}`;
-          return {
-            ok: false,
-            status: 'FAILED',
-            message: `NY Times API error: ${sanitizeDiagnosticMessage(fault, key)}`,
-            latencyMs: elapsed(),
-          };
-        }
-        if (data?.status === 'OK' && Array.isArray(data?.results)) {
-          return {
-            ok: true,
-            status: 'CONNECTED',
-            message: `Authenticated with NY Times Business API (${data.results.length} top stories reachable).`,
-            latencyMs: elapsed(),
-          };
-        }
-        return {
-          ok: false,
-          status: 'FAILED',
-          message: 'Unexpected response format from New York Times API.',
           latencyMs: elapsed(),
         };
       }

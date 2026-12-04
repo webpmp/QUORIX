@@ -37,7 +37,7 @@ The QUORIX terminal interface is organized into 15 dedicated modules, accessible
 | Command | Module | Description |
 |---|---|---|
 | `ASK` | [Ask QUORIX](docs/modules.md#1-ask-quorix-ask) | AI financial and macro analyst assistant powered by Google Gemini with live Search Grounding (legacy alias: `BWRITE`). |
-| `NEWS` | [News Hub](docs/modules.md#2-news-hub-news) | Multi-source real-time financial news stream combining Yahoo Finance, NYT Business, NewsAPI, and NewsData.io. |
+| `NEWS` | [News Hub](docs/modules.md#2-news-hub-news) | Multi-source real-time financial news stream combining Yahoo Finance, NewsAPI, and NewsData.io. |
 | `GP` | [Graph Price](docs/modules.md#3-graph-price-gp) | Interactive OHLCV charts (`5M`–`1Y` timeframes, including unsampled daily `3M`/`6M`/`1Y` views) with live previous-close change readout, technical studies, automated candlestick, structural & trendline chart pattern recognition (triangles, wedges, broadening, flags, pennants, 2B reversals, bull/bear traps, and island reversals on daily views only: `3M`, `6M`, `1Y`; cup and handle and rounding bottom were deliberately left out because they depend on curve fitting) with family/status/sensitivity settings, terminal glossary modal, company logos, and SEC Forms 3, 4, and 5 insider ownership reports. |
 | `CORR` | [Correlation Analyzer](docs/modules.md#4-correlation-analyzer-corr) | Multi-asset correlation matrix and pairwise relationship analyzer to evaluate co-movement and diversification boundaries. |
 | `PRM` | [Portfolio Risk Monitor](docs/modules.md#5-portfolio-risk-monitor-prm) | Institutional-grade portfolio risk decomposition, GICS sector/industry exposure, and downside shock stress-testing. |
@@ -102,7 +102,6 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | `GEMINI_API_KEY` | Google AI Studio | Recommended | Ask QUORIX (`ASK`), Security Analytics (`DES`), Analyst Recs (`ANR`) |
 | `FRED_API_KEY` | Federal Reserve Bank of St. Louis | Recommended | Economic Indicator (`ECO`), Currencies FX (`CRNC`) |
 | `3SPREAD_API_KEY` | 3spread | Required for INST | Institutional Activity Monitor (`INST`) Form 13F holdings & accumulation |
-| `NYT_API_KEY` | New York Times Developer Network | Optional | News Hub (`NEWS`) Top Stories business headlines & news ticker crawl |
 | `NEWS_API_KEY` | NewsAPI | Optional | News Hub (`NEWS`) global corporate news & news ticker crawl |
 | `NEWSDATA_API_KEY` | NewsData.io | Optional | News Hub (`NEWS`) real-time business news & news ticker crawl |
 | `ALPHA_VANTAGE_API_KEY` | Alpha Vantage | Optional | Secondary quote & intraday fallback for Graph Price (`GP`) |
@@ -127,7 +126,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
   - **Prediction Markets**: Polymarket Gamma API (no key required)
   - **Institutional Holdings**: 3spread API (Form 13F institutional ownership)
   - **Insider Disclosures**: SEC Forms 3, 4, and 5 (public SEC EDGAR disclosures)
-  - **Financial News**: Yahoo Finance, New York Times Developer Network, NewsAPI, NewsData.io
+  - **Financial News**: Yahoo Finance, NewsAPI, NewsData.io
   - **AI Analyst & Search Grounding**: Google Gemini (`@google/genai`)
 
 ---

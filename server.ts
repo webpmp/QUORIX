@@ -136,18 +136,15 @@ import { runUnusualActivityScan } from "./src/server/unusualActivityService";
 // In-memory cooldowns and 5-minute caches to prevent rate limits (429) on ticker switches / polling
 const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
 const apiCooldowns = {
-  nyt: 0,
   newsapi: 0,
   newsdata: 0,
 };
 let newsdataRateLimitState: NewsdataRateLimitInfo | null = null;
 const newsProviderCache: {
-  nyt: { timestamp: number; items: any[] };
   newsapi: { timestamp: number; items: any[] };
   newsdata: { timestamp: number; items: any[] };
   yahoo: { timestamp: number; items: any[] };
 } = {
-  nyt: { timestamp: 0, items: [] },
   newsapi: { timestamp: 0, items: [] },
   newsdata: { timestamp: 0, items: [] },
   yahoo: { timestamp: 0, items: [] },
@@ -4385,7 +4382,6 @@ app.get("/api/polymarket/events", async (req, res) => {
 
 const DIAGNOSTIC_PROVIDER_TO_KEY_ID: Partial<Record<DiagnosticProviderId, ApiKeyId>> = {
   ALPHA_VANTAGE: "ALPHA_VANTAGE_API_KEY",
-  NYT: "NYT_API_KEY",
   NEWS_API: "NEWS_API_KEY",
   NEWSDATA: "NEWSDATA_API_KEY",
   FRED: "FRED_API_KEY",
@@ -4447,9 +4443,6 @@ app.post("/api/settings/keys", (req, res) => {
       if (id === "ALPHA_VANTAGE_API_KEY") {
         hpHistoryCache.clear();
         earningsHistoryCache.clear();
-      } else if (id === "NYT_API_KEY") {
-        newsProviderCache.nyt = { timestamp: 0, items: [] };
-        apiCooldowns.nyt = 0;
       } else if (id === "NEWS_API_KEY") {
         newsProviderCache.newsapi = { timestamp: 0, items: [] };
         apiCooldowns.newsapi = 0;
@@ -4801,9 +4794,8 @@ function analyzeNewsSentiment(_text: string): "positive" | "negative" | "neutral
   return "neutral";
 }
 
-// Proxy endpoint for news aggregation from NYT, News API, Newsdata.io, and ticker-specific Yahoo Finance
+// Proxy endpoint for news aggregation from News API, Newsdata.io, and ticker-specific Yahoo Finance
 app.get("/api/news/ticker", async (req, res) => {
-  const nytKey = getActiveApiKey("NYT_API_KEY");
   const newsApiKey = getActiveApiKey("NEWS_API_KEY");
   const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
   const requestedTicker = ((req.query.ticker as string) || "").toUpperCase().trim();
@@ -4814,20 +4806,17 @@ app.get("/api/news/ticker", async (req, res) => {
   const rotateMode = req.query.mode === "rotate";
   const parsedSlot = parseInt(String(req.query.slot ?? ""), 10);
 
-  const hasNytKey = Boolean(nytKey);
   const hasNewsApiKey = Boolean(newsApiKey);
   const hasNewsdataKey = Boolean(newsdataKey);
 
   const configuredSources = {
-    nyt: hasNytKey,
     news: hasNewsApiKey,
     newsdata: hasNewsdataKey,
   };
 
-  type ApiNewsSourceId = "nyt" | "news" | "newsdata";
+  type ApiNewsSourceId = "news" | "newsdata";
   type RotationSourceId = ApiNewsSourceId | "yahoo";
   const availableApiSources: ApiNewsSourceId[] = [];
-  if (hasNytKey) availableApiSources.push("nyt");
   if (hasNewsApiKey) availableApiSources.push("news");
   if (hasNewsdataKey) availableApiSources.push("newsdata");
 
@@ -5036,53 +5025,6 @@ app.get("/api/news/ticker", async (req, res) => {
     );
   }
 
-  const fetchNytItems = async (): Promise<any[]> => {
-    if (!hasNytKey) return [];
-    const nytAge = Date.now() - newsProviderCache.nyt.timestamp;
-    if (newsProviderCache.nyt.items.length > 0 && ((!forceRefresh && nytAge < NEWS_CACHE_TTL_MS) || Date.now() < apiCooldowns.nyt)) {
-      return newsProviderCache.nyt.items;
-    }
-    if (Date.now() < apiCooldowns.nyt) {
-      console.log("NYT Business is in cooldown. Skipping fetch.");
-      return [];
-    }
-    try {
-      const r = await fetch(
-        `https://api.nytimes.com/svc/topstories/v2/business.json?api-key=${encodeURIComponent(nytKey)}`
-      );
-      if (!r.ok) {
-        apiCooldowns.nyt = Date.now() + 5 * 60 * 1000;
-        throw new Error(`NYT status ${r.status}`);
-      }
-      const data = await r.json();
-      if (data && Array.isArray(data.results)) {
-        const mapped = data.results.map((art: any, index: number) => ({
-          id: `nyt-${index}-${art.published_date || index}`,
-          title: art.title || "NYT Market Update",
-          source: "New York Times Business",
-          time: formatNewsTime(art.published_date || art.created_date),
-          sentiment: analyzeNewsSentiment((art.title || "") + " " + (art.abstract || "")),
-          classification: "NYT - BUSINESS",
-          content: formatIntroSentences(art.abstract || "", art.title || "", 2, 260),
-          url: art.url || "https://www.nytimes.com/section/business",
-          publishedAt: art.published_date || art.created_date || new Date().toISOString()
-        }));
-        const filtered = deduplicateNewsItems(
-          mapped.filter((item: any) => isStockOrMarketRelated(item.title, item.content))
-        ).slice(0, 30);
-        newsProviderCache.nyt = { timestamp: Date.now(), items: filtered };
-        return filtered;
-      }
-      return newsProviderCache.nyt.items;
-    } catch (err: any) {
-      console.log(
-        "NYT API fetch handled gracefully:",
-        redactErrorMessage(err, "NYT API request failed.", { extraSecrets: [nytKey] })
-      );
-      return newsProviderCache.nyt.items;
-    }
-  };
-
   const fetchNewsApiItems = async (): Promise<any[]> => {
     if (!hasNewsApiKey) return [];
     const newsApiAge = Date.now() - newsProviderCache.newsapi.timestamp;
@@ -5247,7 +5189,6 @@ app.get("/api/news/ticker", async (req, res) => {
   };
 
   const providerFetchers: Record<RotationSourceId, { label: string; fn: () => Promise<any[]> }> = {
-    nyt: { label: "NYT Business", fn: fetchNytItems },
     news: { label: "News API", fn: fetchNewsApiItems },
     newsdata: { label: "Newsdata.io", fn: fetchNewsdataItems },
     yahoo: { label: "Yahoo Finance", fn: fetchYahooMarketItems },

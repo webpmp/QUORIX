@@ -86,7 +86,7 @@ interface WorkspaceProps {
   initialHpEarningsDates?: Record<string, string[]>;
 }
 
-type DiagnosticProviderId = 'ALPACA' | 'ALPHA_VANTAGE' | 'NYT' | 'NEWS_API' | 'NEWSDATA' | 'FRED' | '3SPREAD';
+type DiagnosticProviderId = 'ALPACA' | 'ALPHA_VANTAGE' | 'NEWS_API' | 'NEWSDATA' | 'FRED' | '3SPREAD';
 type DiagnosticStatus = 'READY' | 'TESTING' | 'CONNECTED' | 'FAILED';
 
 interface DiagnosticPipelineRow {
@@ -114,12 +114,6 @@ const DIAGNOSTIC_PIPELINES: readonly DiagnosticPipelineRow[] = [
     label: 'ALPHA VANTAGE',
     category: 'STOCK MARKET DATA',
     description: 'Executes a lightweight $AAPL quote lookup to verify Alpha Vantage authentication and market data connectivity.',
-  },
-  {
-    id: 'NYT',
-    label: 'NEW YORK TIMES BUSINESS',
-    category: 'NEWS & BUSINESS DATA',
-    description: 'Checks authentication and reachability against the NY Times Business Top Stories API.',
   },
   {
     id: 'NEWS_API',
@@ -151,7 +145,6 @@ function createInitialDiagnosticsState(): Record<DiagnosticProviderId, Diagnosti
   return {
     ALPACA: { status: 'READY', message: '' },
     ALPHA_VANTAGE: { status: 'READY', message: '' },
-    NYT: { status: 'READY', message: '' },
     NEWS_API: { status: 'READY', message: '' },
     NEWSDATA: { status: 'READY', message: '' },
     FRED: { status: 'READY', message: '' },
@@ -458,7 +451,6 @@ export default function Workspace({
   // Settings Screen States
   type SettingsKeyId =
     | 'ALPHA_VANTAGE_API_KEY'
-    | 'NYT_API_KEY'
     | 'NEWS_API_KEY'
     | 'NEWSDATA_API_KEY'
     | 'FRED_API_KEY'
@@ -472,7 +464,6 @@ export default function Workspace({
 
   const createEmptyCredentialMeta = (): Record<SettingsKeyId, CredentialMetaEntry> => ({
     ALPHA_VANTAGE_API_KEY: { configured: false, source: 'none', maskedValue: '' },
-    NYT_API_KEY: { configured: false, source: 'none', maskedValue: '' },
     NEWS_API_KEY: { configured: false, source: 'none', maskedValue: '' },
     NEWSDATA_API_KEY: { configured: false, source: 'none', maskedValue: '' },
     FRED_API_KEY: { configured: false, source: 'none', maskedValue: '' },
@@ -480,7 +471,6 @@ export default function Workspace({
   });
 
   const [alphaVantageKey, setAlphaVantageKey] = useState('');
-  const [nytKey, setNytKey] = useState('');
   const [newsApiKey, setNewsApiKey] = useState('');
   const [newsdataKey, setNewsdataKey] = useState('');
   const [fredKey, setFredKey] = useState('');
@@ -488,7 +478,6 @@ export default function Workspace({
   const [alpacaConfigured, setAlpacaConfigured] = useState(false);
   const [savedKeysSnapshot, setSavedKeysSnapshot] = useState<Record<SettingsKeyId, string>>({
     ALPHA_VANTAGE_API_KEY: '',
-    NYT_API_KEY: '',
     NEWS_API_KEY: '',
     NEWSDATA_API_KEY: '',
     FRED_API_KEY: '',
@@ -516,7 +505,6 @@ export default function Workspace({
   ) => {
     const keys: SettingsKeyId[] = [
       'ALPHA_VANTAGE_API_KEY',
-      'NYT_API_KEY',
       'NEWS_API_KEY',
       'NEWSDATA_API_KEY',
       'FRED_API_KEY',
@@ -548,7 +536,6 @@ export default function Workspace({
     }
 
     setAlphaVantageKey(nextSnapshot.ALPHA_VANTAGE_API_KEY);
-    setNytKey(nextSnapshot.NYT_API_KEY);
     setNewsApiKey(nextSnapshot.NEWS_API_KEY);
     setNewsdataKey(nextSnapshot.NEWSDATA_API_KEY);
     setFredKey(nextSnapshot.FRED_API_KEY);
@@ -591,7 +578,6 @@ export default function Workspace({
     try {
       const currentValues: Record<SettingsKeyId, string> = {
         ALPHA_VANTAGE_API_KEY: alphaVantageKey,
-        NYT_API_KEY: nytKey,
         NEWS_API_KEY: newsApiKey,
         NEWSDATA_API_KEY: newsdataKey,
         FRED_API_KEY: fredKey,
@@ -644,7 +630,6 @@ export default function Workspace({
 
   const handleCancelKeys = () => {
     setAlphaVantageKey(savedKeysSnapshot.ALPHA_VANTAGE_API_KEY);
-    setNytKey(savedKeysSnapshot.NYT_API_KEY);
     setNewsApiKey(savedKeysSnapshot.NEWS_API_KEY);
     setNewsdataKey(savedKeysSnapshot.NEWSDATA_API_KEY);
     setFredKey(savedKeysSnapshot.FRED_API_KEY);
@@ -666,7 +651,6 @@ export default function Workspace({
 
     const providerKeyIdMap: Partial<Record<DiagnosticProviderId, SettingsKeyId>> = {
       ALPHA_VANTAGE: 'ALPHA_VANTAGE_API_KEY',
-      NYT: 'NYT_API_KEY',
       NEWS_API: 'NEWS_API_KEY',
       NEWSDATA: 'NEWSDATA_API_KEY',
       FRED: 'FRED_API_KEY',
@@ -674,7 +658,6 @@ export default function Workspace({
     };
     const providerValueMap: Partial<Record<DiagnosticProviderId, string>> = {
       ALPHA_VANTAGE: alphaVantageKey,
-      NYT: nytKey,
       NEWS_API: newsApiKey,
       NEWSDATA: newsdataKey,
       FRED: fredKey,
@@ -2644,33 +2627,6 @@ export default function Workspace({
                 </span>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* NYT Business */}
-                <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <label className="text-[#3498db] font-bold uppercase text-xs">NY TIMES BUSINESS API KEY</label>
-                    {credentialMeta.NYT_API_KEY.source === 'environment' && (
-                      <span className="text-xs font-bold uppercase text-emerald-400" title="Managed by server environment variable (takes precedence over runtime settings)">
-                        ENV MANAGED
-                      </span>
-                    )}
-                    {credentialMeta.NYT_API_KEY.source === 'runtime' && (
-                      <span className="text-xs font-bold uppercase text-zinc-300" title="Stored in server memory for the active session">
-                        RUNTIME
-                      </span>
-                    )}
-                  </div>
-                  <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for fetching business top stories from New York Times.</span>
-                  <input
-                    type="password"
-                    value={nytKey}
-                    onChange={(e) => setNytKey(e.target.value)}
-                    readOnly={credentialMeta.NYT_API_KEY.source === 'environment'}
-                    title={credentialMeta.NYT_API_KEY.source === 'environment' ? 'Configured via NYT_API_KEY environment variable' : undefined}
-                    placeholder="Enter New York Times API Key"
-                    className={`w-full bg-black border border-[#333] rounded p-2 text-xs font-mono text-[#00ff00] outline-none focus:border-[#3498db] ${credentialMeta.NYT_API_KEY.source === 'environment' ? 'opacity-75 cursor-not-allowed' : ''}`}
-                  />
-                </div>
-
                 {/* News API */}
                 <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
                   <div className="flex items-center justify-between gap-2 mb-1">

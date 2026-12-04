@@ -15,7 +15,6 @@ import {
 
 test('DEFAULT_ENABLED_NEWS_SOURCES enables all sources initially', () => {
   assert.deepEqual(DEFAULT_ENABLED_NEWS_SOURCES, {
-    nyt: true,
     news: true,
     newsdata: true,
     yahoo: true,
@@ -24,37 +23,32 @@ test('DEFAULT_ENABLED_NEWS_SOURCES enables all sources initially', () => {
 
 test('isTickerSourceConfigured respects configured API keys and always allows yahoo', () => {
   const configured: ConfiguredNewsSources = {
-    nyt: true,
     news: false,
     newsdata: true,
   };
 
-  assert.equal(isTickerSourceConfigured('nyt', configured), true);
   assert.equal(isTickerSourceConfigured('news', configured), false);
   assert.equal(isTickerSourceConfigured('newsdata', configured), true);
   assert.equal(isTickerSourceConfigured('yahoo', configured), true);
 });
 
 test('toggleTickerSource toggles only the target source independently', () => {
-  const afterDisableNyt = toggleTickerSource(DEFAULT_ENABLED_NEWS_SOURCES, 'nyt');
-  assert.deepEqual(afterDisableNyt, {
-    nyt: false,
-    news: true,
+  const afterDisableNews = toggleTickerSource(DEFAULT_ENABLED_NEWS_SOURCES, 'news');
+  assert.deepEqual(afterDisableNews, {
+    news: false,
     newsdata: true,
     yahoo: true,
   });
 
-  const afterDisableYahoo = toggleTickerSource(afterDisableNyt, 'yahoo');
+  const afterDisableYahoo = toggleTickerSource(afterDisableNews, 'yahoo');
   assert.deepEqual(afterDisableYahoo, {
-    nyt: false,
-    news: true,
+    news: false,
     newsdata: true,
     yahoo: false,
   });
 
-  const afterReenableNyt = toggleTickerSource(afterDisableYahoo, 'nyt');
-  assert.deepEqual(afterReenableNyt, {
-    nyt: true,
+  const afterReenableNews = toggleTickerSource(afterDisableYahoo, 'news');
+  assert.deepEqual(afterReenableNews, {
     news: true,
     newsdata: true,
     yahoo: false,
@@ -63,24 +57,22 @@ test('toggleTickerSource toggles only the target source independently', () => {
 
 test('getEnabledTickerSources excludes disabled and unconfigured sources', () => {
   const configured: ConfiguredNewsSources = {
-    nyt: true,
     news: false,
     newsdata: true,
   };
 
   assert.deepEqual(
     getEnabledTickerSources(DEFAULT_ENABLED_NEWS_SOURCES, configured),
-    ['nyt', 'newsdata', 'yahoo']
-  );
-
-  const withoutNyt = toggleTickerSource(DEFAULT_ENABLED_NEWS_SOURCES, 'nyt');
-  assert.deepEqual(
-    getEnabledTickerSources(withoutNyt, configured),
     ['newsdata', 'yahoo']
   );
 
+  const withoutNewsdata = toggleTickerSource(DEFAULT_ENABLED_NEWS_SOURCES, 'newsdata');
+  assert.deepEqual(
+    getEnabledTickerSources(withoutNewsdata, configured),
+    ['yahoo']
+  );
+
   const noneEnabled = {
-    nyt: false,
     news: false,
     newsdata: false,
     yahoo: false,
@@ -116,20 +108,19 @@ test('filterTickerNewsByEnabledSources removes headlines from disabled sources',
 });
 
 test('filterRotationCandidates enforces requested sources and never falls back to disabled sources', () => {
-  const allConfigured = ['nyt', 'newsdata', 'yahoo'] as const;
+  const allConfigured = ['newsdata', 'yahoo'] as const;
 
   assert.deepEqual(filterRotationCandidates(allConfigured, undefined), [
-    'nyt',
     'newsdata',
     'yahoo',
   ]);
-  assert.deepEqual(filterRotationCandidates(allConfigured, 'nyt'), ['nyt']);
-  assert.deepEqual(filterRotationCandidates(allConfigured, 'nyt,newsdata'), [
-    'nyt',
+  assert.deepEqual(filterRotationCandidates(allConfigured, 'newsdata'), ['newsdata']);
+  assert.deepEqual(filterRotationCandidates(allConfigured, 'newsdata,yahoo'), [
     'newsdata',
+    'yahoo',
   ]);
   // Requesting an unconfigured source ('news') does not include it
-  assert.deepEqual(filterRotationCandidates(allConfigured, 'nyt,news'), ['nyt']);
+  assert.deepEqual(filterRotationCandidates(allConfigured, 'newsdata,news'), ['newsdata']);
   // Empty sources list returns [] and never falls back to yahoo or other sources
   assert.deepEqual(filterRotationCandidates(allConfigured, ''), []);
 });
@@ -187,12 +178,10 @@ test('formatNewsdataRateLimitMessage formats local reset time or fallback when u
 
 test('getTickerEmptyStateMessage enforces message priority', () => {
   const configured: ConfiguredNewsSources = {
-    nyt: true,
     news: true,
     newsdata: true,
   };
   const allDisabled = {
-    nyt: false,
     news: false,
     newsdata: false,
     yahoo: false,

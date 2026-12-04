@@ -1,6 +1,5 @@
 export type ApiKeyId =
   | 'ALPHA_VANTAGE_API_KEY'
-  | 'NYT_API_KEY'
   | 'NEWS_API_KEY'
   | 'NEWSDATA_API_KEY'
   | 'FRED_API_KEY'
@@ -28,7 +27,6 @@ export interface ApiKeyValidationResult {
 
 export const API_KEY_IDS: readonly ApiKeyId[] = [
   'ALPHA_VANTAGE_API_KEY',
-  'NYT_API_KEY',
   'NEWS_API_KEY',
   'NEWSDATA_API_KEY',
   'FRED_API_KEY',
@@ -37,7 +35,6 @@ export const API_KEY_IDS: readonly ApiKeyId[] = [
 
 export const API_KEY_LABELS: Record<ApiKeyId, string> = {
   ALPHA_VANTAGE_API_KEY: 'Alpha Vantage API key',
-  NYT_API_KEY: 'New York Times Business API key',
   NEWS_API_KEY: 'News API key',
   NEWSDATA_API_KEY: 'Newsdata.io API key',
   FRED_API_KEY: 'FRED API key',
@@ -49,7 +46,6 @@ export const MAX_API_KEY_LENGTH = 256;
 
 const PLACEHOLDER_KEYS = new Set([
   'MY_ALPHA_VANTAGE_API_KEY',
-  'MY_NYT_API_KEY',
   'MY_NEWS_API_KEY',
   'MY_NEWSDATA_API_KEY',
   'MY_FRED_API_KEY',
@@ -61,7 +57,6 @@ const PLACEHOLDER_KEYS = new Set([
 // Server-side in-memory store ONLY. Never persisted to files, databases, or browser storage.
 const runtimeApiKeys: Record<ApiKeyId, string> = {
   ALPHA_VANTAGE_API_KEY: '',
-  NYT_API_KEY: '',
   NEWS_API_KEY: '',
   NEWSDATA_API_KEY: '',
   FRED_API_KEY: '',

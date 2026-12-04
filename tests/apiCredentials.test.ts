@@ -132,10 +132,6 @@ test('getApiKeysStatusPayload never discloses any characters of saved credential
     assert.equal(payload.credentials.ALPHA_VANTAGE_API_KEY.source, 'runtime');
     assert.equal(payload.credentials.ALPHA_VANTAGE_API_KEY.maskedValue, MASKED_KEY_PLACEHOLDER);
 
-    assert.equal(payload.credentials.NYT_API_KEY.configured, false);
-    assert.equal(payload.credentials.NYT_API_KEY.source, 'none');
-    assert.equal(payload.credentials.NYT_API_KEY.maskedValue, '');
-
     // Ensure no prefix or suffix characters leak anywhere in the response
     assert.equal(serialized.includes('ENV'), false);
     assert.equal(serialized.includes('987'), false);

@@ -43,10 +43,10 @@ test('computeTickerFeedSignature distinguishes source switches and headline upda
     makeNewsItem('2', 'Tech stocks lead midday gains', 'NewsAPI'),
   ];
 
-  const sigA1 = computeTickerFeedSignature('nyt', batchA);
-  const sigA2 = computeTickerFeedSignature('nyt', batchASame);
+  const sigA1 = computeTickerFeedSignature('newsdata', batchA);
+  const sigA2 = computeTickerFeedSignature('newsdata', batchASame);
   const sigSourceSwitch = computeTickerFeedSignature('news', batchA);
-  const sigContentUpdate = computeTickerFeedSignature('nyt', batchB);
+  const sigContentUpdate = computeTickerFeedSignature('newsdata', batchB);
 
   assert.equal(sigA1, sigA2);
   assert.notEqual(sigA1, sigSourceSwitch);

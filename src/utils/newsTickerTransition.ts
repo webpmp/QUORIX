@@ -1,6 +1,6 @@
 import { NewsItem } from '../types';
 
-export type NewsTickerSourceId = 'nyt' | 'news' | 'newsdata' | 'yahoo' | null;
+export type NewsTickerSourceId = 'news' | 'newsdata' | 'yahoo' | null;
 
 export type NewsTickerTransitionPhase =
   | 'scrolling'
@@ -9,7 +9,6 @@ export type NewsTickerTransitionPhase =
   | 'revealing';
 
 export interface ConfiguredNewsSources {
-  nyt: boolean;
   news: boolean;
   newsdata: boolean;
 }
@@ -205,14 +204,12 @@ export type SelectableNewsTickerSourceId = Exclude<NewsTickerSourceId, null>;
 export type EnabledNewsSources = Record<SelectableNewsTickerSourceId, boolean>;
 
 export const DEFAULT_ENABLED_NEWS_SOURCES: EnabledNewsSources = {
-  nyt: true,
   news: true,
   newsdata: true,
   yahoo: true,
 };
 
 const ALL_SELECTABLE_SOURCES: readonly SelectableNewsTickerSourceId[] = [
-  'nyt',
   'news',
   'newsdata',
   'yahoo',
@@ -252,7 +249,6 @@ export function mapNewsItemSourceToId(
 ): SelectableNewsTickerSourceId | null {
   const normalized = (source || '').trim().toUpperCase();
   if (!normalized) return null;
-  if (normalized.includes('NEW YORK TIMES') || normalized === 'NYT') return 'nyt';
   if (normalized.includes('NEWSDATA')) return 'newsdata';
   if (normalized.includes('NEWS API') || normalized === 'NEWSAPI' || normalized === 'NEWS') {
     return 'news';
@@ -392,7 +388,7 @@ export function getTickerEmptyStateMessage(params: {
 }): { message: string; isAllDisabled: boolean } {
   if (params.loading) {
     return {
-      message: 'CONNECTING LIVE NYT / NEWSAPI / NEWSDATA WIRE...',
+      message: 'CONNECTING LIVE NEWSAPI / NEWSDATA WIRE...',
       isAllDisabled: false,
     };
   }

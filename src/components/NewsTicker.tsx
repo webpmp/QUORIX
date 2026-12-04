@@ -180,7 +180,6 @@ function deduplicateTickerNews(items: NewsItem[]): NewsItem[] {
 export default function NewsTicker() {
   const [news, setNews] = useState<NewsItem[]>([]);
   const [configuredSources, setConfiguredSources] = useState<ConfiguredNewsSources>({
-    nyt: false,
     news: false,
     newsdata: false,
   });
@@ -217,8 +216,7 @@ export default function NewsTicker() {
   const firstSequenceRef = React.useRef<HTMLDivElement | null>(null);
 
   const formatSourceLabel = (source: string) => {
-    const cleaned = source.replace(' Business', '').trim().toUpperCase();
-    return cleaned === 'NEW YORK TIMES' ? 'NYT' : cleaned;
+    return source.replace(' Business', '').trim().toUpperCase();
   };
 
   const clearTransitionScheduling = React.useCallback(() => {
@@ -500,7 +498,6 @@ export default function NewsTicker() {
             : (() => {
                 const srcs = result.sources || [];
                 return {
-                  nyt: srcs.some((s) => s.toUpperCase().includes('NYT')),
                   news: srcs.some((s) => s.toUpperCase().includes('NEWS API')),
                   newsdata: srcs.some((s) => s.toUpperCase().includes('NEWSDATA')),
                 };
@@ -743,7 +740,6 @@ export default function NewsTicker() {
         {/* Source connection indicators */}
         <div className="hidden md:flex items-center gap-1 font-normal">
           {[
-            { id: 'nyt' as const, label: 'NYT', active: configuredSources.nyt, isApiKeySource: true },
             { id: 'news' as const, label: 'NEWS', active: configuredSources.news, isApiKeySource: true },
             { id: 'newsdata' as const, label: 'NEWSDATA.IO', active: configuredSources.newsdata, isApiKeySource: true },
             { id: 'yahoo' as const, label: 'YF', active: true, isApiKeySource: false },
