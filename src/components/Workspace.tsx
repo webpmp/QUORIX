@@ -1546,22 +1546,19 @@ export default function Workspace({
 
         return (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-lg">
-            <div className="shrink-0 border-b border-[#333] pb-2 mb-2.5 flex flex-wrap justify-between items-center gap-2 select-none">
-              <div className="flex flex-wrap items-center gap-2.5">
-                {isCompanyEquitySymbol(currentStock.symbol) && (
-                  <CompanyLogo symbol={currentStock.symbol} size={28} className="shrink-0" />
-                )}
-                <span className="text-white text-md font-bold uppercase tracking-wider">
-                  {currentStock.symbol} Historical Price Log
+            <div className="shrink-0 border-b border-[#333] pb-2 mb-2.5 flex flex-wrap items-center gap-2.5 select-none">
+              {isCompanyEquitySymbol(currentStock.symbol) && (
+                <CompanyLogo symbol={currentStock.symbol} size={28} className="shrink-0" />
+              )}
+              <span className="text-white text-md font-bold uppercase tracking-wider">
+                {currentStock.symbol} Historical Price Log
+              </span>
+              {hpLoading && (
+                <span className="inline-flex items-center gap-1 text-xs text-[#ff9900] font-mono uppercase">
+                  <RefreshCw size={10} className="animate-spin" />
+                  <span>LOADING ARCHIVE...</span>
                 </span>
-                {hpLoading && (
-                  <span className="inline-flex items-center gap-1 text-xs text-[#ff9900] font-mono uppercase">
-                    <RefreshCw size={10} className="animate-spin" />
-                    <span>LOADING ARCHIVE...</span>
-                  </span>
-                )}
-              </div>
-              {renderTextSizeControl()}
+              )}
             </div>
 
             {hpWarningMsg && (
