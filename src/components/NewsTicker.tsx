@@ -691,7 +691,7 @@ export default function NewsTicker() {
           referrerPolicy="no-referrer"
           tabIndex={seqNum === 2 ? -1 : undefined}
           style={itemVars}
-          className={`ticker-headline-item ${headlinePhaseClass} flex items-center gap-2 hover:bg-zinc-900/60 py-0.5 px-2 rounded border border-transparent hover:border-[#333] group whitespace-nowrap shrink-0`}
+          className={`ticker-headline-item ${headlinePhaseClass} flex items-center gap-2 py-0.5 px-2 rounded group whitespace-nowrap shrink-0`}
           title={item.title}
         >
           <span className="text-zinc-100 group-hover:text-[#00ff00] transition-colors leading-none font-medium max-w-lg truncate">
