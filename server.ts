@@ -1964,7 +1964,9 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
             hasPrePostMarketData: Boolean(meta.hasPrePostMarketData),
             fulldayPriceYF: typeof meta.fulldayPrice === 'number' && meta.fulldayPrice > 0 ? meta.fulldayPrice : null,
             preMarketPriceYF: meta.preMarketPrice || null,
-            postMarketPriceYF: meta.postMarketPrice || meta.extendedMarketPrice || null
+            postMarketPriceYF: meta.postMarketPrice || meta.extendedMarketPrice || null,
+            fiftyTwoWeekHigh: typeof meta.fiftyTwoWeekHigh === 'number' && Number.isFinite(meta.fiftyTwoWeekHigh) ? meta.fiftyTwoWeekHigh : null,
+            fiftyTwoWeekLow: typeof meta.fiftyTwoWeekLow === 'number' && Number.isFinite(meta.fiftyTwoWeekLow) ? meta.fiftyTwoWeekLow : null
           };
 
           // Save to in-memory cache

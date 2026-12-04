@@ -2338,19 +2338,63 @@ export default function ChartWidget({
   const PRICE_VOL_PANEL_HEADER_CLASS =
     'absolute top-1 left-[74px] right-2 flex items-start justify-between gap-2 text-xs leading-tight font-bold uppercase select-none pointer-events-none';
 
+  const fiftyTwoWeekBadge = useMemo<'52W HIGH' | '52W LOW' | null>(() => {
+    const price = stock.price;
+    const dayHigh = stock.high;
+    const dayLow = stock.low;
+    const high52w = stock.fiftyTwoWeekHigh;
+    const low52w = stock.fiftyTwoWeekLow;
+    if (
+      typeof price !== 'number' ||
+      !Number.isFinite(price) ||
+      price <= 0
+    ) {
+      return null;
+    }
+    const EPSILON = 1e-4;
+    const hasValidDayHigh = typeof dayHigh === 'number' && Number.isFinite(dayHigh) && dayHigh > 0;
+    const hasValidDayLow = typeof dayLow === 'number' && Number.isFinite(dayLow) && dayLow > 0;
+    if (
+      typeof high52w === 'number' &&
+      Number.isFinite(high52w) &&
+      high52w > 0 &&
+      (price >= high52w - EPSILON || (hasValidDayHigh && dayHigh >= high52w - EPSILON))
+    ) {
+      return '52W HIGH';
+    }
+    if (
+      typeof low52w === 'number' &&
+      Number.isFinite(low52w) &&
+      low52w > 0 &&
+      (price <= low52w + EPSILON || (hasValidDayLow && dayLow <= low52w + EPSILON))
+    ) {
+      return '52W LOW';
+    }
+    return null;
+  }, [stock.price, stock.high, stock.low, stock.fiftyTwoWeekHigh, stock.fiftyTwoWeekLow]);
+
   return (
     <>
       {/* 1. STICKY SCREEN HEADER: Identity row + stats grid */}
       <StickyScreenHeader>
         <div className="bg-[#010101] border border-[#333] rounded p-3.5 text-xs font-mono select-none">
           {/* Identity Row */}
-          <div className="border-b border-[#333] pb-2 mb-3">
+          <div className="border-b border-[#333] pb-2 mb-3 flex items-center justify-between gap-3">
             <CompanyIdentityBar
               symbol={stock.symbol}
               name={stock.name}
               exchange={stock.exchange}
               logoSize={32}
+              className="flex-1 min-w-0"
             />
+            {fiftyTwoWeekBadge && (
+              <span
+                data-testid="52w-badge"
+                className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded border border-[#CA8A04] bg-[#FACC15] text-[#181818] text-[11px] sm:text-xs font-bold tracking-wider uppercase"
+              >
+                {fiftyTwoWeekBadge}
+              </span>
+            )}
           </div>
 
           {/* Top statistics summary (Interactive hover feedback) */}
@@ -2392,19 +2436,19 @@ export default function ChartWidget({
             </div>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">OPEN</span>
-              <span className="text-[#ff9900] text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
+              <span className="text-white text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
                 {typeof displayData.open === 'number' ? `$${displayData.open.toFixed(2)}` : '--'}
               </span>
             </div>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">HIGH</span>
-              <span className="text-[#00ff00] text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
+              <span className="text-white text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
                 {typeof displayData.high === 'number' ? `$${displayData.high.toFixed(2)}` : '--'}
               </span>
             </div>
             <div className="min-w-0">
               <span className="text-zinc-300 font-bold block truncate">LOW</span>
-              <span className="text-[#ff4444] text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
+              <span className="text-white text-xs sm:text-sm md:text-base font-black block tracking-tight leading-tight mt-0.5 truncate">
                 {typeof displayData.low === 'number' ? `$${displayData.low.toFixed(2)}` : '--'}
               </span>
             </div>

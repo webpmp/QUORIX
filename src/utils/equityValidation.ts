@@ -227,6 +227,14 @@ export function buildStockDataFromQuote(quote: any, existing?: StockData): Stock
     low: toFiniteNumber(quote?.low, 0),
     prevClose: toFiniteNumber(quote?.prevClose, 0),
     volume: toFiniteNumber(quote?.volume, 0),
+    fiftyTwoWeekHigh:
+      typeof quote?.fiftyTwoWeekHigh === 'number' && Number.isFinite(quote.fiftyTwoWeekHigh)
+        ? quote.fiftyTwoWeekHigh
+        : existing?.fiftyTwoWeekHigh ?? null,
+    fiftyTwoWeekLow:
+      typeof quote?.fiftyTwoWeekLow === 'number' && Number.isFinite(quote.fiftyTwoWeekLow)
+        ? quote.fiftyTwoWeekLow
+        : existing?.fiftyTwoWeekLow ?? null,
     marketCap: existing?.marketCap || '—',
     peRatio: existing?.peRatio || 0,
     beta: existing?.beta || 0,

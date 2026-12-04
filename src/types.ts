@@ -10,6 +10,8 @@ export interface StockData {
   open: number;
   prevClose: number;
   volume: number;
+  fiftyTwoWeekHigh?: number | null;
+  fiftyTwoWeekLow?: number | null;
   marketCap: string;
   peRatio: number;
   beta: number;
