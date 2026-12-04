@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Download,
   Edit3,
   FileSpreadsheet,
@@ -613,6 +614,40 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
     }
   };
 
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
+  const [analysisMenuOpen, setAnalysisMenuOpen] = useState(false);
+  const [activeSectionId, setActiveSectionId] = useState<string>(PRM_SECTIONS[0].id);
+  const actionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const analysisMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!actionsMenuOpen && !analysisMenuOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (actionsMenuOpen && actionsMenuRef.current && !actionsMenuRef.current.contains(target)) {
+        setActionsMenuOpen(false);
+      }
+      if (analysisMenuOpen && analysisMenuRef.current && !analysisMenuRef.current.contains(target)) {
+        setAnalysisMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActionsMenuOpen(false);
+        setAnalysisMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [actionsMenuOpen, analysisMenuOpen]);
+
+  const activeSectionLabel =
+    PRM_SECTIONS.find((sec) => sec.id === activeSectionId)?.label ?? PRM_SECTIONS[0].label;
+
   const isEmptyPortfolio =
     !activePortfolio || (activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0);
 
@@ -657,83 +692,147 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 <Plus size={11} />
                 <span>ADD HOLDING</span>
               </button>
-              <button
-                type="button"
-                onClick={() => openManager('csv')}
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-zinc-200 hover:text-[#ff9900] font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
-              >
-                <FileSpreadsheet size={11} />
-                <span>CSV IMPORT</span>
-              </button>
-              <button
-                type="button"
-                disabled={!activePortfolio || (activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0)}
-                onClick={() => {
-                  if (!activePortfolio) return;
-                  const escapeCsv = (val: string | number) => {
-                    const str = String(val);
-                    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
-                  };
-                  const rows = [['Ticker', 'Shares', 'Avg Cost']];
-                  for (const h of activePortfolio.holdings) {
-                    rows.push([
-                      escapeCsv(h.ticker),
-                      escapeCsv(h.shares),
-                      escapeCsv(h.avgCostBasis ?? ''),
-                    ]);
-                  }
-                  if (activePortfolio.cashBalance > 0) {
-                    rows.push(['CASH', escapeCsv(activePortfolio.cashBalance.toFixed(2)), '1']);
-                  }
-                  const csvContent = rows.map((r) => r.join(',')).join('\n');
-                  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-                  const url = URL.createObjectURL(blob);
-                  const slug = (activePortfolio.name || 'portfolio')
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, '-')
-                    .replace(/^-|-$/g, '') || 'portfolio';
-                  const dateStr = new Date().toISOString().slice(0, 10);
-                  const a = document.createElement('a');
-                  a.href = url;
-                  a.download = `${slug}-${dateStr}.csv`;
-                  document.body.appendChild(a);
-                  a.click();
-                  document.body.removeChild(a);
-                  URL.revokeObjectURL(url);
-                }}
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-zinc-200 hover:text-[#ff9900] font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Download size={11} />
-                <span>CSV EXPORT</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openManager('watchlist')}
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#3498db] text-zinc-200 hover:text-[#3498db] font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
-              >
-                <Layers size={11} />
-                <span>WATCHLIST</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openManager('portfolios')}
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-zinc-500 text-zinc-300 hover:text-white font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
-              >
-                <FolderPlus size={11} />
-                <span>PORTFOLIOS</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setThresholdsOpen((prev) => !prev)}
-                className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
-                  thresholdsOpen
-                    ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
-                    : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#ff9900]'
-                }`}
-              >
-                <SlidersHorizontal size={12} />
-                <span>THRESHOLDS</span>
-              </button>
+
+              <div className="relative" ref={actionsMenuRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={actionsMenuOpen}
+                  onClick={() => {
+                    setAnalysisMenuOpen(false);
+                    setActionsMenuOpen((prev) => !prev);
+                  }}
+                  className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
+                    actionsMenuOpen
+                      ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
+                      : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
+                  }`}
+                >
+                  <span>ACTIONS</span>
+                  <ChevronDown size={11} className={`transition-transform ${actionsMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {actionsMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Portfolio actions"
+                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
+                  >
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Data
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        openManager('csv');
+                      }}
+                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet size={11} />
+                      <span>CSV IMPORT</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={!activePortfolio || (activePortfolio.holdings.length === 0 && activePortfolio.cashBalance <= 0)}
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        if (!activePortfolio) return;
+                        const escapeCsv = (val: string | number) => {
+                          const str = String(val);
+                          return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+                        };
+                        const rows = [['Ticker', 'Shares', 'Avg Cost']];
+                        for (const h of activePortfolio.holdings) {
+                          rows.push([
+                            escapeCsv(h.ticker),
+                            escapeCsv(h.shares),
+                            escapeCsv(h.avgCostBasis ?? ''),
+                          ]);
+                        }
+                        if (activePortfolio.cashBalance > 0) {
+                          rows.push(['CASH', escapeCsv(activePortfolio.cashBalance.toFixed(2)), '1']);
+                        }
+                        const csvContent = rows.map((r) => r.join(',')).join('\n');
+                        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+                        const url = URL.createObjectURL(blob);
+                        const slug = (activePortfolio.name || 'portfolio')
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, '-')
+                          .replace(/^-|-$/g, '') || 'portfolio';
+                        const dateStr = new Date().toISOString().slice(0, 10);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `${slug}-${dateStr}.csv`;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Download size={11} />
+                      <span>CSV EXPORT</span>
+                    </button>
+
+                    <div className="my-1 border-t border-[#2a2a2a]" />
+
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Portfolio Management
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        openManager('watchlist');
+                      }}
+                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Layers size={11} />
+                      <span>WATCHLIST</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        openManager('portfolios');
+                      }}
+                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <FolderPlus size={11} />
+                      <span>PORTFOLIOS</span>
+                    </button>
+
+                    <div className="my-1 border-t border-[#2a2a2a]" />
+
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                      Configuration
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setActionsMenuOpen(false);
+                        setThresholdsOpen((prev) => !prev);
+                      }}
+                      className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
+                        thresholdsOpen ? 'text-[#ff9900]' : 'text-zinc-200'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <SlidersHorizontal size={11} />
+                        <span>THRESHOLDS</span>
+                      </span>
+                      {thresholdsOpen && <Check size={11} />}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <TerminalGlossaryButton onClick={() => openGlossary('risk-assessment')} />
               <button
                 type="button"
@@ -775,17 +874,55 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
             </div>
 
             {!isEmptyPortfolio && (
-              <div className="flex flex-wrap items-center gap-1">
-                {PRM_SECTIONS.map((sec) => (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    onClick={() => jumpToSection(sec.id)}
-                    className="min-h-7 px-2 py-0.5 rounded bg-black border border-[#3a3a3a] hover:border-[#ff9900] text-xs text-zinc-300 hover:text-[#ff9900] uppercase font-bold transition-colors cursor-pointer inline-flex items-center justify-center"
+              <div className="relative" ref={analysisMenuRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={analysisMenuOpen}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setAnalysisMenuOpen((prev) => !prev);
+                  }}
+                  className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
+                    analysisMenuOpen
+                      ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
+                      : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
+                  }`}
+                >
+                  <span className="text-zinc-400">ANALYSIS:</span>
+                  <span className="text-[#ff9900]">{activeSectionLabel}</span>
+                  <ChevronDown size={11} className={`transition-transform ${analysisMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {analysisMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Analysis sections"
+                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
                   >
-                    {sec.label}
-                  </button>
-                ))}
+                    {PRM_SECTIONS.map((sec) => {
+                      const isActive = sec.id === activeSectionId;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActiveSectionId(sec.id);
+                            setAnalysisMenuOpen(false);
+                            jumpToSection(sec.id);
+                          }}
+                          className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
+                            isActive ? 'text-[#ff9900] bg-[#ff9900]/10' : 'text-zinc-200'
+                          }`}
+                        >
+                          <span>{sec.label}</span>
+                          {isActive && <Check size={11} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
