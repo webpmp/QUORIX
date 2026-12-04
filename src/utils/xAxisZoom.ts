@@ -91,6 +91,29 @@ export function computeCursorCenteredXZoom(params: {
  * Pans an X-axis visible range by `deltaBars` (positive pans right/forward in time),
  * preserving the current visible span and clamping to [0, totalBars - 1].
  */
+const GRADUATED_LABEL_STEPS = [1, 2, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 250, 365, 500];
+
+/**
+ * Computes an adaptive integer bar step for X-axis date labels based on the
+ * currently visible bar count and available plot width, snapping to graduated
+ * discrete steps so small incremental zoom changes do not rearrange labels.
+ */
+export function computeAdaptiveLabelStep(
+  visibleBarCount: number,
+  plotWidthPx: number,
+  minLabelGapPx: number
+): number {
+  if (!Number.isFinite(visibleBarCount) || visibleBarCount <= 1) return 1;
+  const safeWidth = Number.isFinite(plotWidthPx) && plotWidthPx > 0 ? plotWidthPx : 1;
+  const safeGap = Number.isFinite(minLabelGapPx) && minLabelGapPx > 0 ? minLabelGapPx : 96;
+  const maxLabels = Math.max(3, Math.floor(safeWidth / safeGap));
+  const rawStep = Math.max(1, Math.ceil(visibleBarCount / maxLabels));
+  for (const step of GRADUATED_LABEL_STEPS) {
+    if (step >= rawStep) return step;
+  }
+  return rawStep;
+}
+
 export function panXRange(params: {
   currentRange: XRange | null;
   totalBars: number;

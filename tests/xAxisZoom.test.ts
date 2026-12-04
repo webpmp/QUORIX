@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   MIN_VISIBLE_X_BARS,
   clampXRange,
+  computeAdaptiveLabelStep,
   computeCursorCenteredXZoom,
   panXRange,
   xPixelToCursorRatio,
@@ -75,6 +76,25 @@ test('panXRange shifts visible window while preserving span and bounds', () => {
 
   const pannedPastStart = panXRange({ currentRange: initial, totalBars: 100, deltaBars: -100 });
   assert.deepEqual(pannedPastStart, { start: 0, end: 20 });
+});
+
+test('computeAdaptiveLabelStep snaps to graduated steps for stability and adapts to zoom', () => {
+  const plotWidth = 960;
+  const minGap = 96; // maxLabels = 10
+
+  const defaultStep = computeAdaptiveLabelStep(200, plotWidth, minGap);
+  const slightlyZoomedStep = computeAdaptiveLabelStep(192, plotWidth, minGap);
+  const zoomedInStep = computeAdaptiveLabelStep(50, plotWidth, minGap);
+  const deepZoomStep = computeAdaptiveLabelStep(10, plotWidth, minGap);
+  const zoomedOutStep = computeAdaptiveLabelStep(400, plotWidth, minGap);
+
+  assert.equal(defaultStep, 20);
+  assert.equal(slightlyZoomedStep, 20); // stable across small incremental zoom
+  assert.equal(zoomedInStep, 5);
+  assert.equal(deepZoomStep, 1);
+  assert.equal(zoomedOutStep, 45);
+  assert.ok(zoomedInStep < defaultStep, 'Zooming in must reduce step to reveal intermediate dates');
+  assert.ok(zoomedOutStep > defaultStep, 'Zooming out must increase step to prevent crowding');
 });
 
 test('xPixelToCursorRatio normalizes SVG X coordinates within [0, 1]', () => {

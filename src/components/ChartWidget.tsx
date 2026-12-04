@@ -98,6 +98,7 @@ import {
 } from '../utils/yAxisZoom';
 import {
   clampXRange,
+  computeAdaptiveLabelStep,
   computeCursorCenteredXZoom,
   panXRange as panXAxisRange,
   xPixelToCursorRatio,
@@ -664,7 +665,7 @@ export default function ChartWidget({
       if (mode === 'crosshair') {
         return spansMultipleYears ? `${monthShort} ${dayNum}, '${yr2}` : `${monthShort} ${dayNum}`;
       }
-      if (interval === '1Y' || d.getFullYear() !== lastBarYear) {
+      if ((interval === '1Y' || d.getFullYear() !== lastBarYear) && !(customXRange !== null && (customXRange.end - customXRange.start + 1) <= 90)) {
         return `${monthShort} '${yr2}`;
       }
       return `${monthShort} ${dayNum}`;
@@ -1449,7 +1450,12 @@ export default function ChartWidget({
 
   const minLabelGapPx = (spansMultipleDays || interval === '1W') && !isDailyInterval ? 120 : 96;
   const maxLabels = Math.max(3, Math.floor(adjWidth / minLabelGapPx));
-  const labelStep = Math.max(1, Math.ceil(history.length / maxLabels));
+  const clampedXForLabels =
+    customXRange && history.length > 1 ? clampXRange(customXRange, history.length) : null;
+  const visibleBarCountForLabels = clampedXForLabels
+    ? Math.max(1, clampedXForLabels.end - clampedXForLabels.start + 1)
+    : history.length;
+  const labelStep = computeAdaptiveLabelStep(visibleBarCountForLabels, adjWidth, minLabelGapPx);
   const priceVolMaxLabels = maxLabels;
   const priceVolLabelStep = labelStep;
   const lastIdx = history.length - 1;
