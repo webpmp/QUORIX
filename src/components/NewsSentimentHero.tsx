@@ -1,0 +1,649 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { TerminalTooltip } from './TerminalTooltip';
+import {
+  computeCompositeSentiment,
+  type CompositeClassification,
+  type DailyMarketSentimentResult,
+  type HeadlineSentiment,
+  type SentimentConfidence,
+} from '../utils/newsSentiment';
+import type { NewsHubEtfSignalsResponse } from '../server/sectorRotationService';
+import morningImg from '../assets/wall-street/morning.jpg';
+import noonImg from '../assets/wall-street/noon.jpg';
+import afternoonImg from '../assets/wall-street/afternoon.jpg';
+import eveningImg from '../assets/wall-street/evening.jpg';
+
+interface NewsSentimentHeroProps {
+  sentiment: DailyMarketSentimentResult;
+  etfSignals: NewsHubEtfSignalsResponse | null;
+  etfLoading?: boolean;
+  etfError?: boolean;
+  isLoading: boolean;
+  lastRefreshed: number;
+}
+
+type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'evening';
+
+const TIME_PERIOD_IMAGES: Record<TimeOfDayPeriod, string> = {
+  morning: morningImg,
+  noon: noonImg,
+  afternoon: afternoonImg,
+  evening: eveningImg,
+};
+
+const ROTATION_INTERVAL_MS = 20000;
+const MANUAL_PAUSE_MS = 30000;
+
+const SECTORS_WITH_ETF_PROXY = new Set([
+  'BROAD MARKET',
+  'TECHNOLOGY',
+  'AI',
+  'SEMICONDUCTORS',
+  'FINANCIALS',
+  'HEALTHCARE',
+  'ENERGY',
+  'INDUSTRIALS',
+  'CONSUMER & RETAIL',
+  'CONSUMER STAPLES',
+  'UTILITIES',
+  'MATERIALS',
+  'REAL ESTATE',
+  'COMMUNICATION SERVICES',
+  'CRYPTO & DIGITAL ASSETS',
+  'INTERNATIONAL MARKETS',
+  'MACRO & RATES',
+]);
+
+function getLocalTimePeriod(date: Date = new Date()): TimeOfDayPeriod {
+  const hour = date.getHours();
+  if (hour >= 5 && hour <= 10) return 'morning';
+  if (hour >= 11 && hour <= 13) return 'noon';
+  if (hour >= 14 && hour <= 17) return 'afternoon';
+  return 'evening';
+}
+
+function getClassificationCls(label: CompositeClassification | 'BULLISH' | 'NEUTRAL' | 'BEARISH'): string {
+  switch (label) {
+    case 'BULLISH':
+      return 'text-[#22c55e]';
+    case 'BEARISH':
+      return 'text-[#ef4444]';
+    case 'MIXED':
+      return 'text-[#f59e0b]';
+    case 'NEUTRAL':
+    case 'INSUFFICIENT DATA':
+    default:
+      return 'text-zinc-400';
+  }
+}
+
+function getPointColor(sentiment: HeadlineSentiment): string {
+  switch (sentiment) {
+    case 'positive':
+      return '#22c55e';
+    case 'negative':
+      return '#ef4444';
+    case 'neutral':
+    default:
+      return '#64748b';
+  }
+}
+
+function formatPct(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return '--';
+  const sign = val > 0 ? '+' : '';
+  return `${sign}${val.toFixed(2)}%`;
+}
+
+function pctColor(val: number | null | undefined): string {
+  if (val === null || val === undefined || !Number.isFinite(val)) return 'text-zinc-400';
+  if (val > 0) return 'text-[#22c55e]';
+  if (val < 0) return 'text-[#ef4444]';
+  return 'text-zinc-300';
+}
+
+function formatQuoteWithPunctuation(text: string): string {
+  const stripped = text.trim().replace(/^["“”]+|["“”]+$/g, '').trim();
+  if (!stripped) return stripped;
+  if (/[.!?]$/.test(stripped)) return stripped;
+  return `${stripped}.`;
+}
+
+export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
+  sentiment,
+  etfSignals,
+  etfLoading = false,
+  etfError = false,
+  isLoading,
+}) => {
+  const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
+  const [activeSectorIndex, setActiveSectorIndex] = useState(0);
+  const [isHovered, setIsHovered] = useState(false);
+  const [manualPauseUntil, setManualPauseUntil] = useState(0);
+  const [isTransitioning, setIsTransitioning] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+
+  const carouselRef = useRef<HTMLDivElement>(null);
+  const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const sectors = sentiment.sectors || [];
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    Object.values(TIME_PERIOD_IMAGES).forEach((src) => {
+      const img = new Image();
+      img.src = src;
+    });
+
+    const interval = window.setInterval(() => {
+      const next = getLocalTimePeriod();
+      setTimePeriod((prev) => (prev !== next ? next : prev));
+    }, 60_000);
+
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
+    if (sectors.length === 0 || activeSectorIndex >= sectors.length) {
+      setActiveSectorIndex(0);
+    }
+  }, [sectors.length, activeSectorIndex]);
+
+  useEffect(() => {
+    if (isLoading || sectors.length <= 1 || isHovered) {
+      return;
+    }
+
+    const now = Date.now();
+    const remainingPause = Math.max(0, manualPauseUntil - now);
+    const delay = remainingPause > 0 ? remainingPause : ROTATION_INTERVAL_MS;
+
+    const timer = window.setTimeout(() => {
+      if (!prefersReducedMotion) {
+        setIsTransitioning(true);
+        window.setTimeout(() => {
+          setActiveSectorIndex((prev) => (prev + 1) % sectors.length);
+          setIsTransitioning(false);
+        }, 180);
+      } else {
+        setActiveSectorIndex((prev) => (prev + 1) % sectors.length);
+      }
+    }, delay);
+
+    return () => window.clearTimeout(timer);
+  }, [isLoading, sectors.length, isHovered, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
+
+  useEffect(() => {
+    const container = carouselRef.current;
+    const card = cardRefs.current[activeSectorIndex];
+    if (!container || !card) return;
+
+    const cRect = container.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    if (cardRect.left < cRect.left || cardRect.right > cRect.right) {
+      card.scrollIntoView({
+        block: 'nearest',
+        inline: 'nearest',
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }
+  }, [activeSectorIndex, prefersReducedMotion]);
+
+  const handleSelectSector = (idx: number) => {
+    setManualPauseUntil(Date.now() + MANUAL_PAUSE_MS);
+    if (idx === activeSectorIndex) return;
+    if (!prefersReducedMotion) {
+      setIsTransitioning(true);
+      window.setTimeout(() => {
+        setActiveSectorIndex(idx);
+        setIsTransitioning(false);
+      }, 150);
+    } else {
+      setActiveSectorIndex(idx);
+    }
+  };
+
+  const scrollCarousel = (direction: 'left' | 'right') => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const step = Math.max(220, Math.round(el.clientWidth * 0.65));
+    el.scrollBy({
+      left: direction === 'left' ? -step : step,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  };
+
+  const activeSector = sectors[activeSectorIndex] || null;
+  const activeSectorName = activeSector?.name || 'BROAD MARKET';
+  const hasProxyDefined = SECTORS_WITH_ETF_PROXY.has(activeSectorName);
+  const activeEtfSignal = hasProxyDefined ? etfSignals?.signals?.[activeSectorName] || null : null;
+
+  const activeNewsScore = activeSector ? activeSector.score : sentiment.score;
+  const activeConfidence: SentimentConfidence = activeSector?.confidence || 'INSUFFICIENT';
+  const composite = computeCompositeSentiment(activeEtfSignal, activeNewsScore, activeConfidence);
+
+  const activeTimeframe = activeSector ? activeSector.timeframeLabel : sentiment.timeframeLabel;
+  const points = activeSector ? activeSector.headlinePoints : sentiment.headlinePoints || [];
+  const posCount = activeSector ? activeSector.positiveCount : sentiment.positiveCount;
+  const neuCount = activeSector ? activeSector.neutralCount : sentiment.neutralCount;
+  const negCount = activeSector ? activeSector.negativeCount : sentiment.negativeCount;
+  const uniqueCount = activeSector ? activeSector.articleCount : sentiment.uniqueClusterCount;
+  const pullQuote = activeSector?.pullQuote || null;
+
+  const methodologyTooltipContent = (
+    <div className="space-y-2.5 text-[11px] leading-relaxed text-zinc-300">
+      <div className="space-y-0.5">
+        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
+          SCORE SCALE
+        </div>
+        <p>0–100 scale (50 = neutral): BULLISH ≥ 58, NEUTRAL 43–57, BEARISH ≤ 42. MIXED when ETF and news signals oppose by ≥ 25 pts.</p>
+      </div>
+
+      <div className="border-t border-[#222831] pt-2 space-y-0.5">
+        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
+          ETF COMPONENT
+        </div>
+        <p>70% base weight: 1M (45%), 5D (35%), 1D (20%), plus ±10 SPY relative-strength and ±3 secondary confirmation adjustments.</p>
+      </div>
+
+      <div className="border-t border-[#222831] pt-2 space-y-0.5">
+        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
+          NEWS COMPONENT
+        </div>
+        <p>30% base weight from deduplicated sector headlines. Shifts to 85/15 with 2–4 stories, 100% ETF if &lt;2 stories, or 100% News if no ETF proxy.</p>
+      </div>
+
+      <div className="border-t border-[#222831] pt-2 space-y-0.5">
+        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
+          CURRENT CALCULATION
+        </div>
+        <div className="text-zinc-200 space-y-0.5">
+          <div>Confidence: <span className="font-bold">{composite.confidence}</span></div>
+          <div>
+            ETF:{' '}
+            <span className="font-bold">
+              {composite.etfScore !== null
+                ? `${composite.etfScore} (${Math.round(composite.etfWeight * 100)}% wt)`
+                : 'N/A'}
+            </span>
+          </div>
+          <div>
+            News:{' '}
+            <span className="font-bold">
+              {composite.newsScore !== null
+                ? `${composite.newsScore} (${Math.round(composite.newsWeight * 100)}% wt)`
+                : 'N/A'}
+            </span>
+          </div>
+          <div>Eligible Headlines: <span className="font-bold">{uniqueCount}</span> ({posCount}+ / {neuCount}= / {negCount}-)</div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const chartWidth = 440;
+  const chartHeight = 104;
+  const padLeft = 28;
+  const padRight = 10;
+  const padTop = 10;
+  const padBottom = 10;
+  const plotWidth = chartWidth - padLeft - padRight;
+  const plotHeight = chartHeight - padTop - padBottom;
+  const zeroY = padTop + plotHeight / 2;
+  const maxAbsScore = 3;
+
+  return (
+    <section
+      aria-label="Daily Market Sentiment"
+      className="w-full border border-[#2a313c] rounded p-4 mb-4 font-mono relative overflow-hidden bg-[#06080c]"
+    >
+      {/* Time-of-Day Wall Street Background Layers */}
+      <div className="absolute inset-0 pointer-events-none select-none" aria-hidden="true">
+        {(Object.keys(TIME_PERIOD_IMAGES) as TimeOfDayPeriod[]).map((period) => (
+          <img
+            key={period}
+            src={TIME_PERIOD_IMAGES[period]}
+            alt=""
+            className={`absolute inset-0 w-full h-full object-cover object-center ${
+              prefersReducedMotion ? '' : 'transition-opacity duration-1000'
+            } ${timePeriod === period ? 'opacity-75' : 'opacity-0'}`}
+          />
+        ))}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#06080c]/45 via-[#06080c]/25 to-[#06080c]/55" />
+      </div>
+
+      {/* Foreground Content with unified darkened surface */}
+      <div className="relative z-10 bg-[#06080c]/75 rounded p-3.5">
+        {/* Section Title */}
+        <div className="border-b border-[#2a313c] pb-2.5 mb-3">
+          <h2 className="text-lg md:text-xl font-bold tracking-wider text-white uppercase drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
+            DAILY MARKET SENTIMENT
+          </h2>
+        </div>
+
+        {isLoading ? (
+          <div className="h-[180px] flex items-center justify-center text-xs text-zinc-200 tracking-wider bg-[#06080c]/60 rounded">
+            RECALCULATING SENTIMENT FROM LATEST HEADLINES...
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Shared Two-Column Content (2/3 Sentiment Panel | 1/3 Sector Observation) */}
+            <div
+              onMouseEnter={() => setIsHovered(true)}
+              onMouseLeave={() => setIsHovered(false)}
+              className={`grid grid-cols-1 md:grid-cols-12 gap-6 items-center ${
+                prefersReducedMotion ? '' : 'transition-opacity duration-350'
+              } ${isTransitioning ? 'opacity-25' : 'opacity-100'}`}
+            >
+              {/* Left 2/3: Sentiment Information */}
+              <div className="md:col-span-8 space-y-2.5">
+                {/* 1. Sector Name + Classification + Score (left-aligned with 16px inset) */}
+                <div className="pl-4">
+                  <TerminalTooltip
+                  title="SENTIMENT METHODOLOGY"
+                  content={methodologyTooltipContent}
+                  maxWidth={340}
+                  ariaText="Sentiment methodology and current calculation details"
+                >
+                  <div
+                    tabIndex={0}
+                    className="inline-flex flex-wrap items-baseline gap-2.5 cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
+                  >
+                    <span className="text-sm md:text-base font-bold tracking-wider text-zinc-200 uppercase">
+                      {activeSectorName}
+                    </span>
+                    <span
+                      className={`text-sm md:text-base font-bold tracking-widest uppercase ${getClassificationCls(
+                        composite.classification
+                      )}`}
+                    >
+                      {composite.classification}
+                    </span>
+                    {composite.score !== null && (
+                      <span className="text-sm text-zinc-200 font-bold tabular-nums">
+                        {composite.score}
+                        <span className="text-zinc-400 font-normal">/100</span>
+                      </span>
+                    )}
+                  </div>
+                  </TerminalTooltip>
+                </div>
+
+                {/* 2. Sentiment Visualization */}
+                {points.length > 0 && !sentiment.isInsufficientData && (
+                  <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-zinc-400 tracking-wider uppercase [writing-mode:vertical-rl] rotate-180 shrink-0">
+                      SENTIMENT
+                    </span>
+                    <svg
+                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+                      className="w-full h-[100px] md:h-[110px] overflow-visible"
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label={`Headline sentiment chart for ${activeSectorName}`}
+                    >
+                      {!prefersReducedMotion && (
+                        <defs>
+                          <style>{`
+                            @keyframes quorixChartReveal {
+                              from { width: 0; }
+                              to { width: ${chartWidth}px; }
+                            }
+                          `}</style>
+                          <clipPath id={`sentiment-reveal-${activeSectorIndex}`}>
+                            <rect
+                              key={`clip-${activeSectorName}`}
+                              x="0"
+                              y="0"
+                              width={chartWidth}
+                              height={chartHeight}
+                              style={{
+                                animation: 'quorixChartReveal 1.2s linear forwards',
+                              }}
+                            />
+                          </clipPath>
+                        </defs>
+                      )}
+                      <text x={padLeft - 5} y={padTop + 4} textAnchor="end" fill="#9ca3af" fontSize="10">
+                        +
+                      </text>
+                      <text x={padLeft - 5} y={zeroY + 3} textAnchor="end" fill="#9ca3af" fontSize="10">
+                        0
+                      </text>
+                      <text
+                        x={padLeft - 5}
+                        y={padTop + plotHeight + 2}
+                        textAnchor="end"
+                        fill="#9ca3af"
+                        fontSize="10"
+                      >
+                        -
+                      </text>
+
+                      <g
+                        clipPath={
+                          prefersReducedMotion
+                            ? undefined
+                            : `url(#sentiment-reveal-${activeSectorIndex})`
+                        }
+                      >
+                        <line
+                          x1={padLeft}
+                          y1={zeroY}
+                          x2={padLeft + plotWidth}
+                          y2={zeroY}
+                          stroke="#4b5563"
+                          strokeWidth="1"
+                          strokeDasharray="4 4"
+                        />
+
+                        {points.map((pt, idx) => {
+                        const slotWidth = plotWidth / points.length;
+                        const barWidth = Math.max(3, Math.min(14, slotWidth * 0.62));
+                        const cx = padLeft + slotWidth * idx + slotWidth / 2;
+                        const normalized = Math.max(-1, Math.min(1, pt.rawScore / maxAbsScore));
+                        const barHeight = Math.abs(normalized) * (plotHeight / 2 - 4);
+                        const color = getPointColor(pt.sentiment);
+
+                        if (pt.sentiment === 'neutral' || barHeight < 2) {
+                          return (
+                            <rect
+                              key={`${pt.id}-${idx}`}
+                              x={cx - barWidth / 2}
+                              y={zeroY - 5}
+                              width={barWidth}
+                              height={10}
+                              rx="1"
+                              fill={color}
+                              opacity="0.85"
+                            >
+                              <title>{`${pt.title} (NEUTRAL)`}</title>
+                            </rect>
+                          );
+                        }
+
+                        const y = normalized > 0 ? zeroY - barHeight : zeroY;
+                        return (
+                          <rect
+                            key={`${pt.id}-${idx}`}
+                            x={cx - barWidth / 2}
+                            y={y}
+                            width={barWidth}
+                            height={barHeight}
+                            rx="1"
+                            fill={color}
+                            opacity="0.92"
+                          >
+                            <title>{`${pt.title} (${pt.sentiment.toUpperCase()})`}</title>
+                          </rect>
+                        );
+                      })}
+                      </g>
+                    </svg>
+                  </div>
+                </div>
+                )}
+
+                {/* Shared alignment wrapper for timeline label and ETF performance */}
+                <div className="pl-4 space-y-2">
+                  {points.length > 0 && !sentiment.isInsufficientData && (
+                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 uppercase">
+                      <span>HEADLINES (OLDEST → NEWEST)</span>
+                      <span className="text-zinc-600">|</span>
+                      <span>{activeTimeframe}</span>
+                    </div>
+                  )}
+
+                  {/* 3. ETF Market Performance Details */}
+                  <div>
+                {!hasProxyDefined ? (
+                  <div className="text-[11px] text-zinc-400">
+                    NO DIRECT ETF PROXY FOR THIS THEME.
+                  </div>
+                ) : etfLoading && !activeEtfSignal ? (
+                  <div className="text-[11px] text-zinc-400">LOADING ETF DATA...</div>
+                ) : etfError && !activeEtfSignal ? (
+                  <div className="text-[11px] text-zinc-400">ETF DATA UNAVAILABLE.</div>
+                ) : activeEtfSignal ? (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="text-[11px] font-bold text-zinc-300 uppercase">
+                      {activeEtfSignal.primaryEtf}
+                      {activeEtfSignal.secondaryEtf ? ` / ${activeEtfSignal.secondaryEtf}` : ''}
+                    </span>
+                    <div className="flex items-center gap-4 text-xs">
+                      <div>
+                        <span className="text-[10px] text-zinc-500 mr-1">1D</span>
+                        <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return1D)}`}>
+                          {formatPct(activeEtfSignal.primary.return1D)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-zinc-500 mr-1">5D</span>
+                        <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return5D)}`}>
+                          {formatPct(activeEtfSignal.primary.return5D)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-zinc-500 mr-1">1M</span>
+                        <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return1M)}`}>
+                          {formatPct(activeEtfSignal.primary.return1M)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-zinc-400">ETF DATA UNAVAILABLE.</div>
+                )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right 1/3: Sector Observation */}
+              <div className="md:col-span-4 flex items-center">
+                {pullQuote ? (
+                  <p
+                    className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                    style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
+                  >
+                    {formatQuoteWithPunctuation(pullQuote.text)}
+                    {pullQuote.url && (
+                      <a
+                        href={pullQuote.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Read original article"
+                        className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
+                      >
+                        →
+                      </a>
+                    )}
+                  </p>
+                ) : (
+                  <p className="text-xs text-zinc-400">
+                    NO CLEAR SECTOR OBSERVATION AVAILABLE.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Single-Row Horizontal Sector/Theme Carousel */}
+            {sectors.length > 0 && (
+              <div
+                onMouseEnter={() => setIsHovered(true)}
+                onMouseLeave={() => setIsHovered(false)}
+                className="flex items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => scrollCarousel('left')}
+                  aria-label="Scroll sectors left"
+                  className="shrink-0 p-1.5 rounded bg-[#06080c]/70 backdrop-blur-[2px] border border-[#2a313c] text-zinc-200 hover:text-white hover:border-zinc-500 transition-colors cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+
+                <div
+                  ref={carouselRef}
+                  className="flex flex-nowrap items-center gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth flex-1 no-scrollbar"
+                  style={{ scrollbarWidth: 'none' }}
+                >
+                  {sectors.map((sec, idx) => {
+                    const isSelected = idx === activeSectorIndex;
+                    return (
+                      <button
+                        key={sec.name}
+                        ref={(el) => {
+                          cardRefs.current[idx] = el;
+                        }}
+                        type="button"
+                        onClick={() => handleSelectSector(idx)}
+                        aria-pressed={isSelected}
+                        className={`snap-start shrink-0 backdrop-blur-[2px] rounded px-3 py-1.5 flex items-center justify-between gap-3 cursor-pointer ${
+                          prefersReducedMotion ? '' : 'transition-colors duration-300'
+                        } ${
+                          isSelected
+                            ? 'bg-[#38bdf8]/15 border border-[#38bdf8]'
+                            : 'bg-[#06080c]/70 border border-[#2a313c] hover:border-zinc-500'
+                        }`}
+                      >
+                        <span
+                          className={`text-xs font-medium whitespace-nowrap ${
+                            isSelected ? 'text-[#38bdf8]' : 'text-zinc-100'
+                          }`}
+                        >
+                          {sec.name}
+                        </span>
+                        <span className={`text-xs font-bold whitespace-nowrap ${getClassificationCls(sec.sentiment)}`}>
+                          {sec.sentiment}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => scrollCarousel('right')}
+                  aria-label="Scroll sectors right"
+                  className="shrink-0 p-1.5 rounded bg-[#06080c]/70 backdrop-blur-[2px] border border-[#2a313c] text-zinc-200 hover:text-white hover:border-zinc-500 transition-colors cursor-pointer"
+                >
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+};

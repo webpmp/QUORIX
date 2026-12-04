@@ -929,3 +929,166 @@ export async function getSectorRotationData(params: {
     },
   };
 }
+
+export interface EtfPeriodMetrics {
+  return1D: number | null;
+  return5D: number | null;
+  return1M: number | null;
+  rs1D: number | null;
+  rs5D: number | null;
+  rs1M: number | null;
+}
+
+export interface SectorEtfSignal {
+  sectorKey: string;
+  primaryEtf: string;
+  secondaryEtf: string | null;
+  primary: EtfPeriodMetrics;
+  secondary: EtfPeriodMetrics | null;
+  confirmation: 'CONFIRMED' | 'DIVERGING' | 'UNAVAILABLE';
+  marketSignal: 'POSITIVE' | 'NEGATIVE' | 'MIXED' | 'INSUFFICIENT DATA';
+  relativeSignal: 'OUTPERFORMING' | 'UNDERPERFORMING' | 'INLINE' | 'INSUFFICIENT DATA';
+  asOfDate: string | null;
+}
+
+export interface NewsHubEtfSignalsResponse {
+  success: boolean;
+  benchmark: string;
+  benchmarkMetrics: EtfPeriodMetrics;
+  signals: Record<string, SectorEtfSignal>;
+  fetchedAt: string;
+}
+
+const NEWS_HUB_ETF_MAPPINGS: Array<{
+  sectorKey: string;
+  primaryEtf: string;
+  secondaryEtf: string | null;
+}> = [
+  { sectorKey: 'BROAD MARKET', primaryEtf: 'SPY', secondaryEtf: null },
+  { sectorKey: 'TECHNOLOGY', primaryEtf: 'XLK', secondaryEtf: 'VGT' },
+  { sectorKey: 'AI', primaryEtf: 'XLK', secondaryEtf: 'SOXX' },
+  { sectorKey: 'SEMICONDUCTORS', primaryEtf: 'SOXX', secondaryEtf: null },
+  { sectorKey: 'FINANCIALS', primaryEtf: 'XLF', secondaryEtf: null },
+  { sectorKey: 'HEALTHCARE', primaryEtf: 'XLV', secondaryEtf: null },
+  { sectorKey: 'ENERGY', primaryEtf: 'XLE', secondaryEtf: 'VDE' },
+  { sectorKey: 'INDUSTRIALS', primaryEtf: 'XLI', secondaryEtf: 'VIS' },
+  { sectorKey: 'CONSUMER & RETAIL', primaryEtf: 'XLY', secondaryEtf: null },
+  { sectorKey: 'CONSUMER STAPLES', primaryEtf: 'XLP', secondaryEtf: null },
+  { sectorKey: 'UTILITIES', primaryEtf: 'XLU', secondaryEtf: null },
+  { sectorKey: 'MATERIALS', primaryEtf: 'XLB', secondaryEtf: null },
+  { sectorKey: 'REAL ESTATE', primaryEtf: 'XLRE', secondaryEtf: 'VNQ' },
+  { sectorKey: 'COMMUNICATION SERVICES', primaryEtf: 'XLC', secondaryEtf: null },
+  { sectorKey: 'CRYPTO & DIGITAL ASSETS', primaryEtf: 'IBIT', secondaryEtf: null },
+  { sectorKey: 'INTERNATIONAL MARKETS', primaryEtf: 'VXUS', secondaryEtf: null },
+  // GOVT measures U.S. Treasury bond price performance across maturities (inverse to yields)
+  { sectorKey: 'MACRO & RATES', primaryEtf: 'GOVT', secondaryEtf: null },
+];
+
+function computeTradingDayReturn(bars: SectorPriceHistoryPoint[], tradingDays: number): number | null {
+  if (bars.length <= tradingDays) return null;
+  const latest = bars[bars.length - 1]?.close;
+  const prior = bars[bars.length - 1 - tradingDays]?.close;
+  if (!Number.isFinite(latest) || !Number.isFinite(prior) || prior <= 0) return null;
+  return Number((((latest - prior) / prior) * 100).toFixed(2));
+}
+
+function buildMetrics(
+  bars: SectorPriceHistoryPoint[],
+  spy1D: number | null,
+  spy5D: number | null,
+  spy1M: number | null
+): EtfPeriodMetrics {
+  const r1D = computeTradingDayReturn(bars, 1);
+  const r5D = computeTradingDayReturn(bars, 5);
+  const r1M = computeTradingDayReturn(bars, 21);
+  return {
+    return1D: r1D,
+    return5D: r5D,
+    return1M: r1M,
+    rs1D: r1D !== null && spy1D !== null ? Number((r1D - spy1D).toFixed(2)) : null,
+    rs5D: r5D !== null && spy5D !== null ? Number((r5D - spy5D).toFixed(2)) : null,
+    rs1M: r1M !== null && spy1M !== null ? Number((r1M - spy1M).toFixed(2)) : null,
+  };
+}
+
+export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSignalsResponse> {
+  const uniqueSymbols = Array.from(
+    new Set(
+      NEWS_HUB_ETF_MAPPINGS.flatMap((m) =>
+        m.secondaryEtf ? [m.primaryEtf, m.secondaryEtf] : [m.primaryEtf]
+      )
+    )
+  );
+
+  const settled = await Promise.all(
+    uniqueSymbols.map(async (sym) => [sym, await fetchDailyEtfHistory(sym, force)] as const)
+  );
+  const historyMap = new Map(settled);
+
+  const spyBars = historyMap.get('SPY')?.bars || [];
+  const spy1D = computeTradingDayReturn(spyBars, 1);
+  const spy5D = computeTradingDayReturn(spyBars, 5);
+  const spy1M = computeTradingDayReturn(spyBars, 21);
+  const benchmarkMetrics = buildMetrics(spyBars, spy1D, spy5D, spy1M);
+
+  const signals: Record<string, SectorEtfSignal> = {};
+  for (const mapping of NEWS_HUB_ETF_MAPPINGS) {
+    const pBars = historyMap.get(mapping.primaryEtf)?.bars || [];
+    const primary = buildMetrics(pBars, spy1D, spy5D, spy1M);
+    const sBars = mapping.secondaryEtf ? historyMap.get(mapping.secondaryEtf)?.bars || [] : [];
+    const secondary = mapping.secondaryEtf ? buildMetrics(sBars, spy1D, spy5D, spy1M) : null;
+
+    let confirmation: SectorEtfSignal['confirmation'] = 'UNAVAILABLE';
+    if (
+      secondary &&
+      primary.return5D !== null &&
+      secondary.return5D !== null &&
+      primary.return1M !== null &&
+      secondary.return1M !== null
+    ) {
+      const pPos = primary.return5D >= 0 && primary.return1M >= 0;
+      const pNeg = primary.return5D < 0 && primary.return1M < 0;
+      const sPos = secondary.return5D >= 0 && secondary.return1M >= 0;
+      const sNeg = secondary.return5D < 0 && secondary.return1M < 0;
+      confirmation = (pPos && sPos) || (pNeg && sNeg) ? 'CONFIRMED' : 'DIVERGING';
+    }
+
+    let marketSignal: SectorEtfSignal['marketSignal'] = 'INSUFFICIENT DATA';
+    if (primary.return1D !== null && primary.return5D !== null && primary.return1M !== null) {
+      if (primary.return1D > 0 && primary.return5D > 0 && primary.return1M > 0) {
+        marketSignal = 'POSITIVE';
+      } else if (primary.return1D < 0 && primary.return5D < 0 && primary.return1M < 0) {
+        marketSignal = 'NEGATIVE';
+      } else {
+        marketSignal = 'MIXED';
+      }
+    }
+
+    let relativeSignal: SectorEtfSignal['relativeSignal'] = 'INSUFFICIENT DATA';
+    if (mapping.primaryEtf !== 'SPY' && primary.rs5D !== null && primary.rs1M !== null) {
+      if (primary.rs5D > 0.25 && primary.rs1M > 0.25) relativeSignal = 'OUTPERFORMING';
+      else if (primary.rs5D < -0.25 && primary.rs1M < -0.25) relativeSignal = 'UNDERPERFORMING';
+      else relativeSignal = 'INLINE';
+    }
+
+    signals[mapping.sectorKey] = {
+      sectorKey: mapping.sectorKey,
+      primaryEtf: mapping.primaryEtf,
+      secondaryEtf: mapping.secondaryEtf,
+      primary,
+      secondary,
+      confirmation,
+      marketSignal,
+      relativeSignal,
+      asOfDate: pBars.length > 0 ? pBars[pBars.length - 1].date : null,
+    };
+  }
+
+  return {
+    success: true,
+    benchmark: 'SPY',
+    benchmarkMetrics,
+    signals,
+    fetchedAt: new Date().toISOString(),
+  };
+}

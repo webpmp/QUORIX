@@ -80,6 +80,7 @@ import {
 import {
   clearSectorRotationCache,
   getSectorRotationData,
+  getNewsHubEtfSignals,
 } from "./src/server/sectorRotationService";
 import {
   getCongressTradingStatus,
@@ -4797,6 +4798,16 @@ function analyzeNewsSentiment(_text: string): "positive" | "negative" | "neutral
 }
 
 // Proxy endpoint for news aggregation from News API, Newsdata.io, and ticker-specific Yahoo Finance
+app.get("/api/news/etf-signals", async (req, res) => {
+  try {
+    const force = req.query.force === "true";
+    const payload = await getNewsHubEtfSignals(force);
+    res.json(payload);
+  } catch (err) {
+    res.status(500).json({ success: false, error: "Failed to load sector ETF signals." });
+  }
+});
+
 app.get("/api/news/ticker", async (req, res) => {
   const newsApiKey = getActiveApiKey("NEWS_API_KEY");
   const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
@@ -4954,7 +4965,27 @@ app.get("/api/news/ticker", async (req, res) => {
   } else if (!rotateMode) {
     // For general unfiltered NEWS HUB: execute broad Yahoo Finance search queries (markets, stock market, SPY)
     activeSources.push("Yahoo Finance (Markets)");
-    const generalYahooQueries = ["markets", "stock market", "SPY"];
+    const generalYahooQueries = [
+      "markets",
+      "stock market",
+      "SPY",
+      "technology stocks",
+      "artificial intelligence enterprise AI",
+      "financials bank stocks",
+      "healthcare biotech stocks",
+      "energy oil stocks",
+      "semiconductors chips",
+      "industrials",
+      "consumer retail",
+      "utilities power",
+      "materials mining",
+      "real estate REIT",
+      "communication services media",
+      "European stocks FTSE DAX",
+      "Asia Nikkei China stocks",
+      "Bitcoin crypto ETF",
+      "Federal Reserve Treasury yields",
+    ];
     fetchPromises.push(
       Promise.all(
         generalYahooQueries.map((query) =>

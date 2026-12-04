@@ -31,6 +31,9 @@ import {
 } from '../utils/historicalPricing';
 import NewsPaywallBadge from './NewsPaywallBadge';
 import NewsCard, { cleanHeadline, cleanSummary, formatDisplayTime } from './NewsCard';
+import { NewsSentimentHero } from './NewsSentimentHero';
+import { analyzeDailyMarketSentiment } from '../utils/newsSentiment';
+import type { NewsHubEtfSignalsResponse } from '../server/sectorRotationService';
 import {
   formatNewsSourceLabel,
   isNewsItemPaywalled,
@@ -1434,6 +1437,44 @@ export default function Workspace({
     return scored.map((s) => s.item);
   }, [newsArticles, activeNewsHubFilterTickers, stocks]);
 
+  const activeNewsHubArticles = filteredNewsHubArticles !== null ? filteredNewsHubArticles : newsArticles;
+  const dailyMarketSentiment = useMemo(
+    () => analyzeDailyMarketSentiment(activeNewsHubArticles),
+    [activeNewsHubArticles]
+  );
+
+  const [newsEtfSignals, setNewsEtfSignals] = useState<NewsHubEtfSignalsResponse | null>(null);
+  const [newsEtfLoading, setNewsEtfLoading] = useState<boolean>(false);
+  const [newsEtfError, setNewsEtfError] = useState<boolean>(false);
+  useEffect(() => {
+    if (activeScreen !== 'NEWS') return;
+    let cancelled = false;
+    setNewsEtfLoading(true);
+    setNewsEtfError(false);
+    fetch('/api/news/etf-signals')
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((data) => {
+        if (!cancelled) {
+          if (data?.success) {
+            setNewsEtfSignals(data);
+            setNewsEtfError(false);
+          } else {
+            setNewsEtfError(true);
+          }
+          setNewsEtfLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setNewsEtfError(true);
+          setNewsEtfLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeScreen, lastRefreshed]);
+
   return (
     <div className={`flex-1 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
       activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES' || activeScreen === 'SCR'
@@ -1841,6 +1882,15 @@ export default function Workspace({
               </button>
             </div>
           </div>
+
+          <NewsSentimentHero
+            sentiment={dailyMarketSentiment}
+            etfSignals={newsEtfSignals}
+            etfLoading={newsEtfLoading}
+            etfError={newsEtfError}
+            isLoading={newsLoading}
+            lastRefreshed={lastRefreshed}
+          />
 
           <div className="space-y-4">
             {activeNewsHubFilterTickers.length > 0 && (
