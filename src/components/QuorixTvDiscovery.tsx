@@ -11,7 +11,7 @@ interface QuorixTvDiscoveryProps {
   loading: boolean;
   error: string | null;
   selectedVideoId: string | null;
-  pageSize: number;
+  pageSize?: number;
   onSelectVideo: (video: QuorixTvVideo) => void;
   onRetry: () => void;
 }
@@ -54,7 +54,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
     return null;
   }
 
-  const displayedVideos = channel.videos.slice(0, pageSize);
+  const displayedVideos = pageSize ? channel.videos.slice(0, pageSize) : channel.videos;
 
   return (
     <section>

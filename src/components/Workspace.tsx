@@ -72,8 +72,6 @@ interface WorkspaceProps {
   newsHubFilterTickers?: string[];
   activeNewsTab?: 'LATEST' | 'TV';
   onChangeNewsTab?: (tab: 'LATEST' | 'TV') => void;
-  qtvFilterTicker?: string;
-  onClearQtvFilter?: () => void;
   onRemoveNewsHubFilterTicker?: (ticker: string) => void;
   onClearNewsHubFilter?: () => void;
   onRefreshEconomics?: () => void;
@@ -315,8 +313,6 @@ export default function Workspace({
   newsHubFilterTickers = [],
   activeNewsTab,
   onChangeNewsTab,
-  qtvFilterTicker = '',
-  onClearQtvFilter,
   onRemoveNewsHubFilterTicker,
   onClearNewsHubFilter,
   onRefreshEconomics,
@@ -2182,10 +2178,33 @@ export default function Workspace({
               Math.max(0, quorixTvBroadcasters.length - 1)
             );
             const activeChannel = quorixTvBroadcasters[safeChannelIndex];
-            const normalizedQtvTicker = qtvFilterTicker.trim().toUpperCase();
-            const qtvCompanyName = (stocks[normalizedQtvTicker]?.name || '').trim().toUpperCase();
+            const isFilteredMode = activeNewsHubFilterTickers.length > 0;
             const filteredChannel = (() => {
-              if (!normalizedQtvTicker) return activeChannel;
+              if (!isFilteredMode) return activeChannel;
+              const QTV_TICKER_ALIASES: Record<string, string[]> = {
+                TSM: ['TSM', 'TSMC', 'TAIWAN SEMICONDUCTOR', 'TAIWAN SEMICONDUCTOR MANUFACTURING'],
+                TSMC: ['TSM', 'TSMC', 'TAIWAN SEMICONDUCTOR', 'TAIWAN SEMICONDUCTOR MANUFACTURING'],
+              };
+              const tickerKeywordSets = activeNewsHubFilterTickers.map((sym) => {
+                const keywords = new Set<string>([sym]);
+                const aliases = QTV_TICKER_ALIASES[sym];
+                if (aliases) {
+                  aliases.forEach((a) => keywords.add(a));
+                }
+                const group = getActiveTickerGroup(sym);
+                group.forEach((g) => keywords.add(g.toUpperCase()));
+                const companyFirstWord = (stocks[sym]?.name || '').trim().toUpperCase().split(/\s+/)[0] || '';
+                if (companyFirstWord.length >= 3) {
+                  keywords.add(companyFirstWord);
+                }
+                return Array.from(keywords);
+              });
+
+              const matchesKeyword = (text: string, kw: string): boolean => {
+                const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return new RegExp(`(?<![A-Z0-9])${escaped}(?![A-Z0-9])`, 'i').test(text);
+              };
+
               const seenIds = new Set<string>();
               const matchedVideos = [];
               for (const broadcaster of quorixTvBroadcasters) {
@@ -2193,11 +2212,10 @@ export default function Workspace({
                   if (seenIds.has(v.videoId)) continue;
                   const upperTitle = v.title.toUpperCase();
                   const upperBroadcaster = v.broadcasterName.toUpperCase();
-                  const matchesTicker =
-                    upperTitle.includes(normalizedQtvTicker) ||
-                    upperBroadcaster.includes(normalizedQtvTicker) ||
-                    (qtvCompanyName.length >= 3 && upperTitle.includes(qtvCompanyName.split(/\s+/)[0]));
-                  if (matchesTicker) {
+                  const matchesAnyTicker = tickerKeywordSets.some((kwSet) =>
+                    kwSet.some((kw) => matchesKeyword(upperTitle, kw) || matchesKeyword(upperBroadcaster, kw))
+                  );
+                  if (matchesAnyTicker) {
                     seenIds.add(v.videoId);
                     matchedVideos.push(v);
                   }
@@ -2210,11 +2228,16 @@ export default function Workspace({
                 channelUrl: '',
                 channelId: null,
                 videos: matchedVideos,
-                error: matchedVideos.length === 0 ? `No recent videos matching ${normalizedQtvTicker}.` : undefined,
+                error:
+                  matchedVideos.length === 0
+                    ? `No recent videos matching ${activeNewsHubFilterTickers.join(', ')}.`
+                    : undefined,
               };
             })();
-            const displayedChannelName = normalizedQtvTicker
-              ? (selectedTvVideo ? selectedTvVideo.broadcasterName : 'ALL CHANNELS')
+            const displayedChannelName = isFilteredMode
+              ? selectedTvVideo
+                ? selectedTvVideo.broadcasterName
+                : 'ALL CHANNELS'
               : activeChannel?.name;
             const handleSelectChannel = (nextIndex: number) => {
               setSelectedChannelIndex(nextIndex);
@@ -2286,24 +2309,33 @@ export default function Workspace({
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      {normalizedQtvTicker && (
-                        <button
-                          type="button"
-                          onClick={() => onClearQtvFilter?.()}
-                          aria-label={`Remove ${normalizedQtvTicker} filter`}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider hover:text-white transition-colors cursor-pointer"
+                      {activeNewsHubFilterTickers.map((sym) => (
+                        <span
+                          key={sym}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider"
                         >
-                          <span>{normalizedQtvTicker}</span>
-                          <X size={11} strokeWidth={2.5} />
-                        </button>
-                      )}
+                          <span>{sym}</span>
+                          <button
+                            type="button"
+                            aria-label={`Remove ${sym} filter`}
+                            onClick={() =>
+                              onRemoveNewsHubFilterTicker
+                                ? onRemoveNewsHubFilterTicker(sym)
+                                : onClearNewsHubFilter?.()
+                            }
+                            className="hover:text-white transition-colors cursor-pointer p-0.5 inline-flex items-center justify-center text-[#ff9900]"
+                          >
+                            <X size={11} strokeWidth={2.5} />
+                          </button>
+                        </span>
+                      ))}
                       <button
                         type="button"
                         onClick={() => handleSelectChannel(Math.max(0, safeChannelIndex - 1))}
-                        disabled={safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
+                        disabled={isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
                         aria-label="Previous news channel"
                         className={`bg-transparent border-0 p-0 transition-colors ${
-                          safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
+                          isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
                             ? 'text-zinc-600 cursor-default'
                             : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
                         }`}
@@ -2323,11 +2355,13 @@ export default function Workspace({
                           )
                         }
                         disabled={
+                          isFilteredMode ||
                           safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
                           quorixTvBroadcasters.length === 0
                         }
                         aria-label="Next news channel"
                         className={`bg-transparent border-0 p-0 transition-colors ${
+                          isFilteredMode ||
                           safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
                           quorixTvBroadcasters.length === 0
                             ? 'text-zinc-600 cursor-default'
@@ -2355,7 +2389,7 @@ export default function Workspace({
                     loading={quorixTvLoading}
                     error={quorixTvError}
                     selectedVideoId={null}
-                    pageSize={tvPageSize}
+                    pageSize={isFilteredMode ? undefined : tvPageSize}
                     onSelectVideo={handleManualSelectTvVideo}
                     onRetry={() => void fetchQuorixTvVideos(true)}
                   />
