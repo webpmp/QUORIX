@@ -4811,11 +4811,14 @@ app.get("/api/news/etf-signals", async (req, res) => {
 app.get("/api/news/ticker", async (req, res) => {
   const newsApiKey = getActiveApiKey("NEWS_API_KEY");
   const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
+  const alpacaKeyId = (process.env.APCA_API_KEY_ID || process.env.ALPACA_API_KEY || "").trim();
+  const alpacaSecretKey = (process.env.APCA_API_SECRET_KEY || process.env.ALPACA_API_SECRET || "").trim();
   const requestedTicker = ((req.query.ticker as string) || "").toUpperCase().trim();
   const requestedTickers = requestedTicker
     ? Array.from(new Set(requestedTicker.split(/[\s,]+/).filter(Boolean)))
     : [];
   const forceRefresh = req.query.force === "true";
+  const requestedProvider = ((req.query.provider as string) || "all").toLowerCase().trim();
   const rotateMode = req.query.mode === "rotate";
   const parsedSlot = parseInt(String(req.query.slot ?? ""), 10);
 
@@ -4991,19 +4994,148 @@ app.get("/api/news/ticker", async (req, res) => {
       "copper wheat natural gas",
       "SOXX semiconductor stocks",
     ];
-    fetchPromises.push(
-      Promise.all(
-        generalYahooQueries.map((query) =>
-          fetchYahooSearch(query, 2, 50).catch(() => ({ quotes: [], news: [] }))
-        )
-      )
-        .then((queryResults) => {
-          const rawItems: any[] = [];
+    const SECTOR_DISCOVERY_ETFS: Record<string, string[]> = {
+      TECHNOLOGY: ["XLK", "VGT", "FTEC", "IYW", "QQQ"],
+      AI: ["AIQ", "BOTZ", "ROBO", "IRBO", "CHAT"],
+      SEMICONDUCTORS: ["SOXX", "SMH", "PSI"],
+      FINANCIALS: ["XLF", "VFH", "KBE", "KRE", "KIE"],
+      HEALTHCARE: ["XLV", "VHT", "IYH", "IBB", "XBI"],
+      ENERGY: ["XLE", "VDE", "IEO", "XOP", "AMLP"],
+      COMMODITIES: ["DBC", "PDBC", "GSG", "COMT", "GLD", "SLV"],
+      INDUSTRIALS: ["XLI", "VIS", "PAVE", "ITA", "XAR"],
+      "CONSUMER & RETAIL": ["XLY", "VCR", "PEJ", "XRT"],
+      "CONSUMER STAPLES": ["XLP", "VDC", "RHS"],
+      UTILITIES: ["XLU", "VPU", "IDU"],
+      "REAL ESTATE": ["XLRE", "VNQ", "SCHH", "IYR"],
+      "COMMUNICATION SERVICES": ["XLC", "VOX", "FCOM"],
+      MATERIALS: ["XLB", "VAW", "IYM", "PICK"],
+    };
+
+    const SECTOR_DISCOVERY_COMPANIES: Record<string, string[]> = {
+      TECHNOLOGY: ["AAPL", "MSFT", "ORCL", "CRM", "IBM"],
+      SEMICONDUCTORS: ["NVDA", "AMD", "AVGO", "TSM", "QCOM"],
+      FINANCIALS: ["JPM", "GS", "BAC", "C", "MS"],
+      COMMODITIES: ["GLD", "SLV", "FCX", "NEM", "XOM"],
+      HEALTHCARE: ["LLY", "JNJ", "UNH", "ABBV", "MRK"],
+      ENERGY: ["XOM", "CVX", "COP", "SLB", "EOG"],
+      INDUSTRIALS: ["CAT", "GE", "HON", "DE", "RTX"],
+      "CONSUMER & RETAIL": ["AMZN", "TSLA", "HD", "MCD", "NKE"],
+      "CONSUMER STAPLES": ["WMT", "COST", "PG", "KO", "PEP"],
+      UTILITIES: ["NEE", "DUK", "SO", "CEG"],
+      "REAL ESTATE": ["PLD", "AMT", "EQIX", "SPG", "O"],
+      MATERIALS: ["LIN", "APD", "SHW", "FCX", "NEM"],
+    };
+
+    const discoveryCompanyQueries = Array.from(
+      new Set(Object.values(SECTOR_DISCOVERY_COMPANIES).flat())
+    );
+
+    const discoveryEtfQueries = Array.from(
+      new Set(Object.values(SECTOR_DISCOVERY_ETFS).flat())
+    ).map((sym) => `${sym} ETF`);
+
+    const allYahooQueries = Array.from(
+      new Set([...generalYahooQueries, ...discoveryEtfQueries, ...discoveryCompanyQueries])
+    );
+
+    // Alpaca Historical News REST API (when APCA_API_KEY_ID/ALPACA_API_KEY + secret are configured)
+    if (alpacaKeyId && alpacaSecretKey && (requestedProvider === "all" || requestedProvider === "alpaca")) {
+      activeSources.push("Alpaca News");
+      const allAlpacaSymbols = Array.from(
+        new Set([
+          ...discoveryCompanyQueries,
+          ...Object.values(SECTOR_DISCOVERY_ETFS).flat(),
+        ])
+      );
+      const symbolChunks: string[][] = [];
+      for (let i = 0; i < allAlpacaSymbols.length; i += 50) {
+        symbolChunks.push(allAlpacaSymbols.slice(i, i + 50));
+      }
+      const startIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const endIso = new Date().toISOString();
+
+      fetchPromises.push(
+        (async () => {
+          const collected: any[] = [];
+          const seenIds = new Set<string>();
+          for (const chunk of symbolChunks) {
+            let pageToken: string | null = null;
+            for (let page = 0; page < 2; page++) {
+              const params = new URLSearchParams({
+                symbols: chunk.join(","),
+                start: startIso,
+                end: endIso,
+                sort: "desc",
+                limit: "50",
+                include_content: "true",
+                exclude_contentless: "true",
+              });
+              if (pageToken) params.set("page_token", pageToken);
+
+              const r = await fetch(`https://data.alpaca.markets/v1beta1/news?${params.toString()}`, {
+                headers: {
+                  "APCA-API-KEY-ID": alpacaKeyId,
+                  "APCA-API-SECRET-KEY": alpacaSecretKey,
+                  Accept: "application/json",
+                },
+                signal: AbortSignal.timeout(10_000),
+              });
+              if (!r.ok) break;
+              const d: any = await r.json();
+              const items = Array.isArray(d?.news) ? d.news : [];
+              for (const art of items) {
+                if (!art?.headline) continue;
+                const id = `alpaca-${art.id || art.headline.slice(0, 24)}`;
+                if (seenIds.has(id)) continue;
+                seenIds.add(id);
+                collected.push({
+                  id,
+                  title: String(art.headline),
+                  source: String(art.source || "Alpaca News"),
+                  time: art.created_at ? new Date(art.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "Recent",
+                  publishedAt: art.created_at || undefined,
+                  sentiment: "neutral",
+                  classification: "MARKET NEWS",
+                  content: String(art.summary || art.content || art.headline),
+                  url: String(art.url || ""),
+                  relatedTickers: Array.isArray(art.symbols) ? art.symbols : [],
+                  provider: "alpaca",
+                });
+              }
+              pageToken = typeof d?.next_page_token === "string" && d.next_page_token ? d.next_page_token : null;
+              if (!pageToken) break;
+            }
+          }
+          console.info(`[NewsHub] Alpaca News: ${collected.length} articles retrieved`);
+          return collected;
+        })().catch((err) => {
+          console.warn("[NewsHub] Alpaca News fetch failed:", err?.message || err);
+          return [];
+        })
+      );
+    }
+
+    if (requestedProvider === "all" || requestedProvider === "yahoo") {
+      fetchPromises.push(
+        (async () => {
+        const rawItems: any[] = [];
+        const BATCH_SIZE = 6;
+        for (let i = 0; i < allYahooQueries.length; i += BATCH_SIZE) {
+          const batch = allYahooQueries.slice(i, i + BATCH_SIZE);
+          const queryResults = await Promise.all(
+            batch.map((query) =>
+              fetchYahooSearch(query, 2, 50).catch(() => ({ quotes: [], news: [] }))
+            )
+          );
           for (const resData of queryResults) {
             if (Array.isArray(resData?.news)) {
               rawItems.push(...resData.news);
             }
           }
+        }
+        return rawItems;
+      })()
+        .then((rawItems) => {
 
           const seenUrls = new Set<string>();
           const seenUuids = new Set<string>();
@@ -5060,11 +5192,12 @@ app.get("/api/news/ticker", async (req, res) => {
           return deduplicateNewsItems(normalizedArticles);
         })
         .catch(() => [])
-    );
+      );
+    }
   }
 
   const fetchNewsApiItems = async (): Promise<any[]> => {
-    if (!hasNewsApiKey) return [];
+    if (!hasNewsApiKey || (requestedProvider !== "all" && requestedProvider !== "newsapi")) return [];
     const newsApiAge = Date.now() - newsProviderCache.newsapi.timestamp;
     if (newsProviderCache.newsapi.items.length > 0 && ((!forceRefresh && newsApiAge < NEWS_CACHE_TTL_MS) || Date.now() < apiCooldowns.newsapi)) {
       return newsProviderCache.newsapi.items;
@@ -5114,7 +5247,7 @@ app.get("/api/news/ticker", async (req, res) => {
   };
 
   const fetchNewsdataItems = async (): Promise<any[]> => {
-    if (!hasNewsdataKey) return [];
+    if (!hasNewsdataKey || (requestedProvider !== "all" && requestedProvider !== "newsdata")) return [];
     const newsdataAge = Date.now() - newsProviderCache.newsdata.timestamp;
     if (newsProviderCache.newsdata.items.length > 0 && ((!forceRefresh && newsdataAge < NEWS_CACHE_TTL_MS) || Date.now() < apiCooldowns.newsdata)) {
       return newsProviderCache.newsdata.items;
@@ -5307,7 +5440,7 @@ app.get("/api/news/ticker", async (req, res) => {
 
     const minFreshCount = rotateMode ? 6 : 1;
     const finalNewsPool = recentNews.length >= minFreshCount ? recentNews : sortedNews;
-    const finalNewsSlice = finalNewsPool.slice(0, 60);
+    const finalNewsSlice = finalNewsPool.slice(0, 250);
     let enrichedNewsSlice = finalNewsSlice;
     try {
       enrichedNewsSlice = await newsPaywallService.enrichNewsItemsWithPaywall(finalNewsSlice);

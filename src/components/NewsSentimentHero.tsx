@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { TerminalTooltip } from './TerminalTooltip';
 import {
   computeCompositeSentiment,
+  computeIntradayPriceSentiment,
   type CompositeClassification,
   type DailyMarketSentimentResult,
   type HeadlineSentiment,
@@ -20,6 +21,7 @@ interface NewsSentimentHeroProps {
   etfLoading?: boolean;
   etfError?: boolean;
   isLoading: boolean;
+  headlinesReady?: boolean;
   lastRefreshed: number;
 }
 
@@ -117,6 +119,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   etfLoading = false,
   etfError = false,
   isLoading,
+  headlinesReady = true,
 }) => {
   const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
@@ -184,19 +187,27 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   }, [isLoading, sectors.length, isHovered, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
 
   useEffect(() => {
-    const container = carouselRef.current;
-    const card = cardRefs.current[activeSectorIndex];
-    if (!container || !card) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const container = carouselRef.current;
+      const card = cardRefs.current[activeSectorIndex];
+      if (!container || !card) return;
 
-    const cRect = container.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-    if (cardRect.left < cRect.left || cardRect.right > cRect.right) {
-      card.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      });
-    }
+      const cRect = container.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      const edgePad = 6;
+      if (cardRect.left < cRect.left + edgePad) {
+        container.scrollTo({
+          left: Math.max(0, container.scrollLeft + (cardRect.left - cRect.left) - edgePad),
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+      } else if (cardRect.right > cRect.right - edgePad) {
+        container.scrollTo({
+          left: container.scrollLeft + (cardRect.right - cRect.right) + edgePad,
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [activeSectorIndex, prefersReducedMotion]);
 
   const handleSelectSector = (idx: number) => {
@@ -216,11 +227,31 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const scrollCarousel = (direction: 'left' | 'right') => {
     const el = carouselRef.current;
     if (!el) return;
-    const step = Math.max(220, Math.round(el.clientWidth * 0.65));
-    el.scrollBy({
-      left: direction === 'left' ? -step : step,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-    });
+    const cRect = el.getBoundingClientRect();
+    const edgePad = 6;
+    const cards = cardRefs.current.filter((c): c is HTMLButtonElement => c !== null);
+
+    if (direction === 'right') {
+      const nextClipped = cards.find((card) => card.getBoundingClientRect().right > cRect.right - 2);
+      if (nextClipped) {
+        const cardRect = nextClipped.getBoundingClientRect();
+        el.scrollTo({
+          left: el.scrollLeft + (cardRect.right - cRect.right) + edgePad,
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    } else {
+      const prevClipped = [...cards]
+        .reverse()
+        .find((card) => card.getBoundingClientRect().left < cRect.left + 2);
+      if (prevClipped) {
+        const cardRect = prevClipped.getBoundingClientRect();
+        el.scrollTo({
+          left: Math.max(0, el.scrollLeft + (cardRect.left - cRect.left) - edgePad),
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    }
   };
 
   const activeSector = sectors[activeSectorIndex] || null;
@@ -228,17 +259,13 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const hasProxyDefined = SECTORS_WITH_ETF_PROXY.has(activeSectorName);
   const activeEtfSignal = hasProxyDefined ? etfSignals?.signals?.[activeSectorName] || null : null;
 
+  const points = activeSector ? activeSector.headlinePoints : sentiment.headlinePoints || [];
+  const chartPoints = points;
+
   const activeNewsScore = activeSector ? activeSector.score : sentiment.score;
   const activeConfidence: SentimentConfidence = activeSector?.confidence || 'INSUFFICIENT';
   const composite = computeCompositeSentiment(activeEtfSignal, activeNewsScore, activeConfidence);
-
   const activeTimeframe = activeSector ? activeSector.timeframeLabel : sentiment.timeframeLabel;
-  const points = activeSector ? activeSector.headlinePoints : sentiment.headlinePoints || [];
-  const etfChartPoints =
-    points.length === 0 && activeEtfSignal?.etfPoints?.length
-      ? activeEtfSignal.etfPoints
-      : null;
-  const chartPoints = etfChartPoints ?? points;
   const posCount = activeSector ? activeSector.positiveCount : sentiment.positiveCount;
   const neuCount = activeSector ? activeSector.neutralCount : sentiment.neutralCount;
   const negCount = activeSector ? activeSector.negativeCount : sentiment.negativeCount;
@@ -247,33 +274,32 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
   const methodologyTooltipContent = (
     <div className="space-y-2.5 text-[11px] leading-relaxed text-zinc-300">
-      <div className="space-y-0.5">
-        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
-          SCORE SCALE
-        </div>
-        <p>0–100 scale (50 = neutral): BULLISH ≥ 58, NEUTRAL 43–57, BEARISH ≤ 42. MIXED when ETF and news signals oppose by ≥ 25 pts.</p>
+      <div className="space-y-1">
+        <p>Sentiment is calculated using ETF price performance across multiple funds representing each sector.</p>
+        <ul className="space-y-0.5 text-zinc-200 pl-3 list-disc">
+          <li><span className="font-semibold text-zinc-100">Bullish:</span> 58–100</li>
+          <li><span className="font-semibold text-zinc-100">Neutral:</span> 43–57</li>
+          <li><span className="font-semibold text-zinc-100">Bearish:</span> 0–42</li>
+        </ul>
       </div>
 
-      <div className="border-t border-[#222831] pt-2 space-y-0.5">
-        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
-          ETF COMPONENT
-        </div>
-        <p>70% base weight: 1M (45%), 5D (35%), 1D (20%), plus ±10 SPY relative-strength and ±3 secondary confirmation adjustments.</p>
-      </div>
+      <p>Multiple ETFs are evaluated to measure sector-wide performance. Funds with similar exposure are grouped to avoid double-counting.</p>
 
-      <div className="border-t border-[#222831] pt-2 space-y-0.5">
-        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
-          NEWS COMPONENT
-        </div>
-        <p>30% base weight from deduplicated sector headlines. Shifts to 85/15 with 2–4 stories, 100% ETF if &lt;2 stories, or 100% News if no ETF proxy.</p>
-      </div>
+      <p><span className="font-semibold text-zinc-100">Confidence</span> reflects data availability and agreement among ETF groups.</p>
+
+      <p><span className="font-semibold text-zinc-100">Macro &amp; Rates</span> uses Treasury ETF performance rather than comparison with the S&amp;P 500.</p>
 
       <div className="border-t border-[#222831] pt-2 space-y-0.5">
         <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
           CURRENT CALCULATION
         </div>
         <div className="text-zinc-200 space-y-0.5">
-          <div>Confidence: <span className="font-bold">{composite.confidence}</span></div>
+          <div>
+            Confidence: <span className="font-bold">{composite.confidence}</span>
+            {composite.confidenceReason && (
+              <span className="text-zinc-400"> — {composite.confidenceReason}</span>
+            )}
+          </div>
           <div>
             ETF:{' '}
             <span className="font-bold">
@@ -282,15 +308,6 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                 : 'N/A'}
             </span>
           </div>
-          <div>
-            News:{' '}
-            <span className="font-bold">
-              {composite.newsScore !== null
-                ? `${composite.newsScore} (${Math.round(composite.newsWeight * 100)}% wt)`
-                : 'N/A'}
-            </span>
-          </div>
-          <div>Eligible Headlines: <span className="font-bold">{uniqueCount}</span> ({posCount}+ / {neuCount}= / {negCount}-)</div>
         </div>
       </div>
     </div>
@@ -305,9 +322,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const plotWidth = chartWidth - padLeft - padRight;
   const plotHeight = chartHeight - padTop - padBottom;
   const zeroY = padTop + plotHeight / 2;
-  const maxAbsScore = etfChartPoints
-    ? Math.max(0.5 / 1.5, ...etfChartPoints.map((p) => Math.abs(p.rawScore)))
-    : 3;
+  const maxAbsScore = 3;
 
   return (
     <section
@@ -340,7 +355,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
         {isLoading ? (
           <div className="h-[180px] flex items-center justify-center text-xs text-zinc-200 tracking-wider bg-[#06080c]/60 rounded">
-            RECALCULATING SENTIMENT FROM LATEST HEADLINES...
+            CALCULATING MARKET SENTIMENT FROM ETF PERFORMANCE...
           </div>
         ) : (
           <div className="space-y-4">
@@ -393,16 +408,21 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     <span className="text-[10px] text-zinc-400 tracking-wider uppercase [writing-mode:vertical-rl] rotate-180 shrink-0">
                       SENTIMENT
                     </span>
+                    {!headlinesReady || points.length === 0 ? (
+                      <div
+                        className="w-full h-[100px] md:h-[110px] flex items-center justify-center"
+                        role="status"
+                        aria-label={`Loading sentiment chart for ${activeSectorName}`}
+                      >
+                        <div className="w-5 h-5 border-2 border-[#ff9900]/25 border-t-[#ff9900] rounded-full animate-spin" />
+                      </div>
+                    ) : (
                     <svg
                       viewBox={`0 0 ${chartWidth} ${chartHeight}`}
                       className="w-full h-[100px] md:h-[110px] overflow-visible"
                       preserveAspectRatio="none"
                       role="img"
-                      aria-label={
-                        etfChartPoints
-                          ? `Intraday ETF price-based sentiment chart for ${activeSectorName} (${activeEtfSignal?.primaryEtf || 'ETF'})`
-                          : `Headline sentiment chart for ${activeSectorName}`
-                      }
+                      aria-label={`Headline sentiment chart for ${activeSectorName}`}
                     >
                       {!prefersReducedMotion && (
                         <defs>
@@ -461,7 +481,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
                         {chartPoints.map((pt, idx) => {
                         const slotWidth = plotWidth / chartPoints.length;
-                        const barWidth = Math.max(3, Math.min(14, slotWidth * 0.62));
+                        const barWidth = Math.max(3, Math.min(48, slotWidth * 0.62));
                         const cx = padLeft + slotWidth * idx + slotWidth / 2;
                         const normalized = Math.max(-1, Math.min(1, pt.rawScore / maxAbsScore));
                         const barHeight = Math.abs(normalized) * (plotHeight / 2 - 4);
@@ -502,27 +522,13 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                       })}
                       </g>
                     </svg>
+                    )}
                   </div>
                 </div>
                 )}
 
-                {/* Shared alignment wrapper for timeline label and ETF performance */}
+                {/* Shared alignment wrapper for ETF performance */}
                 <div className="pl-4 space-y-2">
-                  {!sentiment.isInsufficientData && (
-                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 uppercase">
-                      <span>
-                        {etfChartPoints
-                          ? 'PRICE-BASED SENTIMENT'
-                          : 'HEADLINES (OLDEST → NEWEST)'}
-                      </span>
-                      <span className="text-zinc-600">|</span>
-                      <span>
-                        {etfChartPoints
-                          ? activeEtfSignal?.intradaySessionLabel || 'TODAY'
-                          : activeTimeframe}
-                      </span>
-                    </div>
-                  )}
 
                   {/* 3. ETF Market Performance Details */}
                   <div>
@@ -571,23 +577,44 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
               {/* Right 1/3: Sector Observation (hidden when no qualifying article exists) */}
               {pullQuote && (
                 <div className="md:col-span-4 flex items-center">
-                  <p
-                    className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
-                    style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
-                  >
-                    {formatQuoteWithPunctuation(pullQuote.text)}
-                    {pullQuote.url && (
-                      <a
-                        href={pullQuote.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label="Read original article"
-                        className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
+                  <div className="relative h-[140px] md:h-[156px] w-full flex items-center pl-4 pr-2.5 py-2">
+                    {[
+                      '-top-2 -left-2',
+                      '-top-2 -right-2',
+                      '-bottom-2 -left-2',
+                      '-bottom-2 -right-2',
+                    ].map((pos) => (
+                      <svg
+                        key={pos}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.25}
+                        aria-hidden="true"
+                        className={`pointer-events-none absolute ${pos} w-4 h-4 text-slate-400/55`}
                       >
-                        →
-                      </a>
-                    )}
-                  </p>
+                        <line x1="12" y1="2" x2="12" y2="22" />
+                        <line x1="2" y1="12" x2="22" y2="12" />
+                      </svg>
+                    ))}
+                    <p
+                      className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] line-clamp-4"
+                      style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
+                    >
+                      {formatQuoteWithPunctuation(pullQuote.text)}
+                      {pullQuote.url && (
+                        <a
+                          href={pullQuote.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label="Read original article"
+                          className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
+                        >
+                          →
+                        </a>
+                      )}
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
@@ -610,7 +637,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
                 <div
                   ref={carouselRef}
-                  className="flex flex-nowrap items-center gap-2 overflow-x-auto snap-x snap-mandatory scroll-smooth flex-1 no-scrollbar"
+                  className="flex flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth flex-1 min-w-0 no-scrollbar"
                   style={{ scrollbarWidth: 'none' }}
                 >
                   {sectors.map((sec, idx) => {

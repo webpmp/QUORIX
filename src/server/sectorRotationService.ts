@@ -946,6 +946,21 @@ export interface EtfChartPoint {
   rawScore: number;
 }
 
+export interface MultiEtfConsensus {
+  score: number | null;
+  validExposures: number;
+  totalExposures: number;
+  minExposures: number;
+  agreementCount: number;
+  agreementDirection: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'MIXED' | 'INSUFFICIENT';
+  benchmarkUsed: 'SPY' | 'NONE';
+  configuredSymbols: string[];
+  validSymbols: string[];
+  missingSymbols: string[];
+  etfScores: Record<string, number>;
+  exposureScores: Record<string, number>;
+}
+
 export interface SectorEtfSignal {
   sectorKey: string;
   primaryEtf: string;
@@ -958,6 +973,7 @@ export interface SectorEtfSignal {
   asOfDate: string | null;
   etfPoints?: EtfChartPoint[];
   intradaySessionLabel?: 'TODAY' | 'LAST SESSION';
+  consensus?: MultiEtfConsensus;
 }
 
 export interface NewsHubEtfSignalsResponse {
@@ -993,6 +1009,206 @@ const NEWS_HUB_ETF_MAPPINGS: Array<{
   { sectorKey: 'MACRO & RATES', primaryEtf: 'GOVT', secondaryEtf: null },
   { sectorKey: 'COMMODITIES', primaryEtf: 'PDBC', secondaryEtf: null },
 ];
+
+interface DiscoveryEtfSpec {
+  symbol: string;
+  exposureGroup: string;
+}
+
+interface CategoryConsensusConfig {
+  benchmark: 'SPY' | 'NONE';
+  minExposures: number;
+  requiredExposures?: string[];
+  etfs: DiscoveryEtfSpec[];
+}
+
+const CATEGORY_CONSENSUS_CONFIG: Record<string, CategoryConsensusConfig> = {
+  'BROAD MARKET': {
+    benchmark: 'NONE',
+    minExposures: 1,
+    etfs: [{ symbol: 'SPY', exposureGroup: 'sp500' }],
+  },
+  TECHNOLOGY: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLK', exposureGroup: 'broad-tech-cap' },
+      { symbol: 'VGT', exposureGroup: 'broad-tech-cap' },
+      { symbol: 'FTEC', exposureGroup: 'broad-tech-cap' },
+      { symbol: 'IYW', exposureGroup: 'us-tech-dj' },
+      { symbol: 'QQQ', exposureGroup: 'nasdaq-100' },
+    ],
+  },
+  SEMICONDUCTORS: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'SMH', exposureGroup: 'cap-weighted-semi' },
+      { symbol: 'SOXX', exposureGroup: 'cap-weighted-semi' },
+      { symbol: 'XSD', exposureGroup: 'equal-weighted-semi' },
+    ],
+  },
+  AI: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'AIQ', exposureGroup: 'ai-big-data' },
+      { symbol: 'BOTZ', exposureGroup: 'robotics-ai' },
+      { symbol: 'ROBO', exposureGroup: 'global-robotics' },
+      { symbol: 'IRBO', exposureGroup: 'equal-weight-ai' },
+    ],
+  },
+  FINANCIALS: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLF', exposureGroup: 'broad-financials' },
+      { symbol: 'VFH', exposureGroup: 'broad-financials' },
+      { symbol: 'KBE', exposureGroup: 'large-banks' },
+      { symbol: 'KRE', exposureGroup: 'regional-banks' },
+    ],
+  },
+  'CONSUMER & RETAIL': {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLY', exposureGroup: 'broad-discretionary' },
+      { symbol: 'VCR', exposureGroup: 'broad-discretionary' },
+      { symbol: 'XRT', exposureGroup: 'equal-weight-retail' },
+      { symbol: 'RTH', exposureGroup: 'large-retail' },
+    ],
+  },
+  'CONSUMER STAPLES': {
+    benchmark: 'SPY',
+    minExposures: 1,
+    requiredExposures: ['cap-weighted-staples'],
+    etfs: [
+      { symbol: 'XLP', exposureGroup: 'cap-weighted-staples' },
+      { symbol: 'VDC', exposureGroup: 'cap-weighted-staples' },
+      { symbol: 'RHS', exposureGroup: 'equal-weight-staples' },
+    ],
+  },
+  INDUSTRIALS: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLI', exposureGroup: 'broad-industrials' },
+      { symbol: 'VIS', exposureGroup: 'broad-industrials' },
+      { symbol: 'PAVE', exposureGroup: 'us-infrastructure' },
+    ],
+  },
+  HEALTHCARE: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLV', exposureGroup: 'broad-healthcare' },
+      { symbol: 'VHT', exposureGroup: 'broad-healthcare' },
+      { symbol: 'IYH', exposureGroup: 'broad-healthcare' },
+      { symbol: 'XBI', exposureGroup: 'biotech' },
+    ],
+  },
+  ENERGY: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLE', exposureGroup: 'integrated-energy' },
+      { symbol: 'VDE', exposureGroup: 'integrated-energy' },
+      { symbol: 'XOP', exposureGroup: 'exploration-production' },
+    ],
+  },
+  COMMODITIES: {
+    benchmark: 'NONE',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'PDBC', exposureGroup: 'broad-commodities' },
+      { symbol: 'DBC', exposureGroup: 'broad-commodities' },
+      { symbol: 'GSG', exposureGroup: 'energy-tilted-commodities' },
+      { symbol: 'COMT', exposureGroup: 'multi-asset-commodities' },
+      { symbol: 'GLD', exposureGroup: 'gold' },
+    ],
+  },
+  'CRYPTO & DIGITAL ASSETS': {
+    benchmark: 'NONE',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'IBIT', exposureGroup: 'bitcoin' },
+      { symbol: 'FBTC', exposureGroup: 'bitcoin' },
+      { symbol: 'GBTC', exposureGroup: 'bitcoin' },
+      { symbol: 'ETHA', exposureGroup: 'ethereum' },
+    ],
+  },
+  'REAL ESTATE': {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLRE', exposureGroup: 'sp500-reits' },
+      { symbol: 'VNQ', exposureGroup: 'broad-reits' },
+      { symbol: 'SCHH', exposureGroup: 'broad-reits' },
+    ],
+  },
+  UTILITIES: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLU', exposureGroup: 'sp500-utilities' },
+      { symbol: 'VPU', exposureGroup: 'broad-utilities' },
+      { symbol: 'IDU', exposureGroup: 'broad-utilities' },
+    ],
+  },
+  MATERIALS: {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLB', exposureGroup: 'sp500-materials' },
+      { symbol: 'VAW', exposureGroup: 'broad-materials' },
+      { symbol: 'IYM', exposureGroup: 'broad-materials' },
+    ],
+  },
+  'COMMUNICATION SERVICES': {
+    benchmark: 'SPY',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'XLC', exposureGroup: 'sp500-comm' },
+      { symbol: 'VOX', exposureGroup: 'broad-comm' },
+      { symbol: 'FCOM', exposureGroup: 'broad-comm' },
+    ],
+  },
+  'INTERNATIONAL MARKETS': {
+    benchmark: 'NONE',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'VXUS', exposureGroup: 'total-intl' },
+      { symbol: 'VEU', exposureGroup: 'total-intl' },
+      { symbol: 'ACWX', exposureGroup: 'total-intl' },
+      { symbol: 'EFA', exposureGroup: 'developed-intl' },
+    ],
+  },
+  'MACRO & RATES': {
+    benchmark: 'NONE',
+    minExposures: 2,
+    etfs: [
+      { symbol: 'GOVT', exposureGroup: 'intermediate-treasury' },
+      { symbol: 'IEF', exposureGroup: 'intermediate-treasury' },
+      { symbol: 'TLT', exposureGroup: 'long-treasury' },
+      { symbol: 'SHY', exposureGroup: 'short-treasury' },
+      { symbol: 'TIP', exposureGroup: 'inflation-protected' },
+    ],
+  },
+};
+
+function scoreSingleEtfMetrics(metrics: EtfPeriodMetrics, useSpyBenchmark: boolean): number | null {
+  const { return1D, return5D, return1M, rs1D, rs5D, rs1M } = metrics;
+  if (return1D === null || return5D === null || return1M === null) return null;
+  const clampVal = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+  const weightedReturn = return1M * 0.45 + return5D * 0.35 + return1D * 0.2;
+  const baseScore = 50 + clampVal(weightedReturn / 8, -1, 1) * 40;
+  let rsAdj = 0;
+  if (useSpyBenchmark && rs1M !== null && rs5D !== null && rs1D !== null) {
+    const weightedRs = rs1M * 0.45 + rs5D * 0.35 + rs1D * 0.2;
+    rsAdj = clampVal(weightedRs / 5, -1, 1) * 10;
+  }
+  return Math.round(clampVal(baseScore + rsAdj, 0, 100));
+}
 
 function computeTradingDayReturn(bars: SectorPriceHistoryPoint[], tradingDays: number): number | null {
   if (bars.length <= tradingDays) return null;
@@ -1128,11 +1344,12 @@ async function fetchIntradayEtfPoints(
 
 export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSignalsResponse> {
   const uniqueSymbols = Array.from(
-    new Set(
-      NEWS_HUB_ETF_MAPPINGS.flatMap((m) =>
+    new Set([
+      ...NEWS_HUB_ETF_MAPPINGS.flatMap((m) =>
         m.secondaryEtf ? [m.primaryEtf, m.secondaryEtf] : [m.primaryEtf]
-      )
-    )
+      ),
+      ...Object.values(CATEGORY_CONSENSUS_CONFIG).flatMap((cfg) => cfg.etfs.map((e) => e.symbol)),
+    ])
   );
 
   const primarySymbols = Array.from(new Set(NEWS_HUB_ETF_MAPPINGS.map((m) => m.primaryEtf)));
@@ -1198,6 +1415,84 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
     const etfPoints = intraday && intraday.points.length > 0 ? intraday.points : undefined;
     const intradaySessionLabel = intraday?.sessionLabel;
 
+    // Multi-ETF consensus calculation across distinct exposure groups
+    const cfg = CATEGORY_CONSENSUS_CONFIG[mapping.sectorKey];
+    let consensus: MultiEtfConsensus | undefined;
+    if (cfg) {
+      const configuredSymbols = cfg.etfs.map((e) => e.symbol);
+      const validSymbols: string[] = [];
+      const missingSymbols: string[] = [];
+      const etfScores: Record<string, number> = {};
+      const groupBuckets = new Map<string, number[]>();
+      const totalExposures = new Set(cfg.etfs.map((e) => e.exposureGroup)).size;
+
+      for (const spec of cfg.etfs) {
+        const bars = historyMap.get(spec.symbol)?.bars || [];
+        const metrics = buildMetrics(bars, spy1D, spy5D, spy1M);
+        const s = scoreSingleEtfMetrics(metrics, cfg.benchmark === 'SPY');
+        if (s === null) {
+          missingSymbols.push(spec.symbol);
+          continue;
+        }
+        validSymbols.push(spec.symbol);
+        etfScores[spec.symbol] = s;
+        const arr = groupBuckets.get(spec.exposureGroup) || [];
+        arr.push(s);
+        groupBuckets.set(spec.exposureGroup, arr);
+      }
+
+      const exposureScores: Record<string, number> = {};
+      for (const [grp, scores] of groupBuckets.entries()) {
+        exposureScores[grp] = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+      }
+
+      const exposureVals = Object.values(exposureScores);
+      const validExposures = exposureVals.length;
+      const hasRequiredExposures =
+        !cfg.requiredExposures ||
+        cfg.requiredExposures.every((reqGrp) => exposureScores[reqGrp] !== undefined);
+      const hasEnough = validExposures >= cfg.minExposures && hasRequiredExposures;
+      const consensusScore = hasEnough
+        ? Math.round(exposureVals.reduce((a, b) => a + b, 0) / validExposures)
+        : null;
+
+      let agreementCount = 0;
+      let agreementDirection: MultiEtfConsensus['agreementDirection'] = 'INSUFFICIENT';
+      if (consensusScore !== null) {
+        const bullCount = exposureVals.filter((v) => v >= 58).length;
+        const bearCount = exposureVals.filter((v) => v <= 42).length;
+        const neutCount = validExposures - bullCount - bearCount;
+        if (consensusScore >= 58) {
+          agreementCount = bullCount;
+          agreementDirection = 'BULLISH';
+        } else if (consensusScore <= 42) {
+          agreementCount = bearCount;
+          agreementDirection = 'BEARISH';
+        } else if (bullCount > 0 && bearCount > 0) {
+          agreementCount = Math.max(bullCount, bearCount, neutCount);
+          agreementDirection = 'MIXED';
+        } else {
+          agreementCount = neutCount;
+          agreementDirection = 'NEUTRAL';
+        }
+      }
+
+      consensus = {
+        score: consensusScore,
+        validExposures,
+        totalExposures,
+        minExposures: cfg.minExposures,
+        agreementCount,
+        agreementDirection,
+        benchmarkUsed: cfg.benchmark,
+        configuredSymbols,
+        validSymbols,
+        missingSymbols,
+        etfScores,
+        exposureScores,
+      };
+    }
+
     signals[mapping.sectorKey] = {
       sectorKey: mapping.sectorKey,
       primaryEtf: mapping.primaryEtf,
@@ -1209,6 +1504,7 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       relativeSignal,
       asOfDate: pBars.length > 0 ? pBars[pBars.length - 1].date : null,
       ...(etfPoints ? { etfPoints, intradaySessionLabel } : {}),
+      ...(consensus ? { consensus } : {}),
     };
   }
 

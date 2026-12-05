@@ -1022,12 +1022,16 @@ export default function Workspace({
   const fetchAggregatedNews = async (targetTicker = selectedTicker, force = false) => {
     lastNewsTickerRef.current = targetTicker;
     const currentRequestId = ++newsRequestIdRef.current;
-    setNewsLoading(true);
+    // Only show blocking loading state if we have no articles yet
+    if (newsArticles.length === 0) {
+      setNewsLoading(true);
+    }
     try {
-      const fetchEndpoint = async (tickerSymbol: string) => {
+      const fetchEndpoint = async (tickerSymbol: string, provider?: string) => {
         const params = new URLSearchParams();
         if (tickerSymbol) params.set('ticker', tickerSymbol);
         if (force) params.set('force', 'true');
+        if (provider) params.set('provider', provider);
         const query = params.toString() ? `?${params.toString()}` : '';
         const fetchUrl = `/api/news/ticker${query}`;
         const response = await fetch(fetchUrl, {
@@ -1042,7 +1046,62 @@ export default function Workspace({
         return JSON.parse(rawText);
       };
 
-      // Standard single-endpoint fetch for general newsArticles (used by NEWS HUB)
+      // Progressive provider loading for general News Hub (no specific targetTicker)
+      if (!targetTicker) {
+        const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
+        const mergeArticles = (existing: any[], incoming: any[]) => {
+          const seen = new Set<string>();
+          const merged: any[] = [];
+          for (const item of [...existing, ...incoming]) {
+            if (!item?.title) continue;
+            const key = (item.url || item.title).toLowerCase().trim();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            merged.push(item);
+          }
+          return merged.sort((a, b) => {
+            const ta = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
+            const tb = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
+            return tb - ta;
+          });
+        };
+
+        let cycleArticles: any[] = [];
+        const isRefreshCycle = headlinesReady;
+
+        await Promise.all(
+          providers.map(async (prov) => {
+            try {
+              const pData = await fetchEndpoint('', prov);
+              if (currentRequestId !== newsRequestIdRef.current) return;
+              if (pData?.success && Array.isArray(pData.data) && pData.data.length > 0) {
+                cycleArticles = mergeArticles(cycleArticles, pData.data);
+                if (!isRefreshCycle) {
+                  setNewsArticles(cycleArticles);
+                  setGeneralNewsArticles(cycleArticles);
+                  setNewsLoading(false);
+                }
+              }
+            } catch {
+              // Individual provider failure must not block other providers
+            }
+          })
+        );
+        if (currentRequestId === newsRequestIdRef.current) {
+          if (cycleArticles.length > 0) {
+            if (isRefreshCycle) {
+              setNewsArticles(cycleArticles);
+              setGeneralNewsArticles(cycleArticles);
+            }
+            setLastRefreshed(Date.now());
+          }
+          setNewsLoading(false);
+          setHeadlinesReady(true);
+        }
+        return;
+      }
+
+      // Standard single-endpoint fetch for ticker-specific queries
       const data = await fetchEndpoint(targetTicker);
 
       // Check if targetTicker has a single-stock underlying (e.g. SNXX -> SNDK)
@@ -1444,7 +1503,15 @@ export default function Workspace({
   }, [newsArticles, activeNewsHubFilterTickers, stocks]);
 
   const [generalNewsArticles, setGeneralNewsArticles] = useState<any[]>([]);
+  const [headlinesReady, setHeadlinesReady] = useState<boolean>(false);
   const generalNewsRefreshInFlightRef = useRef(false);
+  const seenNewsKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const item of newsArticles) {
+      const k = String(item?.id || item?.url || item?.title || '');
+      if (k) seenNewsKeysRef.current.add(k);
+    }
+  }, [newsArticles]);
   const dailyMarketSentiment = useMemo(
     () => analyzeDailyMarketSentiment(generalNewsArticles),
     [generalNewsArticles]
@@ -1935,7 +2002,8 @@ export default function Workspace({
             etfSignals={newsEtfSignals}
             etfLoading={newsEtfLoading}
             etfError={newsEtfError}
-            isLoading={newsLoading}
+            isLoading={newsEtfLoading && !newsEtfSignals}
+            headlinesReady={headlinesReady}
             lastRefreshed={lastRefreshed}
           />
 
@@ -1967,26 +2035,47 @@ export default function Workspace({
                 <span>SYNCING WITH REAL-TIME WEB GROUNDING ENGINE...</span>
               </div>
             ) : displayedNewsArticles.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {displayedNewsArticles.map((item, idx) => {
-                  const apiTickers: string[] = Array.isArray(item.relatedTickers)
-                    ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
-                    : [];
-                  const relatedTickers = apiTickers.length > 0
-                    ? Array.from(new Set(apiTickers))
-                    : getRelatedTickers(item.title, item.content || '', stocks);
+              <>
+                <style>{`@keyframes quorixNewsFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {(() => {
+                    let newStaggerIdx = 0;
+                    return displayedNewsArticles.map((item, idx) => {
+                      const apiTickers: string[] = Array.isArray(item.relatedTickers)
+                        ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
+                        : [];
+                      const relatedTickers = apiTickers.length > 0
+                        ? Array.from(new Set(apiTickers))
+                        : getRelatedTickers(item.title, item.content || '', stocks);
+                      const itemKey = String(item.id || item.url || item.title || idx);
+                      const isNew = !seenNewsKeysRef.current.has(itemKey);
+                      const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
 
-                  return (
-                    <NewsCard
-                      key={item.id || idx}
-                      item={item}
-                      showTickers={true}
-                      relatedTickers={relatedTickers}
-                      onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
-                    />
-                  );
-                })}
-              </div>
+                      return (
+                        <div
+                          key={itemKey}
+                          style={
+                            isNew
+                              ? {
+                                  opacity: 0,
+                                  animation: 'quorixNewsFadeIn 280ms ease-out forwards',
+                                  animationDelay: `${delayMs}ms`,
+                                }
+                              : undefined
+                          }
+                        >
+                          <NewsCard
+                            item={item}
+                            showTickers={true}
+                            relatedTickers={relatedTickers}
+                            onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
+                          />
+                        </div>
+                      );
+                    });
+                  })()}
+                </div>
+              </>
             ) : (
               <div className="text-center py-12 text-zinc-300 text-xs bg-black border border-[#333] rounded font-mono">
                 {activeNewsHubFilterTickers.length > 0

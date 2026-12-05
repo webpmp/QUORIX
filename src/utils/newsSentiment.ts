@@ -143,7 +143,7 @@ const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   },
   {
     name: 'FINANCIALS',
-    pattern: /\b(bank|banks|banking|jpmorgan|goldman|morgan stanley|citigroup|wells fargo|credit|lending|fintech|insurance|wall street)\b/i,
+    pattern: /\b(bank|banks|banking|jpmorgan|goldman|morgan stanley|citigroup|bank of america|wells fargo|blackrock|schwab|visa|mastercard|american express|paypal|credit|lending|fintech|insurance|insurer|brokerage|asset manager|payments|wall street)\b/i,
   },
   {
     name: 'ENERGY',
@@ -151,7 +151,7 @@ const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   },
   {
     name: 'COMMODITIES',
-    pattern: /\b(gold|silver|copper|lithium|mining|iron ore|wheat|corn|commodities)\b/i,
+    pattern: /\b(gold|silver|platinum|palladium|bullion|copper|aluminum|aluminium|nickel|zinc|lithium|iron ore|steel|wheat|corn|soybeans|coffee|cocoa|sugar|cotton|crude oil|wti|brent|natural gas|lng|commodities|commodity|commodity futures|mining|metals)\b/i,
   },
   {
     name: 'HEALTHCARE',
@@ -163,15 +163,19 @@ const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   },
   {
     name: 'INDUSTRIALS',
-    pattern: /\b(manufacturing|industrial|aerospace|defense|boeing|caterpillar|logistics|shipping|freight)\b/i,
+    pattern: /\b(manufacturing|industrial|industrials|aerospace|defense|boeing|caterpillar|deere|honeywell|general electric|ge aerospace|raytheon|lockheed|logistics|shipping|freight|machinery|infrastructure|automation|construction equipment|capex|capital expenditure)\b/i,
   },
   {
     name: 'CRYPTO & DIGITAL ASSETS',
-    pattern: /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|stablecoin)\b/i,
+    pattern: /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|stablecoin|coinbase|xrp|ripple|digital asset|digital assets|crypto etf)\b/i,
   },
   {
-    name: 'GOVERNMENT & POLICY',
-    pattern: /\b(congress|senate|white house|tariff|tariffs|sanction|sanctions|sec|antitrust|regulation|regulatory|policy)\b/i,
+    name: 'UTILITIES',
+    pattern: /\b(utility|utilities|electric|electricity|power grid|grid|nextera|duke energy|southern co|constellation energy|water utility)\b/i,
+  },
+  {
+    name: 'MATERIALS',
+    pattern: /\b(materials|chemical|chemicals|industrial gas|linde|air products|sherwin-williams|freeport|newmont|steel|aluminum|copper|mining|metals|packaging)\b/i,
   },
   {
     name: 'INTERNATIONAL MARKETS',
@@ -258,8 +262,25 @@ export function classifyHeadline(item: Pick<NewsItem, 'title' | 'content'>): {
   return { sentiment, rawScore, importanceWeight };
 }
 
-function detectSectors(text: string, title = ''): string[] {
-  const matched: string[] = [];
+const TICKER_SECTOR_MAP: ReadonlyMap<string, string[]> = new Map([
+  ['AAPL', ['TECHNOLOGY']], ['MSFT', ['TECHNOLOGY']], ['ORCL', ['TECHNOLOGY']], ['CRM', ['TECHNOLOGY']], ['IBM', ['TECHNOLOGY']],
+  ['XLK', ['TECHNOLOGY']], ['VGT', ['TECHNOLOGY']], ['QQQ', ['TECHNOLOGY']],
+  ['NVDA', ['SEMICONDUCTORS', 'AI']], ['AMD', ['SEMICONDUCTORS']], ['AVGO', ['SEMICONDUCTORS']], ['TSM', ['SEMICONDUCTORS']], ['QCOM', ['SEMICONDUCTORS']], ['SOXX', ['SEMICONDUCTORS']], ['SMH', ['SEMICONDUCTORS']],
+  ['JPM', ['FINANCIALS']], ['GS', ['FINANCIALS']], ['BAC', ['FINANCIALS']], ['C', ['FINANCIALS']], ['MS', ['FINANCIALS']], ['WFC', ['FINANCIALS']], ['BLK', ['FINANCIALS']], ['SCHW', ['FINANCIALS']], ['V', ['FINANCIALS']], ['MA', ['FINANCIALS']], ['AXP', ['FINANCIALS']], ['XLF', ['FINANCIALS']],
+  ['GLD', ['COMMODITIES']], ['SLV', ['COMMODITIES']], ['PDBC', ['COMMODITIES']], ['DBC', ['COMMODITIES']], ['GSG', ['COMMODITIES']], ['COMT', ['COMMODITIES']], ['FCX', ['COMMODITIES', 'MATERIALS']], ['NEM', ['COMMODITIES', 'MATERIALS']],
+  ['LLY', ['HEALTHCARE']], ['JNJ', ['HEALTHCARE']], ['UNH', ['HEALTHCARE']], ['ABBV', ['HEALTHCARE']], ['MRK', ['HEALTHCARE']], ['XLV', ['HEALTHCARE']],
+  ['XOM', ['ENERGY']], ['CVX', ['ENERGY']], ['COP', ['ENERGY']], ['SLB', ['ENERGY']], ['EOG', ['ENERGY']], ['XLE', ['ENERGY']],
+  ['CAT', ['INDUSTRIALS']], ['GE', ['INDUSTRIALS']], ['HON', ['INDUSTRIALS']], ['DE', ['INDUSTRIALS']], ['RTX', ['INDUSTRIALS']], ['XLI', ['INDUSTRIALS']],
+  ['AMZN', ['CONSUMER & RETAIL']], ['TSLA', ['CONSUMER & RETAIL']], ['HD', ['CONSUMER & RETAIL']], ['MCD', ['CONSUMER & RETAIL']], ['NKE', ['CONSUMER & RETAIL']], ['XLY', ['CONSUMER & RETAIL']],
+  ['WMT', ['CONSUMER STAPLES']], ['COST', ['CONSUMER STAPLES']], ['PG', ['CONSUMER STAPLES']], ['KO', ['CONSUMER STAPLES']], ['PEP', ['CONSUMER STAPLES']], ['XLP', ['CONSUMER STAPLES']],
+  ['NEE', ['UTILITIES']], ['DUK', ['UTILITIES']], ['SO', ['UTILITIES']], ['CEG', ['UTILITIES']], ['XLU', ['UTILITIES']],
+  ['PLD', ['REAL ESTATE']], ['AMT', ['REAL ESTATE']], ['EQIX', ['REAL ESTATE']], ['SPG', ['REAL ESTATE']], ['O', ['REAL ESTATE']], ['XLRE', ['REAL ESTATE']],
+  ['LIN', ['MATERIALS']], ['APD', ['MATERIALS']], ['SHW', ['MATERIALS']], ['XLB', ['MATERIALS']],
+  ['IBIT', ['CRYPTO & DIGITAL ASSETS']], ['FBTC', ['CRYPTO & DIGITAL ASSETS']], ['GBTC', ['CRYPTO & DIGITAL ASSETS']], ['ETHA', ['CRYPTO & DIGITAL ASSETS']], ['COIN', ['CRYPTO & DIGITAL ASSETS']], ['MSTR', ['CRYPTO & DIGITAL ASSETS']], ['VXUS', ['INTERNATIONAL MARKETS']], ['GOVT', ['MACRO & RATES']],
+]);
+
+function detectSectors(text: string, title = '', relatedTickers?: string[]): string[] {
+  const matched = new Set<string>();
   const headlineText = title || text;
   const isCryptoOnly =
     /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|coinbase)\b/i.test(text) &&
@@ -275,10 +296,24 @@ function detectSectors(text: string, title = ''): string[] {
       continue;
     }
     if (rule.pattern.test(text)) {
-      matched.push(rule.name);
+      matched.add(rule.name);
     }
   }
-  return matched.length > 0 ? matched : ['BROAD MARKET'];
+
+  if (Array.isArray(relatedTickers)) {
+    for (const rawSym of relatedTickers) {
+      const sym = String(rawSym).toUpperCase().trim();
+      const mapped = TICKER_SECTOR_MAP.get(sym);
+      if (!mapped) continue;
+      for (const sec of mapped) {
+        if (sec === 'INTERNATIONAL MARKETS' && isCryptoOnly) continue;
+        if (sec === 'COMMODITIES' && isAerospaceOrUnrelatedTech) continue;
+        matched.add(sec);
+      }
+    }
+  }
+
+  return matched.size > 0 ? Array.from(matched) : ['BROAD MARKET'];
 }
 
 function toSentimentLabel(score: number): 'BULLISH' | 'NEUTRAL' | 'BEARISH' {
@@ -394,7 +429,7 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
     totalWeight += maxWeight;
 
     const combinedText = `${rep.item.title} ${rep.item.content || ''}`;
-    const sectors = detectSectors(combinedText, rep.item.title);
+    const sectors = detectSectors(combinedText, rep.item.title, rep.item.relatedTickers);
     for (const sec of sectors) {
       const prev = sectorStats.get(sec) || {
         weightedSum: 0,
@@ -624,6 +659,7 @@ export interface CompositeSentimentResult {
   etfWeight: number;
   newsWeight: number;
   confidence: 'HIGH' | 'MODERATE' | 'LOW' | 'INSUFFICIENT';
+  confidenceReason?: string;
   disagreement: boolean;
 }
 
@@ -637,6 +673,14 @@ export interface EtfSignalInput {
     rs1M: number | null;
   };
   confirmation: 'CONFIRMED' | 'DIVERGING' | 'UNAVAILABLE';
+  consensus?: {
+    score: number | null;
+    validExposures: number;
+    totalExposures: number;
+    minExposures: number;
+    agreementCount: number;
+    agreementDirection: 'BULLISH' | 'BEARISH' | 'NEUTRAL' | 'MIXED' | 'INSUFFICIENT';
+  };
 }
 
 function clamp(val: number, min: number, max: number): number {
@@ -668,15 +712,13 @@ export function computeEtfScore(etfSignal: EtfSignalInput | null | undefined): n
 
 export function computeCompositeSentiment(
   etfSignal: EtfSignalInput | null | undefined,
-  newsScoreInput: number | null,
-  newsConfidence: SentimentConfidence
+  _newsScoreInput: number | null,
+  _newsConfidence: SentimentConfidence
 ): CompositeSentimentResult {
-  const etfScore = computeEtfScore(etfSignal);
-  const hasEtf = etfScore !== null;
-  const hasNews = newsScoreInput !== null && newsConfidence !== 'INSUFFICIENT';
-  const newsScore = hasNews ? clamp(Math.round(newsScoreInput), 0, 100) : null;
+  const consensus = etfSignal?.consensus;
+  const etfScore = consensus ? consensus.score : computeEtfScore(etfSignal);
 
-  if (!hasEtf && !hasNews) {
+  if (etfScore === null) {
     return {
       classification: 'INSUFFICIENT DATA',
       score: null,
@@ -685,49 +727,37 @@ export function computeCompositeSentiment(
       etfWeight: 0,
       newsWeight: 0,
       confidence: 'INSUFFICIENT',
+      confidenceReason: consensus
+        ? `Insufficient valid ETF exposures (${consensus.validExposures}/${consensus.minExposures} required)`
+        : 'Insufficient ETF price data',
       disagreement: false,
     };
   }
 
-  let etfWeight = 0;
-  let newsWeight = 0;
+  const finalScore = clamp(Math.round(etfScore), 0, 100);
   let confidence: CompositeSentimentResult['confidence'] = 'MODERATE';
+  let confidenceReason = 'Multi-ETF market consensus';
 
-  if (hasEtf && hasNews) {
-    if (newsConfidence === 'HIGH') {
-      etfWeight = 0.7;
-      newsWeight = 0.3;
+  if (consensus) {
+    const { validExposures, totalExposures, agreementCount, agreementDirection } = consensus;
+    const agreeRatio = validExposures > 0 ? agreementCount / validExposures : 0;
+    if (validExposures >= 3 && agreeRatio >= 0.75) {
       confidence = 'HIGH';
-    } else {
-      // LIMITED news (2-4 stories): ETF remains dominant
-      etfWeight = 0.85;
-      newsWeight = 0.15;
+      confidenceReason = `${agreementCount}/${validExposures} distinct ETF exposures agree (${agreementDirection.toLowerCase()})`;
+    } else if (validExposures >= 2 && agreeRatio >= 0.5) {
       confidence = 'MODERATE';
+      confidenceReason = `${agreementCount}/${validExposures} distinct ETF exposures agree (${totalExposures} configured)`;
+    } else {
+      confidence = 'LOW';
+      confidenceReason = `Mixed ETF signals (${agreementCount}/${validExposures} agree)`;
     }
-  } else if (hasEtf) {
-    etfWeight = 1.0;
-    newsWeight = 0.0;
-    confidence = 'MODERATE';
-  } else {
-    etfWeight = 0.0;
-    newsWeight = 1.0;
-    confidence = newsConfidence === 'HIGH' ? 'MODERATE' : 'LOW';
+  } else if (etfSignal?.confirmation === 'DIVERGING') {
+    confidence = 'LOW';
+    confidenceReason = 'Primary and secondary ETFs diverging';
   }
 
-  const finalScore = Math.round(
-    (etfScore ?? 0) * etfWeight + (newsScore ?? 0) * newsWeight
-  );
-
-  const disagreement =
-    hasEtf &&
-    hasNews &&
-    Math.abs(etfScore! - newsScore!) >= 25 &&
-    ((etfScore! >= 55 && newsScore! <= 45) || (etfScore! <= 45 && newsScore! >= 55));
-
   let classification: CompositeClassification;
-  if (disagreement) {
-    classification = 'MIXED';
-  } else if (finalScore >= 58) {
+  if (finalScore >= 58) {
     classification = 'BULLISH';
   } else if (finalScore <= 42) {
     classification = 'BEARISH';
@@ -738,11 +768,80 @@ export function computeCompositeSentiment(
   return {
     classification,
     score: finalScore,
-    etfScore,
-    newsScore,
-    etfWeight,
-    newsWeight,
+    etfScore: finalScore,
+    newsScore: null,
+    etfWeight: 1.0,
+    newsWeight: 0.0,
     confidence,
-    disagreement,
+    confidenceReason,
+    disagreement: false,
+  };
+}
+
+export function computeIntradayPriceSentiment(
+  etfPoints: Array<{ rawScore: number; sentiment?: HeadlineSentiment }> | null | undefined,
+  sessionLabel: 'TODAY' | 'LAST SESSION' = 'TODAY'
+): CompositeSentimentResult {
+  if (!etfPoints || etfPoints.length === 0) {
+    return {
+      classification: 'INSUFFICIENT DATA',
+      score: null,
+      etfScore: null,
+      newsScore: null,
+      etfWeight: 0,
+      newsWeight: 0,
+      confidence: 'INSUFFICIENT',
+      confidenceReason: 'No intraday ETF observations',
+      disagreement: false,
+    };
+  }
+
+  const latest = etfPoints[etfPoints.length - 1];
+  const latestPct = latest.rawScore * 1.5;
+  const score = Math.round(clamp(50 + (latestPct / 2.5) * 40, 0, 100));
+
+  let classification: CompositeClassification;
+  if (score >= 58) classification = 'BULLISH';
+  else if (score <= 42) classification = 'BEARISH';
+  else classification = 'NEUTRAL';
+
+  // Evaluate intraday data sufficiency, directional consistency, and freshness
+  const latestSign = latest.rawScore > 0.05 ? 1 : latest.rawScore < -0.05 ? -1 : 0;
+  const sameDirCount =
+    latestSign === 0
+      ? etfPoints.filter((p) => Math.abs(p.rawScore) <= 0.15).length
+      : etfPoints.filter((p) => (latestSign > 0 ? p.rawScore > 0 : p.rawScore < 0)).length;
+  const consistency = sameDirCount / etfPoints.length;
+
+  let confidence: CompositeSentimentResult['confidence'] = 'LOW';
+  let confidenceReason = 'Limited intraday observations';
+
+  if (etfPoints.length < 3) {
+    confidence = 'LOW';
+    confidenceReason = 'Limited intraday observations';
+  } else if (sessionLabel === 'LAST SESSION') {
+    confidence = consistency >= 0.5 ? 'MODERATE' : 'LOW';
+    confidenceReason = 'Prior trading session data';
+  } else if (etfPoints.length >= 8 && consistency >= 0.7) {
+    confidence = 'HIGH';
+    confidenceReason = 'Consistent intraday price direction';
+  } else if (etfPoints.length >= 4 && consistency >= 0.5) {
+    confidence = 'MODERATE';
+    confidenceReason = 'Developing intraday direction';
+  } else {
+    confidence = 'LOW';
+    confidenceReason = 'Inconsistent intraday price action';
+  }
+
+  return {
+    classification,
+    score,
+    etfScore: score,
+    newsScore: null,
+    etfWeight: 1.0,
+    newsWeight: 0.0,
+    confidence,
+    confidenceReason,
+    disagreement: false,
   };
 }
