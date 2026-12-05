@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { TerminalTooltip } from './TerminalTooltip';
+import { getEasternTimeComponents, isUSMarketHoliday } from '../utils/marketHours';
 import {
   computeCompositeSentiment,
   computeIntradayPriceSentiment,
@@ -14,6 +15,8 @@ import morningImg from '../assets/wall-street/morning.jpg';
 import noonImg from '../assets/wall-street/noon.jpg';
 import afternoonImg from '../assets/wall-street/afternoon.jpg';
 import eveningImg from '../assets/wall-street/evening.jpg';
+import weekendImg from '../assets/wall-street/weekend.jpg';
+import holidayImg from '../assets/wall-street/holiday.jpg';
 
 interface NewsSentimentHeroProps {
   sentiment: DailyMarketSentimentResult;
@@ -271,6 +274,11 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const negCount = activeSector ? activeSector.negativeCount : sentiment.negativeCount;
   const uniqueCount = activeSector ? activeSector.articleCount : sentiment.uniqueClusterCount;
   const pullQuote = activeSector?.pullQuote || null;
+  const etNow = getEasternTimeComponents();
+  const isWeekend = etNow.dayOfWeek === 0 || etNow.dayOfWeek === 6;
+  const isHolidayBg = isUSMarketHoliday(etNow.year, etNow.month, etNow.day);
+  const isWeekendBg = !isHolidayBg && isWeekend;
+  const outlookLabel = isWeekendBg ? 'WEEKEND READING' : 'DAILY MARKET BRIEF';
 
   const methodologyTooltipContent = (
     <div className="space-y-2.5 text-[11px] leading-relaxed text-zinc-300">
@@ -329,7 +337,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
       aria-label="Daily Market Sentiment"
       className="w-full border border-[#2a313c] rounded p-4 mb-4 font-mono relative overflow-hidden bg-[#06080c]"
     >
-      {/* Time-of-Day Wall Street Background Layers */}
+      {/* Calendar-Aware Background Layers */}
       <div className="absolute inset-0 pointer-events-none select-none" aria-hidden="true">
         {(Object.keys(TIME_PERIOD_IMAGES) as TimeOfDayPeriod[]).map((period) => (
           <img
@@ -338,9 +346,23 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
             alt=""
             className={`absolute inset-0 w-full h-full object-cover object-center ${
               prefersReducedMotion ? '' : 'transition-opacity duration-1000'
-            } ${timePeriod === period ? 'opacity-75' : 'opacity-0'}`}
+            } ${!isHolidayBg && !isWeekendBg && timePeriod === period ? 'opacity-75' : 'opacity-0'}`}
           />
         ))}
+        <img
+          src={weekendImg}
+          alt=""
+          className={`absolute inset-0 w-full h-full object-cover object-center ${
+            prefersReducedMotion ? '' : 'transition-opacity duration-1000'
+          } ${isWeekendBg ? 'opacity-75' : 'opacity-0'}`}
+        />
+        <img
+          src={holidayImg}
+          alt=""
+          className={`absolute inset-0 w-full h-full object-cover object-center ${
+            prefersReducedMotion ? '' : 'transition-opacity duration-1000'
+          } ${isHolidayBg ? 'opacity-75' : 'opacity-0'}`}
+        />
         <div className="absolute inset-0 bg-gradient-to-b from-[#06080c]/45 via-[#06080c]/25 to-[#06080c]/55" />
       </div>
 
@@ -597,23 +619,37 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         <line x1="2" y1="12" x2="22" y2="12" />
                       </svg>
                     ))}
-                    <p
-                      className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] line-clamp-4"
-                      style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
-                    >
-                      {formatQuoteWithPunctuation(pullQuote.text)}
-                      {pullQuote.url && (
-                        <a
-                          href={pullQuote.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label="Read original article"
-                          className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
-                        >
-                          →
-                        </a>
+                    <div className="min-w-0">
+                      {outlookLabel && (
+                        <div className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase mb-1">
+                          {outlookLabel}
+                        </div>
                       )}
-                    </p>
+                      <p
+                        className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] line-clamp-4"
+                        style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
+                      >
+                        {pullQuote.url ? (
+                          <a
+                            href={pullQuote.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Read original article: ${pullQuote.text}`}
+                            className="block cursor-pointer no-underline text-inherit"
+                          >
+                            {formatQuoteWithPunctuation(pullQuote.text)}
+                            <span
+                              aria-hidden="true"
+                              className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
+                            >
+                              →
+                            </span>
+                          </a>
+                        ) : (
+                          formatQuoteWithPunctuation(pullQuote.text)
+                        )}
+                      </p>
+                    </div>
                   </div>
                 </div>
               )}

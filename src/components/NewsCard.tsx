@@ -132,30 +132,11 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           >
             {cleanedTitle}
           </a>
-          {sourceLabel && (
-            <>
-              {' '}
-              <span className="text-xs text-[#ff9900] font-extrabold uppercase ml-1.5 select-none">—{' '}</span>
-              <a
-                href={item.url || 'https://www.reuters.com'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-[#ff9900] font-extrabold uppercase hover:text-[#00ff00] hover:underline select-none"
-              >
-                [{sourceLabel}]
-              </a>
-            </>
-          )}
           {paywalled && (
             <>
               {' '}
               <NewsPaywallBadge className="ml-1" />
             </>
-          )}
-          {displayTime && (
-            <div className="text-xs text-zinc-300 font-mono mt-1">
-              {displayTime}
-            </div>
           )}
         </div>
         {cleanedItemSummary && (
@@ -172,10 +153,10 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       {shouldRenderFooter && (
         <div className="space-y-1.5 mt-2 pt-2 border-t border-[#151515] text-xs">
           {/* Related Tickers row */}
-          <div className="flex flex-wrap items-center gap-1.5 text-sm text-zinc-300">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
             {relatedTickers.map((t, tIdx) => (
               <React.Fragment key={t}>
-                {tIdx > 0 && <span className="text-zinc-300">, </span>}
+                {tIdx > 0 && <span className="text-zinc-400">, </span>}
                 <button
                   type="button"
                   onClick={(e) => {
@@ -186,7 +167,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                     }
                   }}
                   aria-label={`Filter news by ${t}`}
-                  className="bg-transparent border-0 p-0 text-[#3498db] hover:text-[#00ff00] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00ff00] focus-visible:text-[#00ff00] focus-visible:underline rounded-xs cursor-pointer font-bold"
+                  className="bg-transparent border-0 p-0 text-[#3498db] hover:text-[#00ff00] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00ff00] focus-visible:text-[#00ff00] focus-visible:underline rounded-xs cursor-pointer font-medium"
                 >
                   {t}
                 </button>

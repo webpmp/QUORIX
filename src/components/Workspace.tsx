@@ -41,7 +41,7 @@ import {
   syncNewsPaywallStatuses,
 } from '../utils/newsPaywall';
 import { normalizeEcoCategory, ECO_RELEASE_CATEGORIES } from '../utils/ecoReleaseFilter';
-import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronRight, ExternalLink, X } from 'lucide-react';
+import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
 import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
@@ -1503,7 +1503,11 @@ export default function Workspace({
   }, [newsArticles, activeNewsHubFilterTickers, stocks]);
 
   const [generalNewsArticles, setGeneralNewsArticles] = useState<any[]>([]);
+  const [newsPage, setNewsPage] = useState<number>(0);
   const [headlinesReady, setHeadlinesReady] = useState<boolean>(false);
+  useEffect(() => {
+    setNewsPage(0);
+  }, [lastRefreshed, activeNewsHubFilterTickers]);
   const generalNewsRefreshInFlightRef = useRef(false);
   const seenNewsKeysRef = useRef<Set<string>>(new Set());
   useEffect(() => {
@@ -2037,44 +2041,89 @@ export default function Workspace({
             ) : displayedNewsArticles.length > 0 ? (
               <>
                 <style>{`@keyframes quorixNewsFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(() => {
-                    let newStaggerIdx = 0;
-                    return displayedNewsArticles.map((item, idx) => {
-                      const apiTickers: string[] = Array.isArray(item.relatedTickers)
-                        ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
-                        : [];
-                      const relatedTickers = apiTickers.length > 0
-                        ? Array.from(new Set(apiTickers))
-                        : getRelatedTickers(item.title, item.content || '', stocks);
-                      const itemKey = String(item.id || item.url || item.title || idx);
-                      const isNew = !seenNewsKeysRef.current.has(itemKey);
-                      const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
+                {(() => {
+                  const PAGE_SIZE = 8;
+                  const totalPages = Math.max(1, Math.ceil(displayedNewsArticles.length / PAGE_SIZE));
+                  const safePage = Math.min(newsPage, totalPages - 1);
+                  const pagedArticles = displayedNewsArticles.slice(
+                    safePage * PAGE_SIZE,
+                    (safePage + 1) * PAGE_SIZE
+                  );
+                  let newStaggerIdx = 0;
 
-                      return (
-                        <div
-                          key={itemKey}
-                          style={
-                            isNew
-                              ? {
-                                  opacity: 0,
-                                  animation: 'quorixNewsFadeIn 280ms ease-out forwards',
-                                  animationDelay: `${delayMs}ms`,
-                                }
-                              : undefined
-                          }
-                        >
-                          <NewsCard
-                            item={item}
-                            showTickers={true}
-                            relatedTickers={relatedTickers}
-                            onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
-                          />
+                  return (
+                    <>
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="text-xs font-bold tracking-wider text-zinc-300 uppercase">
+                          LATEST MARKET NEWS
+                        </h3>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setNewsPage((p) => Math.max(0, p - 1))}
+                            disabled={safePage <= 0}
+                            aria-label="Previous news page"
+                            className={`bg-transparent border-0 p-0 transition-colors ${
+                              safePage <= 0
+                                ? 'text-zinc-600 cursor-default'
+                                : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
+                            }`}
+                          >
+                            <ChevronLeft size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNewsPage((p) => Math.min(totalPages - 1, p + 1))}
+                            disabled={safePage >= totalPages - 1}
+                            aria-label="Next news page"
+                            className={`bg-transparent border-0 p-0 transition-colors ${
+                              safePage >= totalPages - 1
+                                ? 'text-zinc-600 cursor-default'
+                                : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
+                            }`}
+                          >
+                            <ChevronRight size={15} />
+                          </button>
                         </div>
-                      );
-                    });
-                  })()}
-                </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {pagedArticles.map((item, idx) => {
+                          const apiTickers: string[] = Array.isArray(item.relatedTickers)
+                            ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
+                            : [];
+                          const relatedTickers = apiTickers.length > 0
+                            ? Array.from(new Set(apiTickers))
+                            : getRelatedTickers(item.title, item.content || '', stocks);
+                          const itemKey = String(item.id || item.url || item.title || idx);
+                          const isNew = !seenNewsKeysRef.current.has(itemKey);
+                          const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
+
+                          return (
+                            <div
+                              key={itemKey}
+                              style={
+                                isNew
+                                  ? {
+                                      opacity: 0,
+                                      animation: 'quorixNewsFadeIn 280ms ease-out forwards',
+                                      animationDelay: `${delayMs}ms`,
+                                    }
+                                  : undefined
+                              }
+                            >
+                              <NewsCard
+                                item={item}
+                                showTickers={true}
+                                relatedTickers={relatedTickers}
+                                onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  );
+                })()}
               </>
             ) : (
               <div className="text-center py-12 text-zinc-300 text-xs bg-black border border-[#333] rounded font-mono">
