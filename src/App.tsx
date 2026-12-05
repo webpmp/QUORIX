@@ -77,6 +77,8 @@ export default function App() {
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const [selectedEcoCategory, setSelectedEcoCategory] = useState<string | null>(null);
   const [newsHubFilterTickers, setNewsHubFilterTickers] = useState<string[]>([]);
+  const [activeNewsTab, setActiveNewsTab] = useState<'LATEST' | 'TV'>('LATEST');
+  const [qtvFilterTicker, setQtvFilterTicker] = useState<string>('');
   const [activeScreen, setActiveScreen] = useState<string>('GP');
 
   const [fredEconomicsStatus, setFredEconomicsStatus] = useState<FredFeedStatus>({
@@ -341,6 +343,18 @@ export default function App() {
     if (!rawCommand) return;
     setCommandError(null);
 
+    const qtvMatch = rawCommand.match(/^QTV(?:\s+([A-Za-z0-9.-]{1,10}))?$/i);
+    if (qtvMatch) {
+      const sym = (qtvMatch[1] || '').toUpperCase();
+      setActiveScreen('NEWS');
+      setActiveNewsTab('TV');
+      setQtvFilterTicker(sym);
+      const cmd = sym ? `QTV ${sym}` : 'QTV';
+      lastPrefilledCommandRef.current = cmd;
+      setCurrentCommand(cmd);
+      return;
+    }
+
     const parsed = parseCommandLineInput(rawCommand);
     const executionToken = ++activeValidationTokenRef.current;
 
@@ -392,6 +406,7 @@ export default function App() {
         lastPrefilledCommandRef.current = cmd;
         setCurrentCommand(cmd);
       } else if (parsed.screen === 'NEWS') {
+        setActiveNewsTab('LATEST');
         const tickersStr = newsHubFilterTickers.join(' ').trim();
         const cmd = tickersStr ? `NEWS ${tickersStr}` : 'NEWS ';
         lastPrefilledCommandRef.current = cmd;
@@ -524,10 +539,17 @@ export default function App() {
   // Keep search input prepopulated when on NEWS HUB, GRAPH PRICE, HISTORICAL PRICING, INSTITUTIONAL ACTIVITY, POLYMARKET SCREENER, SECURITY ANALYTICS, ANALYST RECS, or CURRENCIES with active ticker/currency
   useEffect(() => {
     if (activeScreen === 'NEWS') {
-      const tickersStr = newsHubFilterTickers.join(' ').trim();
-      const cmd = tickersStr ? `NEWS ${tickersStr}` : 'NEWS ';
-      lastPrefilledCommandRef.current = cmd;
-      setCurrentCommand(cmd);
+      if (activeNewsTab === 'TV') {
+        const sym = qtvFilterTicker.trim().toUpperCase();
+        const cmd = sym ? `QTV ${sym}` : 'QTV';
+        lastPrefilledCommandRef.current = cmd;
+        setCurrentCommand(cmd);
+      } else {
+        const tickersStr = newsHubFilterTickers.join(' ').trim();
+        const cmd = tickersStr ? `NEWS ${tickersStr}` : 'NEWS ';
+        lastPrefilledCommandRef.current = cmd;
+        setCurrentCommand(cmd);
+      }
     } else if (
       activeScreen === 'GP' ||
       activeScreen === 'HP' ||
@@ -577,7 +599,7 @@ export default function App() {
       }
       lastPrefilledCommandRef.current = null;
     }
-  }, [activeScreen, selectedTicker, selectedCurrency, selectedEcoCategory, newsHubFilterTickers, activeInstTab, activeDesTab]);
+  }, [activeScreen, selectedTicker, selectedCurrency, selectedEcoCategory, newsHubFilterTickers, activeInstTab, activeDesTab, activeNewsTab, qtvFilterTicker]);
 
   const handleSelectTicker = (ticker: string) => {
     const sym = normalizeTickerSymbol(ticker);
@@ -673,6 +695,10 @@ export default function App() {
           fredCurrenciesStatus={fredCurrenciesStatus}
           selectedEcoCategory={selectedEcoCategory}
           newsHubFilterTickers={newsHubFilterTickers}
+          activeNewsTab={activeNewsTab}
+          onChangeNewsTab={setActiveNewsTab}
+          qtvFilterTicker={qtvFilterTicker}
+          onClearQtvFilter={() => setQtvFilterTicker('')}
           onRemoveNewsHubFilterTicker={(tickerToRemove) => {
             const nextTickers = newsHubFilterTickers.filter(
               (t) => t.toUpperCase() !== tickerToRemove.toUpperCase()

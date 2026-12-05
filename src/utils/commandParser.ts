@@ -13,6 +13,7 @@ export interface CommandDefinition {
 export const COMMAND_DEFINITIONS: CommandDefinition[] = [
   { code: 'ASK', name: 'ASK QUORIX', desc: 'Consult AI analyst', category: 'Tools', aliases: ['BWRITE', 'AI', 'QI'] },
   { code: 'NEWS', name: 'NEWS HUB', desc: 'Real-time grounding', category: 'Information', aliases: ['NEWS'] },
+  { code: 'QTV', name: 'QUORIX TV', desc: 'Live market video feeds', category: 'Information', hideInSidebar: true },
   { code: 'GP', name: 'GRAPH PRICE', desc: 'Candlestick / Vol Chart', category: 'Equities', aliases: ['GRAPH', 'CHART'] },
   { code: 'CORR', name: 'CORRELATION ANALYZER', desc: 'Correlation & portfolio analysis', category: 'Equities', aliases: ['CORRELATION'] },
   { code: 'PRM', name: 'PORTFOLIO RISK MONITOR', desc: 'Exposure, risk & stress tests', category: 'Equities', aliases: ['RISK'] },

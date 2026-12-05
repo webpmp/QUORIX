@@ -41,7 +41,11 @@ import {
   syncNewsPaywallStatuses,
 } from '../utils/newsPaywall';
 import { normalizeEcoCategory, ECO_RELEASE_CATEGORIES } from '../utils/ecoReleaseFilter';
-import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
+import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X, Tv } from 'lucide-react';
+import { QuorixTvDiscovery } from './QuorixTvDiscovery';
+import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
+import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
+import type { QuorixTvBroadcasterSection, QuorixTvFeedResponse, QuorixTvVideo } from './quorixTvTypes';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
 import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
@@ -66,6 +70,10 @@ interface WorkspaceProps {
   selectedEcoCategory?: string | null;
   newsHubFilterTicker?: string | null;
   newsHubFilterTickers?: string[];
+  activeNewsTab?: 'LATEST' | 'TV';
+  onChangeNewsTab?: (tab: 'LATEST' | 'TV') => void;
+  qtvFilterTicker?: string;
+  onClearQtvFilter?: () => void;
   onRemoveNewsHubFilterTicker?: (ticker: string) => void;
   onClearNewsHubFilter?: () => void;
   onRefreshEconomics?: () => void;
@@ -305,6 +313,10 @@ export default function Workspace({
   selectedEcoCategory = null,
   newsHubFilterTicker = null,
   newsHubFilterTickers = [],
+  activeNewsTab,
+  onChangeNewsTab,
+  qtvFilterTicker = '',
+  onClearQtvFilter,
   onRemoveNewsHubFilterTicker,
   onClearNewsHubFilter,
   onRefreshEconomics,
@@ -743,6 +755,168 @@ export default function Workspace({
     }
     return [];
   }, [newsHubFilterTickers, newsHubFilterTicker]);
+
+  // QUORIX TV state (session-scoped to NEWS HUB)
+  const [localNewsHubTab, setLocalNewsHubTab] = useState<'LATEST' | 'TV'>('LATEST');
+  const newsHubTab = activeNewsTab ?? localNewsHubTab;
+  const setNewsHubTab = (tab: 'LATEST' | 'TV') => {
+    setLocalNewsHubTab(tab);
+    onChangeNewsTab?.(tab);
+  };
+  const [quorixTvBroadcasters, setQuorixTvBroadcasters] = useState<QuorixTvBroadcasterSection[]>([]);
+  const [quorixTvLoading, setQuorixTvLoading] = useState<boolean>(false);
+  const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
+  const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
+  const [playIntroOnSelect, setPlayIntroOnSelect] = useState<boolean>(true);
+  const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
+  const browsedChannelOverrideRef = useRef<boolean>(false);
+  const consecutiveTvErrorsRef = useRef<number>(0);
+
+  const handleManualSelectTvVideo = (video: QuorixTvVideo) => {
+    browsedChannelOverrideRef.current = false;
+    consecutiveTvErrorsRef.current = 0;
+    setPlayIntroOnSelect(true);
+    setSelectedTvVideo(video);
+  };
+
+  const advanceToNextTvVideo = (isError: boolean) => {
+    const totalVideos = quorixTvBroadcasters.reduce((sum, b) => sum + b.videos.length, 0);
+    if (totalVideos === 0) return;
+
+    if (isError) {
+      consecutiveTvErrorsRef.current += 1;
+      if (consecutiveTvErrorsRef.current >= totalVideos) {
+        return;
+      }
+    } else {
+      consecutiveTvErrorsRef.current = 0;
+    }
+
+    const pickFirstFromChannel = (startIdx: number): { channelIdx: number; video: QuorixTvVideo } | null => {
+      for (let offset = 0; offset < quorixTvBroadcasters.length; offset++) {
+        const idx = (startIdx + offset) % quorixTvBroadcasters.length;
+        const ch = quorixTvBroadcasters[idx];
+        if (ch && ch.videos.length > 0) {
+          return { channelIdx: idx, video: ch.videos[0] };
+        }
+      }
+      return null;
+    };
+
+    if (browsedChannelOverrideRef.current) {
+      browsedChannelOverrideRef.current = false;
+      const next = pickFirstFromChannel(selectedChannelIndex);
+      if (next) {
+        setSelectedChannelIndex(next.channelIdx);
+        setPlayIntroOnSelect(false);
+        setSelectedTvVideo(next.video);
+      }
+      return;
+    }
+
+    if (!selectedTvVideo) return;
+
+    const playingChannelIdx = quorixTvBroadcasters.findIndex(
+      (b) => b.id === selectedTvVideo.broadcasterId
+    );
+    if (playingChannelIdx === -1) return;
+
+    const playingChannel = quorixTvBroadcasters[playingChannelIdx];
+    const currentVideoIdx = playingChannel.videos.findIndex(
+      (v) => v.videoId === selectedTvVideo.videoId
+    );
+
+    if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
+      setSelectedChannelIndex(playingChannelIdx);
+      setPlayIntroOnSelect(false);
+      setSelectedTvVideo(playingChannel.videos[currentVideoIdx + 1]);
+      return;
+    }
+
+    const nextChannelStart = (playingChannelIdx + 1) % quorixTvBroadcasters.length;
+    const next = pickFirstFromChannel(nextChannelStart);
+    if (next) {
+      setSelectedChannelIndex(next.channelIdx);
+      setPlayIntroOnSelect(false);
+      setSelectedTvVideo(next.video);
+    }
+  };
+  const [tvCols, setTvCols] = useState<number>(() => {
+    if (typeof window === 'undefined') return 4;
+    if (window.matchMedia('(min-width: 1024px)').matches) return 4;
+    if (window.matchMedia('(min-width: 640px)').matches) return 3;
+    return 2;
+  });
+  const heroContentRef = useRef<HTMLDivElement | null>(null);
+  const [heroHeight, setHeroHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mqLg = window.matchMedia('(min-width: 1024px)');
+    const mqSm = window.matchMedia('(min-width: 640px)');
+    const updateCols = () => {
+      if (mqLg.matches) setTvCols(4);
+      else if (mqSm.matches) setTvCols(3);
+      else setTvCols(2);
+    };
+    updateCols();
+    mqLg.addEventListener('change', updateCols);
+    mqSm.addEventListener('change', updateCols);
+    return () => {
+      mqLg.removeEventListener('change', updateCols);
+      mqSm.removeEventListener('change', updateCols);
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = heroContentRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const updateHeight = () => {
+      const nextHeight = Math.ceil(el.getBoundingClientRect().height);
+      setHeroHeight(nextHeight);
+    };
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeScreen, newsHubTab, selectedTvVideo]);
+
+  const fetchQuorixTvVideos = async (forceRefresh = false) => {
+    if (quorixTvLoading) return;
+    setQuorixTvLoading(true);
+    setQuorixTvError(null);
+    try {
+      const res = await fetch(`/api/quorix-tv/videos${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const data = (await res.json()) as QuorixTvFeedResponse;
+      if (!Array.isArray(data?.broadcasters)) {
+        throw new Error('Invalid response format');
+      }
+      setQuorixTvBroadcasters(data.broadcasters);
+      setSelectedChannelIndex(0);
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+      setQuorixTvError(`Unable to load QUORIX TV broadcaster feeds${detail}.`);
+    } finally {
+      setQuorixTvLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeScreen !== 'NEWS') {
+      setSelectedTvVideo(null);
+      setNewsHubTab('LATEST');
+      setSelectedChannelIndex(0);
+    }
+  }, [activeScreen]);
+
+  useEffect(() => {
+    if (activeScreen === 'NEWS' && newsHubTab === 'TV' && quorixTvBroadcasters.length === 0 && !quorixTvLoading) {
+      void fetchQuorixTvVideos(false);
+    }
+  }, [activeScreen, newsHubTab, quorixTvBroadcasters.length, quorixTvLoading]);
 
   // Resolve underlying stock for leveraged ETFs (e.g. SNXX -> SNDK)
   useEffect(() => {
@@ -2001,38 +2175,213 @@ export default function Workspace({
             </div>
           </div>
 
-          <NewsSentimentHero
-            sentiment={dailyMarketSentiment}
-            etfSignals={newsEtfSignals}
-            etfLoading={newsEtfLoading}
-            etfError={newsEtfError}
-            isLoading={newsEtfLoading && !newsEtfSignals}
-            headlinesReady={headlinesReady}
-            lastRefreshed={lastRefreshed}
-          />
+          {newsHubTab === 'TV' ? (() => {
+            const tvPageSize = tvCols * 2;
+            const safeChannelIndex = Math.min(
+              selectedChannelIndex,
+              Math.max(0, quorixTvBroadcasters.length - 1)
+            );
+            const activeChannel = quorixTvBroadcasters[safeChannelIndex];
+            const normalizedQtvTicker = qtvFilterTicker.trim().toUpperCase();
+            const qtvCompanyName = (stocks[normalizedQtvTicker]?.name || '').trim().toUpperCase();
+            const filteredChannel = (() => {
+              if (!normalizedQtvTicker) return activeChannel;
+              const seenIds = new Set<string>();
+              const matchedVideos = [];
+              for (const broadcaster of quorixTvBroadcasters) {
+                for (const v of broadcaster.videos) {
+                  if (seenIds.has(v.videoId)) continue;
+                  const upperTitle = v.title.toUpperCase();
+                  const upperBroadcaster = v.broadcasterName.toUpperCase();
+                  const matchesTicker =
+                    upperTitle.includes(normalizedQtvTicker) ||
+                    upperBroadcaster.includes(normalizedQtvTicker) ||
+                    (qtvCompanyName.length >= 3 && upperTitle.includes(qtvCompanyName.split(/\s+/)[0]));
+                  if (matchesTicker) {
+                    seenIds.add(v.videoId);
+                    matchedVideos.push(v);
+                  }
+                }
+              }
+              return {
+                id: 'all-channels',
+                name: selectedTvVideo ? selectedTvVideo.broadcasterName : 'ALL CHANNELS',
+                handle: '',
+                channelUrl: '',
+                channelId: null,
+                videos: matchedVideos,
+                error: matchedVideos.length === 0 ? `No recent videos matching ${normalizedQtvTicker}.` : undefined,
+              };
+            })();
+            const displayedChannelName = normalizedQtvTicker
+              ? (selectedTvVideo ? selectedTvVideo.broadcasterName : 'ALL CHANNELS')
+              : activeChannel?.name;
+            const handleSelectChannel = (nextIndex: number) => {
+              setSelectedChannelIndex(nextIndex);
+              browsedChannelOverrideRef.current = true;
+            };
+
+            return (
+              <>
+                <div className="sticky top-0 z-20 bg-[#050505] border-b border-[#222] pb-2 mb-3">
+                  <div
+                    style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
+                    className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
+                  >
+                    <div ref={heroContentRef} className="flow-root">
+                      {selectedTvVideo ? (
+                        <QuorixTvHeroPlayer
+                          video={selectedTvVideo}
+                          playIntro={playIntroOnSelect}
+                          onVideoEnded={() => advanceToNextTvVideo(false)}
+                          onVideoError={() => advanceToNextTvVideo(true)}
+                        />
+                      ) : (
+                        <NewsSentimentHero
+                          sentiment={dailyMarketSentiment}
+                          etfSignals={newsEtfSignals}
+                          etfLoading={newsEtfLoading}
+                          etfError={newsEtfError}
+                          isLoading={newsEtfLoading && !newsEtfSignals}
+                          headlinesReady={headlinesReady}
+                          lastRefreshed={lastRefreshed}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase">
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setSelectedTvVideo(null);
+                          setNewsHubTab('LATEST');
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedTvVideo(null);
+                            setNewsHubTab('LATEST');
+                          }
+                        }}
+                        className="text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                      >
+                        LATEST MARKET NEWS
+                      </span>
+                      <span className="text-zinc-600">|</span>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setNewsHubTab('TV')}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setNewsHubTab('TV');
+                          }
+                        }}
+                        className="text-[#38bdf8] cursor-pointer"
+                      >
+                        QUORIX TV
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {normalizedQtvTicker && (
+                        <button
+                          type="button"
+                          onClick={() => onClearQtvFilter?.()}
+                          aria-label={`Remove ${normalizedQtvTicker} filter`}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider hover:text-white transition-colors cursor-pointer"
+                        >
+                          <span>{normalizedQtvTicker}</span>
+                          <X size={11} strokeWidth={2.5} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleSelectChannel(Math.max(0, safeChannelIndex - 1))}
+                        disabled={safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
+                        aria-label="Previous news channel"
+                        className={`bg-transparent border-0 p-0 transition-colors ${
+                          safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
+                            ? 'text-zinc-600 cursor-default'
+                            : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
+                        }`}
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      {displayedChannelName && (
+                        <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-300 select-none">
+                          {displayedChannelName}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleSelectChannel(
+                            Math.min(quorixTvBroadcasters.length - 1, safeChannelIndex + 1)
+                          )
+                        }
+                        disabled={
+                          safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
+                          quorixTvBroadcasters.length === 0
+                        }
+                        aria-label="Next news channel"
+                        className={`bg-transparent border-0 p-0 transition-colors ${
+                          safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
+                          quorixTvBroadcasters.length === 0
+                            ? 'text-zinc-600 cursor-default'
+                            : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
+                        }`}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                {selectedTvVideo && filteredChannel ? (
+                  <QuorixTvRelatedVideos
+                    broadcasterName={filteredChannel.name}
+                    channelHandle={filteredChannel.handle}
+                    channelUrl={filteredChannel.channelUrl}
+                    videos={filteredChannel.videos}
+                    currentVideoId={selectedTvVideo.videoId}
+                    cols={tvCols}
+                    onSelectVideo={handleManualSelectTvVideo}
+                  />
+                ) : (
+                  <QuorixTvDiscovery
+                    channel={filteredChannel}
+                    loading={quorixTvLoading}
+                    error={quorixTvError}
+                    selectedVideoId={null}
+                    pageSize={tvPageSize}
+                    onSelectVideo={handleManualSelectTvVideo}
+                    onRetry={() => void fetchQuorixTvVideos(true)}
+                  />
+                )}
+              </>
+            );
+          })() : (
+          <>
+          <div
+            style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
+            className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
+          >
+            <div ref={heroContentRef} className="flow-root">
+              <NewsSentimentHero
+                sentiment={dailyMarketSentiment}
+                etfSignals={newsEtfSignals}
+                etfLoading={newsEtfLoading}
+                etfError={newsEtfError}
+                isLoading={newsEtfLoading && !newsEtfSignals}
+                headlinesReady={headlinesReady}
+                lastRefreshed={lastRefreshed}
+              />
+            </div>
+          </div>
 
           <div className="space-y-4">
-            {activeNewsHubFilterTickers.length > 0 && (
-              <div className="flex flex-wrap justify-end items-center gap-2">
-                {activeNewsHubFilterTickers.map((sym) => (
-                  <span
-                    key={sym}
-                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider"
-                  >
-                    <span>{sym}</span>
-                    <button
-                      type="button"
-                      aria-label={`Remove ${sym} filter`}
-                      onClick={() => (onRemoveNewsHubFilterTicker ? onRemoveNewsHubFilterTicker(sym) : onClearNewsHubFilter?.())}
-                      className="hover:text-white transition-colors cursor-pointer p-0.5 inline-flex items-center justify-center text-[#ff9900]"
-                    >
-                      <X size={11} strokeWidth={2.5} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-
             {newsLoading ? (
               <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs bg-black border border-[#333] rounded">
                 <RefreshCw className="animate-spin text-[#3498db]" size={20} />
@@ -2054,10 +2403,54 @@ export default function Workspace({
                   return (
                     <>
                       <div className="flex items-center justify-between mb-2">
-                        <h3 className="text-xs font-bold tracking-wider text-zinc-300 uppercase">
-                          LATEST MARKET NEWS
-                        </h3>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setNewsHubTab('LATEST')}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setNewsHubTab('LATEST');
+                              }
+                            }}
+                            className="text-[#38bdf8] cursor-pointer"
+                          >
+                            LATEST MARKET NEWS
+                          </span>
+                          <span className="text-zinc-600">|</span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => setNewsHubTab('TV')}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setNewsHubTab('TV');
+                              }
+                            }}
+                            className="text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer"
+                          >
+                            QUORIX TV
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {activeNewsHubFilterTickers.map((sym) => (
+                            <span
+                              key={sym}
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider"
+                            >
+                              <span>{sym}</span>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${sym} filter`}
+                                onClick={() => (onRemoveNewsHubFilterTicker ? onRemoveNewsHubFilterTicker(sym) : onClearNewsHubFilter?.())}
+                                className="hover:text-white transition-colors cursor-pointer p-0.5 inline-flex items-center justify-center text-[#ff9900]"
+                              >
+                                <X size={11} strokeWidth={2.5} />
+                              </button>
+                            </span>
+                          ))}
                           <button
                             type="button"
                             onClick={() => setNewsPage((p) => Math.max(0, p - 1))}
@@ -2133,6 +2526,8 @@ export default function Workspace({
               </div>
             )}
           </div>
+          </>
+          )}
         </div>
         );
       })()}

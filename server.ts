@@ -3,6 +3,7 @@ dotenv.config();
 
 import express from "express";
 import path from "path";
+import { getQuorixTvVideos } from "./src/server/quorixTvService";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -4181,6 +4182,18 @@ app.get("/api/fred/fx-intelligence", async (req, res) => {
       centralBanksSource: null,
       centralBanksError: safeMsg,
     });
+  }
+});
+
+// QUORIX TV: YouTube broadcaster video discovery feed
+app.get("/api/quorix-tv/videos", async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const data = await getQuorixTvVideos(forceRefresh);
+    res.json(data);
+  } catch (err) {
+    console.error("[QUORIX TV] Error fetching broadcaster videos:", err);
+    res.status(500).json({ error: "Failed to load QUORIX TV videos" });
   }
 });
 
