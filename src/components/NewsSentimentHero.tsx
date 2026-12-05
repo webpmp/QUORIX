@@ -234,6 +234,11 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
   const activeTimeframe = activeSector ? activeSector.timeframeLabel : sentiment.timeframeLabel;
   const points = activeSector ? activeSector.headlinePoints : sentiment.headlinePoints || [];
+  const etfChartPoints =
+    points.length === 0 && activeEtfSignal?.etfPoints?.length
+      ? activeEtfSignal.etfPoints
+      : null;
+  const chartPoints = etfChartPoints ?? points;
   const posCount = activeSector ? activeSector.positiveCount : sentiment.positiveCount;
   const neuCount = activeSector ? activeSector.neutralCount : sentiment.neutralCount;
   const negCount = activeSector ? activeSector.negativeCount : sentiment.negativeCount;
@@ -300,7 +305,9 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const plotWidth = chartWidth - padLeft - padRight;
   const plotHeight = chartHeight - padTop - padBottom;
   const zeroY = padTop + plotHeight / 2;
-  const maxAbsScore = 3;
+  const maxAbsScore = etfChartPoints
+    ? Math.max(0.5 / 1.5, ...etfChartPoints.map((p) => Math.abs(p.rawScore)))
+    : 3;
 
   return (
     <section
@@ -380,7 +387,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                 </div>
 
                 {/* 2. Sentiment Visualization */}
-                {points.length > 0 && !sentiment.isInsufficientData && (
+                {!sentiment.isInsufficientData && (
                   <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] text-zinc-400 tracking-wider uppercase [writing-mode:vertical-rl] rotate-180 shrink-0">
@@ -391,7 +398,11 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                       className="w-full h-[100px] md:h-[110px] overflow-visible"
                       preserveAspectRatio="none"
                       role="img"
-                      aria-label={`Headline sentiment chart for ${activeSectorName}`}
+                      aria-label={
+                        etfChartPoints
+                          ? `Intraday ETF price-based sentiment chart for ${activeSectorName} (${activeEtfSignal?.primaryEtf || 'ETF'})`
+                          : `Headline sentiment chart for ${activeSectorName}`
+                      }
                     >
                       {!prefersReducedMotion && (
                         <defs>
@@ -448,8 +459,8 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           strokeDasharray="4 4"
                         />
 
-                        {points.map((pt, idx) => {
-                        const slotWidth = plotWidth / points.length;
+                        {chartPoints.map((pt, idx) => {
+                        const slotWidth = plotWidth / chartPoints.length;
                         const barWidth = Math.max(3, Math.min(14, slotWidth * 0.62));
                         const cx = padLeft + slotWidth * idx + slotWidth / 2;
                         const normalized = Math.max(-1, Math.min(1, pt.rawScore / maxAbsScore));
@@ -497,11 +508,19 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
                 {/* Shared alignment wrapper for timeline label and ETF performance */}
                 <div className="pl-4 space-y-2">
-                  {points.length > 0 && !sentiment.isInsufficientData && (
+                  {!sentiment.isInsufficientData && (
                     <div className="flex flex-wrap items-center gap-2 text-[10px] text-zinc-400 uppercase">
-                      <span>HEADLINES (OLDEST → NEWEST)</span>
+                      <span>
+                        {etfChartPoints
+                          ? 'PRICE-BASED SENTIMENT'
+                          : 'HEADLINES (OLDEST → NEWEST)'}
+                      </span>
                       <span className="text-zinc-600">|</span>
-                      <span>{activeTimeframe}</span>
+                      <span>
+                        {etfChartPoints
+                          ? activeEtfSignal?.intradaySessionLabel || 'TODAY'
+                          : activeTimeframe}
+                      </span>
                     </div>
                   )}
 

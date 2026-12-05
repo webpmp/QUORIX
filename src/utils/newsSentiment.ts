@@ -122,7 +122,7 @@ const ADMINISTRATIVE_PATTERNS = [
 ];
 
 const LOW_VALUE_OBSERVATION_RE =
-  /\b(\d+\s+(?:popular|top|best|worst|hot|cheap|undervalued|growth|dividend|ai|tech|cloud)\s+stocks?|stocks?\s+to\s+(?:buy|watch|sell|avoid|own|hold)|best\s+stocks?\s+for\s+\d{4}|price\s+target|motley\s+fool|how\s+to\s+invest|should\s+you\s+buy|why\s+i\s+)\b|\?\s*$/i;
+  /\b(\d+\s+(?:popular|top|best|worst|hot|cheap|undervalued|growth|dividend|ai|tech|cloud)\s+stocks?|stocks?\s+to\s+(?:buy|watch|sell|avoid|own|hold)|best\s+stocks?\s+for\s+\d{4}|price\s+target|motley\s+fool|how\s+to\s+invest|should\s+you\s+buy|why\s+i\s+|potential\s+upside|one\s+analyst\s+says|this\s+stock\s+rose)\b|\?\s*$/i;
 
 const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   {
@@ -258,14 +258,14 @@ export function classifyHeadline(item: Pick<NewsItem, 'title' | 'content'>): {
   return { sentiment, rawScore, importanceWeight };
 }
 
-function detectSectors(text: string): string[] {
+function detectSectors(text: string, title = ''): string[] {
   const matched: string[] = [];
+  const headlineText = title || text;
   const isCryptoOnly =
     /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|coinbase)\b/i.test(text) &&
     !/\b(europe|eurozone|uk|britain|japan|nikkei|ftse|dax|china|ecb|boj)\b/i.test(text);
   const isAerospaceOrUnrelatedTech =
-    /\b(spacex|starlink|rocket|spacecraft|iphone|android|social media)\b/i.test(text) &&
-    !/\b(gold|silver|copper|wheat|corn|crude|oil|natural gas|commodity|commodities|futures|opec)\b/i.test(text);
+    /\b(spacex|starlink|rocket|spacecraft|iphone|android|social media)\b/i.test(headlineText);
 
   for (const rule of SECTOR_RULES) {
     if (rule.name === 'INTERNATIONAL MARKETS' && isCryptoOnly) {
@@ -394,7 +394,7 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
     totalWeight += maxWeight;
 
     const combinedText = `${rep.item.title} ${rep.item.content || ''}`;
-    const sectors = detectSectors(combinedText);
+    const sectors = detectSectors(combinedText, rep.item.title);
     for (const sec of sectors) {
       const prev = sectorStats.get(sec) || {
         weightedSum: 0,
@@ -547,6 +547,23 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
         pullQuote: pickPullQuote(st.articles),
       };
     });
+
+  const hasCommodities = specificSectors.some((s) => s.name === 'COMMODITIES');
+  if (!hasCommodities) {
+    specificSectors.push({
+      name: 'COMMODITIES',
+      sentiment: 'NEUTRAL',
+      score: 50,
+      articleCount: 0,
+      timeframeLabel,
+      headlinePoints: [],
+      positiveCount: 0,
+      negativeCount: 0,
+      neutralCount: 0,
+      confidence: 'INSUFFICIENT',
+      pullQuote: null,
+    });
+  }
 
   const sectors: SectorSentimentIndicator[] = [
     {

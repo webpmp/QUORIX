@@ -939,6 +939,13 @@ export interface EtfPeriodMetrics {
   rs1M: number | null;
 }
 
+export interface EtfChartPoint {
+  id: string;
+  title: string;
+  sentiment: 'positive' | 'negative' | 'neutral';
+  rawScore: number;
+}
+
 export interface SectorEtfSignal {
   sectorKey: string;
   primaryEtf: string;
@@ -949,6 +956,8 @@ export interface SectorEtfSignal {
   marketSignal: 'POSITIVE' | 'NEGATIVE' | 'MIXED' | 'INSUFFICIENT DATA';
   relativeSignal: 'OUTPERFORMING' | 'UNDERPERFORMING' | 'INLINE' | 'INSUFFICIENT DATA';
   asOfDate: string | null;
+  etfPoints?: EtfChartPoint[];
+  intradaySessionLabel?: 'TODAY' | 'LAST SESSION';
 }
 
 export interface NewsHubEtfSignalsResponse {
@@ -1012,6 +1021,111 @@ function buildMetrics(
   };
 }
 
+async function fetchIntradayEtfPoints(
+  symbol: string,
+  force = false
+): Promise<{ points: EtfChartPoint[]; sessionLabel: 'TODAY' | 'LAST SESSION' }> {
+  const cacheKey = `etf-intraday:${symbol}`;
+  const cached = getCached<{ points: EtfChartPoint[]; sessionLabel: 'TODAY' | 'LAST SESSION' }>(
+    cacheKey,
+    force
+  );
+  if (cached) return cached;
+
+  const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+    symbol
+  )}?interval=15m&range=5d`;
+
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': YAHOO_USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(YAHOO_TIMEOUT_MS),
+    });
+    if (!resp.ok) return { points: [], sessionLabel: 'LAST SESSION' };
+
+    const json: any = await resp.json();
+    const result = json?.chart?.result?.[0];
+    const timestamps: unknown = result?.timestamp;
+    const closes: unknown = result?.indicators?.quote?.[0]?.close;
+    const prevCloseMeta = Number(result?.meta?.chartPreviousClose ?? result?.meta?.previousClose);
+
+    if (!Array.isArray(timestamps) || !Array.isArray(closes) || timestamps.length === 0) {
+      return { points: [], sessionLabel: 'LAST SESSION' };
+    }
+
+    const easternDateFmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/New_York',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const easternTimeFmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
+
+    const validBars: Array<{ ts: number; dateStr: string; timeStr: string; close: number }> = [];
+    const len = Math.min(timestamps.length, closes.length);
+    for (let i = 0; i < len; i++) {
+      const ts = Number(timestamps[i]);
+      const close = Number(closes[i]);
+      if (!Number.isFinite(ts) || !Number.isFinite(close) || close <= 0) continue;
+      const d = new Date(ts * 1000);
+      validBars.push({
+        ts,
+        dateStr: easternDateFmt.format(d),
+        timeStr: easternTimeFmt.format(d),
+        close,
+      });
+    }
+
+    if (validBars.length === 0) {
+      return { points: [], sessionLabel: 'LAST SESSION' };
+    }
+
+    const latestDate = validBars[validBars.length - 1].dateStr;
+    const todayEastern = easternDateFmt.format(new Date());
+    const sessionLabel: 'TODAY' | 'LAST SESSION' =
+      latestDate === todayEastern ? 'TODAY' : 'LAST SESSION';
+
+    const priorSessionBars = validBars.filter((b) => b.dateStr < latestDate);
+    const prevClose =
+      priorSessionBars.length > 0
+        ? priorSessionBars[priorSessionBars.length - 1].close
+        : Number.isFinite(prevCloseMeta) && prevCloseMeta > 0
+          ? prevCloseMeta
+          : null;
+
+    if (prevClose === null || prevClose <= 0) {
+      return { points: [], sessionLabel };
+    }
+
+    const sessionBars = validBars.filter((b) => b.dateStr === latestDate);
+    // Downsample to at most 18 evenly spaced points for clean chart readability
+    const step = Math.max(1, Math.ceil(sessionBars.length / 18));
+    const sampled = sessionBars.filter((_, idx) => idx % step === 0 || idx === sessionBars.length - 1);
+
+    const points: EtfChartPoint[] = sampled.map((b) => {
+      const pct = ((b.close - prevClose) / prevClose) * 100;
+      const rawScore = Math.max(-3, Math.min(3, pct / 1.5));
+      const sentiment: EtfChartPoint['sentiment'] =
+        pct > 0.1 ? 'positive' : pct < -0.1 ? 'negative' : 'neutral';
+      return {
+        id: `intraday-${symbol}-${b.ts}`,
+        title: `${symbol} ${b.timeStr} ET: ${pct > 0 ? '+' : ''}${pct.toFixed(2)}%`,
+        sentiment,
+        rawScore,
+      };
+    });
+
+    return setCached(cacheKey, { points, sessionLabel }, MARKET_HISTORY_TTL_MS);
+  } catch {
+    return { points: [], sessionLabel: 'LAST SESSION' };
+  }
+}
+
 export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSignalsResponse> {
   const uniqueSymbols = Array.from(
     new Set(
@@ -1021,10 +1135,18 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
     )
   );
 
-  const settled = await Promise.all(
-    uniqueSymbols.map(async (sym) => [sym, await fetchDailyEtfHistory(sym, force)] as const)
-  );
+  const primarySymbols = Array.from(new Set(NEWS_HUB_ETF_MAPPINGS.map((m) => m.primaryEtf)));
+
+  const [settled, intradaySettled] = await Promise.all([
+    Promise.all(
+      uniqueSymbols.map(async (sym) => [sym, await fetchDailyEtfHistory(sym, force)] as const)
+    ),
+    Promise.all(
+      primarySymbols.map(async (sym) => [sym, await fetchIntradayEtfPoints(sym, force)] as const)
+    ),
+  ]);
   const historyMap = new Map(settled);
+  const intradayMap = new Map(intradaySettled);
 
   const spyBars = historyMap.get('SPY')?.bars || [];
   const spy1D = computeTradingDayReturn(spyBars, 1);
@@ -1072,6 +1194,10 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       else relativeSignal = 'INLINE';
     }
 
+    const intraday = intradayMap.get(mapping.primaryEtf);
+    const etfPoints = intraday && intraday.points.length > 0 ? intraday.points : undefined;
+    const intradaySessionLabel = intraday?.sessionLabel;
+
     signals[mapping.sectorKey] = {
       sectorKey: mapping.sectorKey,
       primaryEtf: mapping.primaryEtf,
@@ -1082,6 +1208,7 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       marketSignal,
       relativeSignal,
       asOfDate: pBars.length > 0 ? pBars[pBars.length - 1].date : null,
+      ...(etfPoints ? { etfPoints, intradaySessionLabel } : {}),
     };
   }
 
