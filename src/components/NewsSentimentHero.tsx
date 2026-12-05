@@ -53,6 +53,7 @@ const SECTORS_WITH_ETF_PROXY = new Set([
   'CRYPTO & DIGITAL ASSETS',
   'INTERNATIONAL MARKETS',
   'MACRO & RATES',
+  'COMMODITIES',
 ]);
 
 function getLocalTimePeriod(date: Date = new Date()): TimeOfDayPeriod {
@@ -548,9 +549,9 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                 </div>
               </div>
 
-              {/* Right 1/3: Sector Observation */}
-              <div className="md:col-span-4 flex items-center">
-                {pullQuote ? (
+              {/* Right 1/3: Sector Observation (hidden when no qualifying article exists) */}
+              {pullQuote && (
+                <div className="md:col-span-4 flex items-center">
                   <p
                     className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
                     style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
@@ -568,12 +569,8 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                       </a>
                     )}
                   </p>
-                ) : (
-                  <p className="text-xs text-zinc-400">
-                    NO CLEAR SECTOR OBSERVATION AVAILABLE.
-                  </p>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {/* Single-Row Horizontal Sector/Theme Carousel */}
@@ -599,6 +596,13 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                 >
                   {sectors.map((sec, idx) => {
                     const isSelected = idx === activeSectorIndex;
+                    const secHasProxy = SECTORS_WITH_ETF_PROXY.has(sec.name);
+                    const secEtfSignal = secHasProxy ? etfSignals?.signals?.[sec.name] || null : null;
+                    const secComposite = computeCompositeSentiment(
+                      secEtfSignal,
+                      sec.score,
+                      sec.confidence
+                    );
                     return (
                       <button
                         key={sec.name}
@@ -623,8 +627,12 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         >
                           {sec.name}
                         </span>
-                        <span className={`text-xs font-bold whitespace-nowrap ${getClassificationCls(sec.sentiment)}`}>
-                          {sec.sentiment}
+                        <span
+                          className={`text-xs font-bold whitespace-nowrap ${getClassificationCls(
+                            secComposite.classification
+                          )}`}
+                        >
+                          {secComposite.classification}
                         </span>
                       </button>
                     );

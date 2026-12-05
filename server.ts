@@ -4984,7 +4984,12 @@ app.get("/api/news/ticker", async (req, res) => {
       "European stocks FTSE DAX",
       "Asia Nikkei China stocks",
       "Bitcoin crypto ETF",
+      "IBIT Bitcoin ETF",
       "Federal Reserve Treasury yields",
+      "Treasury yields bond market",
+      "commodity futures gold oil",
+      "copper wheat natural gas",
+      "SOXX semiconductor stocks",
     ];
     fetchPromises.push(
       Promise.all(

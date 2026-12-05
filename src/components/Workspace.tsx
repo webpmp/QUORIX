@@ -1218,9 +1218,15 @@ export default function Workspace({
 
         syncNewsPaywallStatuses(uniqueArticles);
         setNewsArticles(uniqueArticles);
+        if (!targetTicker) {
+          setGeneralNewsArticles(uniqueArticles);
+        }
         setLastRefreshed(Date.now());
       } else {
         setNewsArticles([]);
+        if (!targetTicker) {
+          setGeneralNewsArticles([]);
+        }
       }
 
       // Process and store dedicated GRAPH PRICE pool (with dual GOOG/GOOGL merge if applicable)
@@ -1437,11 +1443,52 @@ export default function Workspace({
     return scored.map((s) => s.item);
   }, [newsArticles, activeNewsHubFilterTickers, stocks]);
 
-  const activeNewsHubArticles = filteredNewsHubArticles !== null ? filteredNewsHubArticles : newsArticles;
+  const [generalNewsArticles, setGeneralNewsArticles] = useState<any[]>([]);
+  const generalNewsRefreshInFlightRef = useRef(false);
   const dailyMarketSentiment = useMemo(
-    () => analyzeDailyMarketSentiment(activeNewsHubArticles),
-    [activeNewsHubArticles]
+    () => analyzeDailyMarketSentiment(generalNewsArticles),
+    [generalNewsArticles]
   );
+
+  // Hourly (60-minute) refresh for Daily Market Sentiment news across all sectors.
+  // Isolated from ticker-specific searches (e.g. NEWS APPL) and retains last valid data on failure.
+  useEffect(() => {
+    if (activeScreen !== 'NEWS') return;
+    let cancelled = false;
+    const HOURLY_REFRESH_MS = 60 * 60 * 1000;
+
+    const refreshGeneralNews = (force: boolean) => {
+      if (generalNewsRefreshInFlightRef.current) return;
+      generalNewsRefreshInFlightRef.current = true;
+      const url = force ? '/api/news/ticker?force=true' : '/api/news/ticker';
+      fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!cancelled && data?.success && Array.isArray(data.data) && data.data.length > 0) {
+            setGeneralNewsArticles(data.data);
+          }
+        })
+        .catch(() => {
+          // Retain last successfully loaded generalNewsArticles on transient failure
+        })
+        .finally(() => {
+          generalNewsRefreshInFlightRef.current = false;
+        });
+    };
+
+    if (generalNewsArticles.length === 0 && activeNewsHubFilterTickers.length > 0) {
+      refreshGeneralNews(false);
+    }
+
+    const timer = window.setInterval(() => {
+      refreshGeneralNews(true);
+    }, HOURLY_REFRESH_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeScreen, generalNewsArticles.length, activeNewsHubFilterTickers.length]);
 
   const [newsEtfSignals, setNewsEtfSignals] = useState<NewsHubEtfSignalsResponse | null>(null);
   const [newsEtfLoading, setNewsEtfLoading] = useState<boolean>(false);

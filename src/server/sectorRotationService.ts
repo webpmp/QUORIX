@@ -982,6 +982,7 @@ const NEWS_HUB_ETF_MAPPINGS: Array<{
   { sectorKey: 'INTERNATIONAL MARKETS', primaryEtf: 'VXUS', secondaryEtf: null },
   // GOVT measures U.S. Treasury bond price performance across maturities (inverse to yields)
   { sectorKey: 'MACRO & RATES', primaryEtf: 'GOVT', secondaryEtf: null },
+  { sectorKey: 'COMMODITIES', primaryEtf: 'PDBC', secondaryEtf: null },
 ];
 
 function computeTradingDayReturn(bars: SectorPriceHistoryPoint[], tradingDays: number): number | null {

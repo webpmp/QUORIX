@@ -121,6 +121,9 @@ const ADMINISTRATIVE_PATTERNS = [
   /^(?:prices?|stocks?|market\s+data)\s+(?:as\s+of|at)\s+(?:\d{1,2}:\d{2}|the\s+close)\b/i,
 ];
 
+const LOW_VALUE_OBSERVATION_RE =
+  /\b(\d+\s+(?:popular|top|best|worst|hot|cheap|undervalued|growth|dividend|ai|tech|cloud)\s+stocks?|stocks?\s+to\s+(?:buy|watch|sell|avoid|own|hold)|best\s+stocks?\s+for\s+\d{4}|price\s+target|motley\s+fool|how\s+to\s+invest|should\s+you\s+buy|why\s+i\s+)\b|\?\s*$/i;
+
 const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   {
     name: 'AI',
@@ -260,9 +263,15 @@ function detectSectors(text: string): string[] {
   const isCryptoOnly =
     /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|coinbase)\b/i.test(text) &&
     !/\b(europe|eurozone|uk|britain|japan|nikkei|ftse|dax|china|ecb|boj)\b/i.test(text);
+  const isAerospaceOrUnrelatedTech =
+    /\b(spacex|starlink|rocket|spacecraft|iphone|android|social media)\b/i.test(text) &&
+    !/\b(gold|silver|copper|wheat|corn|crude|oil|natural gas|commodity|commodities|futures|opec)\b/i.test(text);
 
   for (const rule of SECTOR_RULES) {
     if (rule.name === 'INTERNATIONAL MARKETS' && isCryptoOnly) {
+      continue;
+    }
+    if (rule.name === 'COMMODITIES' && isAerospaceOrUnrelatedTech) {
       continue;
     }
     if (rule.pattern.test(text)) {
@@ -288,7 +297,8 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
       a &&
       typeof a.title === 'string' &&
       a.title.trim().length > 0 &&
-      !ADMINISTRATIVE_PATTERNS.some((re) => re.test(a.title))
+      !ADMINISTRATIVE_PATTERNS.some((re) => re.test(a.title)) &&
+      !LOW_VALUE_OBSERVATION_RE.test(a.title)
   );
   const timeframeLabel = computeTimeframeLabel(validArticles);
 
@@ -443,8 +453,6 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
     'with', 'by', 'from', 'as', 'is', 'are', 'was', 'were', 'composit',
   ]);
   const BOILERPLATE_RE = /(\(updates with|updates with market moves|reuters\s*[-–—]|\.\.\.$|…$)/i;
-  const LOW_VALUE_OBSERVATION_RE =
-    /\b(\d+\s+(?:popular|top|best|worst|hot|cheap|undervalued|growth|dividend|ai|tech|cloud)\s+stocks?|stocks?\s+to\s+(?:buy|watch|sell|avoid|own|hold)|best\s+stocks?\s+for\s+\d{4}|price\s+target|motley\s+fool|how\s+to\s+invest|should\s+you\s+buy|why\s+i\s+)\b|\?\s*$/i;
 
   const isCleanCompleteText = (text: string, minWords: number): boolean => {
     const trimmed = text.trim();
