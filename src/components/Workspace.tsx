@@ -2402,7 +2402,7 @@ export default function Workspace({
             const { title, body } = splitReportTitleAndBody(anrData);
 
             return (
-              <div className="space-y-4">
+              <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
                   <StructuredAnrReport
                     rawText={title ? body : anrData}
@@ -2429,11 +2429,9 @@ export default function Workspace({
 
         return (
         <div
-          className={`bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl ${
-            newsHubTab === 'TV' ? 'flex flex-col h-full min-h-0 overflow-hidden' : ''
-          }`}
+          className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl flex flex-col h-full min-h-0 overflow-hidden"
         >
-          <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2">
+          <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2 shrink-0">
             <span className="text-white text-md font-bold uppercase tracking-wider">
               NEWS HUB
             </span>
@@ -2821,6 +2819,15 @@ export default function Workspace({
             );
           })() : (
           <>
+          {(() => {
+            const PAGE_SIZE = 8;
+            const totalPages = Math.max(1, Math.ceil(displayedNewsArticles.length / PAGE_SIZE));
+            const safePage = Math.min(newsPage, totalPages - 1);
+            const pagedArticles = displayedNewsArticles.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
+            let newStaggerIdx = 0;
+            return (
+              <>
+          <div className="shrink-0 bg-[#050505] border-b border-[#222] pb-2 mb-3">
           <div
             style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
             className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
@@ -2842,38 +2849,6 @@ export default function Workspace({
               />
             </div>
           </div>
-
-          <div className="space-y-4">
-            {newsLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
-                {Array.from({ length: 6 }).map((_, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
-                    aria-hidden="true"
-                  >
-                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
-                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
-                  </div>
-                ))}
-              </div>
-            ) : displayedNewsArticles.length > 0 ? (
-              <>
-                <style>{`@keyframes quorixNewsFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
-                {(() => {
-                  const PAGE_SIZE = 8;
-                  const totalPages = Math.max(1, Math.ceil(displayedNewsArticles.length / PAGE_SIZE));
-                  const safePage = Math.min(newsPage, totalPages - 1);
-                  const pagedArticles = displayedNewsArticles.slice(
-                    safePage * PAGE_SIZE,
-                    (safePage + 1) * PAGE_SIZE
-                  );
-                  let newStaggerIdx = 0;
-
-                  return (
-                    <>
                       <div className="flex items-center justify-between mb-2">
                         <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase">
                           <span
@@ -2951,6 +2926,28 @@ export default function Workspace({
                           </button>
                         </div>
                       </div>
+          </div>
+
+          <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+            {newsLoading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
+                    aria-hidden="true"
+                  >
+                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
+                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
+                  </div>
+                ))}
+              </div>
+            ) : displayedNewsArticles.length > 0 ? (
+              <>
+                <style>{`@keyframes quorixNewsFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
+
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         {pagedArticles.map((item, idx) => {
                           const apiTickers: string[] = Array.isArray(item.relatedTickers)
@@ -2986,9 +2983,7 @@ export default function Workspace({
                           );
                         })}
                       </div>
-                    </>
-                  );
-                })()}
+
               </>
             ) : newsLoading || (activeNewsHubFilterTickers.length === 0 && !headlinesReady) ? (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
@@ -3015,6 +3010,9 @@ export default function Workspace({
               </div>
             )}
           </div>
+              </>
+            );
+          })()}
           </>
           )}
         </div>
@@ -3335,7 +3333,7 @@ export default function Workspace({
               {examplesExpanded && (
                 <div className="p-4 pt-3 border-t border-[#3a3a3a] grid grid-cols-1 md:grid-cols-2 gap-5">
                   {/* Left Column */}
-                  <div className="space-y-4">
+                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
                       <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Company &amp; Stock Deep-Dives
@@ -3382,7 +3380,7 @@ export default function Workspace({
                   </div>
 
                   {/* Right Column */}
-                  <div className="space-y-4">
+                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
                       <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Live News &amp; Web-Grounded Queries
@@ -3885,7 +3883,7 @@ export default function Workspace({
           {/* Connection Test / Diagnostic Panel */}
           <div className="mt-5 border-t border-[#333] pt-4">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block mb-2.5">DIAGNOSTIC &amp; TEST PIPELINES</span>
-            <div className="space-y-4">
+            <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
               {(['STOCK MARKET DATA', 'NEWS & BUSINESS DATA', 'INSTITUTIONAL DATA', 'ECONOMIC DATA'] as const).map((categoryName) => {
                 const categoryPipelines = DIAGNOSTIC_PIPELINES.filter((p) => p.category === categoryName);
                 if (categoryPipelines.length === 0) return null;
