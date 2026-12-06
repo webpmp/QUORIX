@@ -974,6 +974,7 @@ export interface SectorEtfSignal {
   etfPoints?: EtfChartPoint[];
   intradaySessionLabel?: 'TODAY' | 'LAST SESSION';
   consensus?: MultiEtfConsensus;
+  sentimentHistory?: Array<{ date: string; score: number }>;
 }
 
 export interface NewsHubEtfSignalsResponse {
@@ -1493,6 +1494,53 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       };
     }
 
+    // Build 20-day historical ETF-derived sentiment series using the same consensus methodology
+    let sentimentHistory: Array<{ date: string; score: number }> | undefined;
+    if (cfg && spyBars.length >= 22) {
+      const lookbackDays = 20;
+      const startIdx = Math.max(21, spyBars.length - lookbackDays);
+      const historyPoints: Array<{ date: string; score: number }> = [];
+      for (let i = startIdx; i < spyBars.length; i++) {
+        const targetDate = spyBars[i].date;
+        const spySlice = spyBars.slice(0, i + 1);
+        const spyMetricsAtDate = buildMetrics(spySlice, null, null, null);
+        const grpBuckets = new Map<string, number[]>();
+
+        for (const spec of cfg.etfs) {
+          const fullBars = historyMap.get(spec.symbol)?.bars || [];
+          const dateIdx = fullBars.findIndex((b) => b.date === targetDate);
+          if (dateIdx < 0) continue;
+          const etfMetricsAtDate = buildMetrics(
+            fullBars.slice(0, dateIdx + 1),
+            spyMetricsAtDate.return1D,
+            spyMetricsAtDate.return5D,
+            spyMetricsAtDate.return1M
+          );
+          const s = scoreSingleEtfMetrics(etfMetricsAtDate, cfg.benchmark === 'SPY');
+          if (s === null) continue;
+          const arr = grpBuckets.get(spec.exposureGroup) || [];
+          arr.push(s);
+          grpBuckets.set(spec.exposureGroup, arr);
+        }
+
+        const expScores: Record<string, number> = {};
+        for (const [grp, scores] of grpBuckets.entries()) {
+          expScores[grp] = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+        }
+        const expVals = Object.values(expScores);
+        const hasReq =
+          !cfg.requiredExposures ||
+          cfg.requiredExposures.every((reqGrp) => expScores[reqGrp] !== undefined);
+        if (expVals.length >= cfg.minExposures && hasReq) {
+          const dayScore = Math.round(expVals.reduce((a, b) => a + b, 0) / expVals.length);
+          historyPoints.push({ date: targetDate, score: dayScore });
+        }
+      }
+      if (historyPoints.length > 0) {
+        sentimentHistory = historyPoints;
+      }
+    }
+
     signals[mapping.sectorKey] = {
       sectorKey: mapping.sectorKey,
       primaryEtf: mapping.primaryEtf,
@@ -1505,6 +1553,7 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       asOfDate: pBars.length > 0 ? pBars[pBars.length - 1].date : null,
       ...(etfPoints ? { etfPoints, intradaySessionLabel } : {}),
       ...(consensus ? { consensus } : {}),
+      ...(sentimentHistory ? { sentimentHistory } : {}),
     };
   }
 

@@ -1358,6 +1358,10 @@ export default function Workspace({
 
       // Progressive provider loading for general News Hub (no specific targetTicker)
       if (!targetTicker) {
+        if (!headlinesReady) {
+          setNewsArticles([]);
+          setNewsLoading(true);
+        }
         const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
         const mergeArticles = (existing: any[], incoming: any[]) => {
           const seen = new Set<string>();
@@ -1390,6 +1394,7 @@ export default function Workspace({
                   setNewsArticles(cycleArticles);
                   setGeneralNewsArticles(cycleArticles);
                   setNewsLoading(false);
+                  setHeadlinesReady(true);
                 }
               }
             } catch {

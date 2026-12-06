@@ -584,23 +584,6 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
       };
     });
 
-  const hasCommodities = specificSectors.some((s) => s.name === 'COMMODITIES');
-  if (!hasCommodities) {
-    specificSectors.push({
-      name: 'COMMODITIES',
-      sentiment: 'NEUTRAL',
-      score: 50,
-      articleCount: 0,
-      timeframeLabel,
-      headlinePoints: [],
-      positiveCount: 0,
-      negativeCount: 0,
-      neutralCount: 0,
-      confidence: 'INSUFFICIENT',
-      pullQuote: null,
-    });
-  }
-
   const sectors: SectorSentimentIndicator[] = [
     {
       name: 'BROAD MARKET',
@@ -800,6 +783,27 @@ export function buildTickerSentimentScreen(params: {
     performanceLoading: params.performanceLoading,
   };
 }
+
+export const SECTORS_WITH_ETF_PROXY = new Set([
+  'BROAD MARKET',
+  'TECHNOLOGY',
+  'AI',
+  'SEMICONDUCTORS',
+  'FINANCIALS',
+  'HEALTHCARE',
+  'ENERGY',
+  'INDUSTRIALS',
+  'CONSUMER & RETAIL',
+  'CONSUMER STAPLES',
+  'UTILITIES',
+  'MATERIALS',
+  'REAL ESTATE',
+  'COMMUNICATION SERVICES',
+  'CRYPTO & DIGITAL ASSETS',
+  'INTERNATIONAL MARKETS',
+  'MACRO & RATES',
+  'COMMODITIES',
+]);
 
 export function computeCompositeSentiment(
   etfSignal: EtfSignalInput | null | undefined,
