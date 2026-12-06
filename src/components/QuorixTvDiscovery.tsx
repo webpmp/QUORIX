@@ -35,11 +35,26 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   const [loadedThumbIds, setLoadedThumbIds] = useState<Record<string, boolean>>({});
 
   if (loading && !channel) {
+    const skeletonCount = pageSize || 8;
     return (
-      <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs bg-black border border-[#333] rounded">
-        <RefreshCw className="animate-spin text-[#38bdf8]" size={20} />
-        <span>LOADING QUORIX TV BROADCASTER FEEDS...</span>
-      </div>
+      <section aria-busy="true" aria-label="Loading QUORIX TV videos">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-2.5 gap-y-4">
+          {Array.from({ length: skeletonCount }).map((_, idx) => (
+            <div
+              key={idx}
+              className="rounded overflow-hidden bg-[#0a0a0a] border border-[#262626] flex flex-col"
+              aria-hidden="true"
+            >
+              <div className="w-full aspect-video bg-zinc-800/60 animate-pulse" />
+              <div className="p-2 space-y-1.5">
+                <div className="h-3 w-full bg-zinc-800/60 rounded animate-pulse" />
+                <div className="h-3 w-4/5 bg-zinc-800/60 rounded animate-pulse" />
+                <div className="h-2.5 w-16 bg-zinc-800/50 rounded animate-pulse pt-0.5" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     );
   }
 
