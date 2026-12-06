@@ -394,7 +394,7 @@ export function getMarketStatusBadgeStyle(status: MarketStatus): { text: string;
     default:
       return {
         text: 'MARKET CLOSED',
-        className: 'text-xs bg-red-950/80 text-red-400 border border-red-800/60 px-1.5 py-0.5 font-extrabold uppercase rounded-sm',
+        className: 'text-xs bg-zinc-500 text-black px-1.5 py-0.5 font-extrabold uppercase rounded-sm',
       };
   }
 }
