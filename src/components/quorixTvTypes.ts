@@ -1,3 +1,5 @@
+export type BroadcastStatus = 'live' | 'upcoming' | 'recorded';
+
 export interface QuorixTvVideo {
   videoId: string;
   title: string;
@@ -7,6 +9,10 @@ export interface QuorixTvVideo {
   broadcasterId: string;
   broadcasterName: string;
   url: string;
+  broadcastStatus?: BroadcastStatus;
+  concurrentViewers?: string;
+  scheduledStartTime?: string;
+  channelAvatarUrl?: string;
 }
 
 export interface QuorixTvBroadcasterSection {
@@ -15,13 +21,29 @@ export interface QuorixTvBroadcasterSection {
   handle: string;
   channelUrl: string;
   channelId: string | null;
+  channelAvatarUrl?: string;
+  category?: string;
+  region?: string;
+  liveEligible?: boolean;
+  priority?: number;
   videos: QuorixTvVideo[];
   error?: string;
 }
 
 export interface QuorixTvFeedResponse {
   broadcasters: QuorixTvBroadcasterSection[];
+  liveVideos?: QuorixTvVideo[];
   fetchedAt: number;
+  source?: 'youtube_api' | 'rss_fallback';
+  apiWarning?: string;
+}
+
+export interface QuorixTvTickerResponse {
+  ticker: string;
+  videos: QuorixTvVideo[];
+  fetchedAt: number;
+  source?: 'youtube_api' | 'rss_fallback';
+  apiWarning?: string;
 }
 
 export function formatRelativePublishedTime(publishedAt: string): string {

@@ -3,7 +3,7 @@ dotenv.config();
 
 import express from "express";
 import path from "path";
-import { getQuorixTvVideos } from "./src/server/quorixTvService";
+import { getQuorixTvVideos, getQuorixTvTickerVideos, getQuorixTvRelatedVideos, getQuorixTvChannelAvatarUrl } from "./src/server/quorixTvService";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -4194,6 +4194,64 @@ app.get("/api/quorix-tv/videos", async (req, res) => {
   } catch (err) {
     console.error("[QUORIX TV] Error fetching broadcaster videos:", err);
     res.status(500).json({ error: "Failed to load QUORIX TV videos" });
+  }
+});
+
+// QUORIX TV: Ticker-aware approved broadcaster video discovery
+app.get("/api/quorix-tv/ticker", async (req, res) => {
+  try {
+    const ticker = String(req.query.ticker || "").trim();
+    if (!ticker) {
+      return res.status(400).json({ error: "Missing ticker parameter" });
+    }
+    const companyName = String(req.query.companyName || "").trim() || undefined;
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+    const data = await getQuorixTvTickerVideos(ticker, companyName, forceRefresh);
+    res.json(data);
+  } catch (err) {
+    console.error("[QUORIX TV] Error fetching ticker videos:", err);
+    res.status(500).json({ error: "Failed to load QUORIX TV ticker videos" });
+  }
+});
+
+// QUORIX TV: Related videos from approved broadcasters
+app.get("/api/quorix-tv/related", async (req, res) => {
+  try {
+    const videoId = String(req.query.videoId || "").trim();
+    if (!videoId) {
+      return res.status(400).json({ error: "Missing videoId parameter" });
+    }
+    const ticker = String(req.query.ticker || "").trim() || undefined;
+    const videos = await getQuorixTvRelatedVideos(videoId, ticker);
+    res.json({ videos });
+  } catch (err) {
+    console.error("[QUORIX TV] Error fetching related videos:", err);
+    res.status(500).json({ error: "Failed to load QUORIX TV related videos" });
+  }
+});
+
+// QUORIX TV: Proxy verified broadcaster channel artwork to avoid browser ORB blocks
+app.get("/api/quorix-tv/avatar", async (req, res) => {
+  try {
+    const channelId = String(req.query.channelId || "").trim();
+    if (!channelId) {
+      return res.status(400).end();
+    }
+    const avatarUrl = await getQuorixTvChannelAvatarUrl(channelId);
+    if (!avatarUrl) {
+      return res.status(404).end();
+    }
+    const upstream = await fetch(avatarUrl, { signal: AbortSignal.timeout(8000) });
+    if (!upstream.ok) {
+      return res.status(404).end();
+    }
+    const contentType = upstream.headers.get("content-type") || "image/jpeg";
+    const buffer = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.send(buffer);
+  } catch {
+    res.status(404).end();
   }
 });
 

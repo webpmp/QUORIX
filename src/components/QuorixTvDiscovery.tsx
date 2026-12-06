@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import {
   formatRelativePublishedTime,
@@ -11,6 +11,8 @@ interface QuorixTvDiscoveryProps {
   loading: boolean;
   error: string | null;
   selectedVideoId: string | null;
+  playingVideoId?: string | null;
+  upNextVideoId?: string | null;
   pageSize?: number;
   onSelectVideo: (video: QuorixTvVideo) => void;
   onRetry: () => void;
@@ -21,6 +23,8 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   loading,
   error,
   selectedVideoId,
+  playingVideoId,
+  upNextVideoId,
   pageSize,
   onSelectVideo,
   onRetry,
@@ -54,6 +58,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
     return null;
   }
 
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const displayedVideos = pageSize ? channel.videos.slice(0, pageSize) : channel.videos;
 
   return (
@@ -62,39 +67,84 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-2.5 gap-y-4">
           {displayedVideos.map((video) => {
             const isSelected = selectedVideoId === video.videoId;
-            const relTime = formatRelativePublishedTime(video.publishedAt);
+            const isLive = video.broadcastStatus === 'live';
+            const relTime = isLive ? '' : formatRelativePublishedTime(video.publishedAt);
             return (
               <button
                 key={video.videoId}
                 type="button"
+                aria-pressed={isSelected}
+                data-selected={isSelected ? 'true' : 'false'}
                 onClick={() => onSelectVideo(video)}
-                className={`group text-left bg-[#0a0a0a] border rounded overflow-hidden transition-colors cursor-pointer flex flex-col ${
+                className={`group text-left rounded overflow-hidden transition-colors cursor-pointer flex flex-col ${
                   isSelected
-                    ? 'border-[#38bdf8] ring-1 ring-[#38bdf8]/40'
-                    : 'border-[#262626] hover:border-[#38bdf8]/70'
+                    ? 'bg-[#0c1622] border-2 border-[#38bdf8] ring-2 ring-[#38bdf8]/40'
+                    : 'bg-[#0a0a0a] border border-[#262626] hover:border-[#38bdf8]/70'
                 }`}
               >
-                <div className="relative aspect-video w-full bg-black overflow-hidden">
-                  <img
-                    src={video.thumbnailUrl}
-                    alt={video.title}
-                    loading="lazy"
-                    className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
-                  />
+                <div
+                  className={`relative w-full bg-[#070b12] overflow-hidden ${
+                    isLive ? 'flex-1 min-h-[124px]' : 'aspect-video'
+                  }`}
+                >
+                  {isLive ? (
+                    video.channelAvatarUrl && !failedAvatarIds[video.videoId] ? (
+                      <img
+                        src={video.channelAvatarUrl}
+                        alt={video.broadcasterName}
+                        loading="lazy"
+                        onError={() =>
+                          setFailedAvatarIds((prev) => ({ ...prev, [video.videoId]: true }))
+                        }
+                        className="absolute inset-0 block w-full h-full max-w-none object-cover object-center group-hover:scale-[1.02] transition-transform duration-200"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-[#070b12]" />
+                    )
+                  ) : (
+                    <img
+                      src={video.thumbnailUrl}
+                      alt={video.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                    />
+                  )}
+                  {isLive && (
+                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                      LIVE NOW
+                    </span>
+                  )}
+                  {!isLive && playingVideoId === video.videoId && (
+                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                      NOW PLAYING
+                    </span>
+                  )}
+                  {!isLive && playingVideoId !== video.videoId && upNextVideoId === video.videoId && (
+                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                      UP NEXT
+                    </span>
+                  )}
+                  {video.broadcastStatus === 'upcoming' && (
+                    <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                      UPCOMING
+                    </span>
+                  )}
                 </div>
-                <div className="p-2 flex flex-col justify-between flex-1 gap-1.5">
-                  <span
-                    className={`text-xs font-sans font-medium leading-snug line-clamp-2 ${
-                      isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 group-hover:text-white'
-                    }`}
-                  >
-                    {video.title}
-                  </span>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500">
-                    <span className="truncate">{video.broadcasterName}</span>
-                    {relTime && <span className="shrink-0">{relTime}</span>}
+                {!isLive && (
+                  <div className="p-2 flex flex-col justify-between flex-1 gap-1.5">
+                    <span
+                      className={`text-xs font-sans font-medium leading-snug line-clamp-2 ${
+                        isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 group-hover:text-white'
+                      }`}
+                    >
+                      {video.title}
+                    </span>
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500">
+                      <span className="truncate">{video.broadcasterName}</span>
+                      {relTime && <span className="shrink-0">{relTime}</span>}
+                    </div>
                   </div>
-                </div>
+                )}
               </button>
             );
           })}

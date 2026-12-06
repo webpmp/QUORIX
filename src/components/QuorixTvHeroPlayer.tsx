@@ -67,6 +67,7 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 interface QuorixTvHeroPlayerProps {
   video: QuorixTvVideo;
   playIntro: boolean;
+  onVideoPlaying?: (videoId: string) => void;
   onVideoEnded?: () => void;
   onVideoError?: () => void;
 }
@@ -74,6 +75,7 @@ interface QuorixTvHeroPlayerProps {
 export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   video,
   playIntro,
+  onVideoPlaying,
   onVideoEnded,
   onVideoError,
 }) => {
@@ -81,21 +83,42 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hasAdvancedRef = useRef<boolean>(false);
+  const onVideoPlayingRef = useRef(onVideoPlaying);
   const onVideoEndedRef = useRef(onVideoEnded);
   const onVideoErrorRef = useRef(onVideoError);
+  onVideoPlayingRef.current = onVideoPlaying;
   onVideoEndedRef.current = onVideoEnded;
   onVideoErrorRef.current = onVideoError;
 
   const [introActive, setIntroActive] = useState<boolean>(playIntro);
+  const [introFadingOut, setIntroFadingOut] = useState<boolean>(false);
+  const [blackHoldActive, setBlackHoldActive] = useState<boolean>(false);
   const [youtubeReady, setYoutubeReady] = useState<boolean>(false);
   const [youtubeError, setYoutubeError] = useState<boolean>(false);
+  const fadeOutTimerRef = useRef<number | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+
+  const clearTransitionTimers = () => {
+    if (fadeOutTimerRef.current !== null) {
+      window.clearTimeout(fadeOutTimerRef.current);
+      fadeOutTimerRef.current = null;
+    }
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
 
   // Reset pre-roll and YouTube state whenever a new video is selected
   useEffect(() => {
+    clearTransitionTimers();
     hasAdvancedRef.current = false;
     setIntroActive(playIntro);
+    setIntroFadingOut(false);
+    setBlackHoldActive(false);
     setYoutubeReady(false);
     setYoutubeError(false);
+    return () => clearTransitionTimers();
   }, [video.videoId, playIntro]);
 
   // Safety timeout, explicit play() check, & cleanup for the 10-second pre-roll intro
@@ -146,7 +169,12 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           ytPlayerRef.current = null;
         }
 
-        ytPlayerRef.current = new YT.Player(playerContainerRef.current, {
+        const mountEl = document.createElement('div');
+        mountEl.className = 'w-full h-full';
+        playerContainerRef.current.innerHTML = '';
+        playerContainerRef.current.appendChild(mountEl);
+
+        ytPlayerRef.current = new YT.Player(mountEl, {
           videoId: video.videoId,
           playerVars: {
             autoplay: 1,
@@ -159,6 +187,10 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
               if (!cancelled) setYoutubeReady(true);
             },
             onStateChange: (event) => {
+              // YT.PlayerState.PLAYING === 1
+              if (!cancelled && event.data === 1) {
+                onVideoPlayingRef.current?.(video.videoId);
+              }
               // YT.PlayerState.ENDED === 0
               if (!cancelled && event.data === 0 && !hasAdvancedRef.current) {
                 hasAdvancedRef.current = true;
@@ -191,8 +223,24 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   }, [introActive, youtubeError, video.videoId]);
 
   const handleIntroComplete = () => {
-    setIntroActive(false);
+    if (introFadingOut || !introActive) return;
+    setIntroFadingOut(true);
+    clearTransitionTimers();
+    // 1. Fade pre-roll to solid black over 300ms
+    fadeOutTimerRef.current = window.setTimeout(() => {
+      fadeOutTimerRef.current = null;
+      setIntroActive(false);
+      setIntroFadingOut(false);
+      setBlackHoldActive(true);
+      // 2. Hold solid black for 500ms before revealing the stream
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        setBlackHoldActive(false);
+      }, 500);
+    }, 300);
   };
+
+  const showBlackCurtain = !introActive && !youtubeError && (!youtubeReady || blackHoldActive);
 
   return (
     <div className="bg-[#070707] border border-[#262626] rounded overflow-hidden">
@@ -207,7 +255,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
             preload="auto"
             onEnded={handleIntroComplete}
             onError={handleIntroComplete}
-            className="w-full h-full object-cover bg-black"
+            className={`w-full h-full object-cover bg-black transition-opacity duration-300 ${
+              introFadingOut ? 'opacity-0' : 'opacity-100'
+            }`}
           />
         )}
 
@@ -216,11 +266,14 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           <div ref={playerContainerRef} className="w-full h-full" />
         )}
 
-        {/* Loading indicator if intro finished before YouTube iframe loaded */}
-        {!introActive && !youtubeReady && !youtubeError && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/80 text-zinc-400 text-xs font-mono pointer-events-none">
-            LOADING STREAM...
-          </div>
+        {/* Solid black curtain that fades out over 400ms once the stream is ready */}
+        {!introActive && !youtubeError && (
+          <div
+            aria-hidden="true"
+            className={`absolute inset-0 bg-black pointer-events-none transition-opacity duration-[400ms] ${
+              showBlackCurtain ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
         )}
 
         {/* Graceful unavailable fallback */}

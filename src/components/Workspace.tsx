@@ -772,19 +772,74 @@ export default function Workspace({
   const [quorixTvLoading, setQuorixTvLoading] = useState<boolean>(false);
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
   const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
+  const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
   const [playIntroOnSelect, setPlayIntroOnSelect] = useState<boolean>(true);
+  const hasPlayedTvIntroRef = useRef<boolean>(false);
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
+  const [channelDropdownOpen, setChannelDropdownOpen] = useState<boolean>(false);
+  const channelDropdownRef = useRef<HTMLDivElement | null>(null);
   const browsedChannelOverrideRef = useRef<boolean>(false);
   const consecutiveTvErrorsRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!channelDropdownOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (channelDropdownRef.current && !channelDropdownRef.current.contains(e.target as Node)) {
+        setChannelDropdownOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setChannelDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [channelDropdownOpen]);
 
   const handleManualSelectTvVideo = (video: QuorixTvVideo) => {
     browsedChannelOverrideRef.current = false;
     consecutiveTvErrorsRef.current = 0;
-    setPlayIntroOnSelect(true);
+    const shouldPlayIntro = !hasPlayedTvIntroRef.current;
+    if (shouldPlayIntro) {
+      hasPlayedTvIntroRef.current = true;
+    }
+    setPlayIntroOnSelect(shouldPlayIntro);
+    setPlayingTvVideoId(null);
     setSelectedTvVideo(video);
   };
 
-  const advanceToNextTvVideo = (isError: boolean) => {
+  const advanceToNextTvVideo = (isError: boolean, filteredVideos?: QuorixTvVideo[]) => {
+    if (filteredVideos !== undefined) {
+      if (filteredVideos.length === 0) return;
+      if (isError) {
+        consecutiveTvErrorsRef.current += 1;
+        if (consecutiveTvErrorsRef.current >= filteredVideos.length) {
+          return;
+        }
+      } else {
+        consecutiveTvErrorsRef.current = 0;
+      }
+
+      if (!selectedTvVideo) return;
+      const currentIdx = filteredVideos.findIndex((v) => v.videoId === selectedTvVideo.videoId);
+      if (filteredVideos.length === 1 && currentIdx === 0) {
+        return;
+      }
+      const nextIdx = currentIdx === -1 ? 0 : (currentIdx + 1) % filteredVideos.length;
+      const nextVideo = filteredVideos[nextIdx];
+      if (nextVideo && nextVideo.videoId !== selectedTvVideo.videoId) {
+        setPlayIntroOnSelect(false);
+        setPlayingTvVideoId(null);
+        setSelectedTvVideo(nextVideo);
+      }
+      return;
+    }
+
     const totalVideos = quorixTvBroadcasters.reduce((sum, b) => sum + b.videos.length, 0);
     if (totalVideos === 0) return;
 
@@ -814,6 +869,7 @@ export default function Workspace({
       if (next) {
         setSelectedChannelIndex(next.channelIdx);
         setPlayIntroOnSelect(false);
+        setPlayingTvVideoId(null);
         setSelectedTvVideo(next.video);
       }
       return;
@@ -834,6 +890,7 @@ export default function Workspace({
     if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
       setSelectedChannelIndex(playingChannelIdx);
       setPlayIntroOnSelect(false);
+      setPlayingTvVideoId(null);
       setSelectedTvVideo(playingChannel.videos[currentVideoIdx + 1]);
       return;
     }
@@ -843,6 +900,7 @@ export default function Workspace({
     if (next) {
       setSelectedChannelIndex(next.channelIdx);
       setPlayIntroOnSelect(false);
+      setPlayingTvVideoId(null);
       setSelectedTvVideo(next.video);
     }
   };
@@ -908,11 +966,6 @@ export default function Workspace({
       setQuorixTvLoading(false);
     }
   };
-
-  const tvFilterKey = activeNewsHubFilterTickers.join(',');
-  useEffect(() => {
-    setSelectedTvVideo(null);
-  }, [tvFilterKey]);
 
   useEffect(() => {
     if (activeScreen !== 'NEWS') {
@@ -2354,6 +2407,36 @@ export default function Workspace({
                 ? selectedTvVideo.broadcasterName
                 : 'ALL CHANNELS'
               : activeChannel?.name;
+            const upNextTvVideoId: string | null = (() => {
+              if (!selectedTvVideo) return null;
+              if (isFilteredMode && filteredChannel) {
+                const list = filteredChannel.videos;
+                if (list.length <= 1) return null;
+                const idx = list.findIndex((v) => v.videoId === selectedTvVideo.videoId);
+                const next = list[idx === -1 ? 0 : (idx + 1) % list.length];
+                return next && next.videoId !== selectedTvVideo.videoId ? next.videoId : null;
+              }
+              const playingChannelIdx = quorixTvBroadcasters.findIndex(
+                (b) => b.id === selectedTvVideo.broadcasterId
+              );
+              if (playingChannelIdx === -1) return null;
+              const playingChannel = quorixTvBroadcasters[playingChannelIdx];
+              const currentVideoIdx = playingChannel.videos.findIndex(
+                (v) => v.videoId === selectedTvVideo.videoId
+              );
+              if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
+                return playingChannel.videos[currentVideoIdx + 1].videoId;
+              }
+              for (let offset = 1; offset <= quorixTvBroadcasters.length; offset++) {
+                const idx = (playingChannelIdx + offset) % quorixTvBroadcasters.length;
+                const ch = quorixTvBroadcasters[idx];
+                if (ch && ch.videos.length > 0 && ch.videos[0].videoId !== selectedTvVideo.videoId) {
+                  return ch.videos[0].videoId;
+                }
+              }
+              return null;
+            })();
+
             const handleSelectChannel = (nextIndex: number) => {
               setSelectedChannelIndex(nextIndex);
               browsedChannelOverrideRef.current = true;
@@ -2371,8 +2454,17 @@ export default function Workspace({
                         <QuorixTvHeroPlayer
                           video={selectedTvVideo}
                           playIntro={playIntroOnSelect}
-                          onVideoEnded={() => advanceToNextTvVideo(false)}
-                          onVideoError={() => advanceToNextTvVideo(true)}
+                          onVideoPlaying={(videoId) => {
+                            if (selectedTvVideo?.videoId === videoId) {
+                              setPlayingTvVideoId(videoId);
+                            }
+                          }}
+                          onVideoEnded={() =>
+                            advanceToNextTvVideo(false, isFilteredMode ? filteredChannel?.videos : undefined)
+                          }
+                          onVideoError={() =>
+                            advanceToNextTvVideo(true, isFilteredMode ? filteredChannel?.videos : undefined)
+                          }
                         />
                       ) : (
                         <NewsSentimentHero
@@ -2445,47 +2537,104 @@ export default function Workspace({
                           </button>
                         </span>
                       ))}
-                      <button
-                        type="button"
-                        onClick={() => handleSelectChannel(Math.max(0, safeChannelIndex - 1))}
-                        disabled={isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
-                        aria-label="Previous news channel"
-                        className={`bg-transparent border-0 p-0 transition-colors ${
-                          isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
-                            ? 'text-zinc-600 cursor-default'
-                            : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
-                        }`}
-                      >
-                        <ChevronLeft size={15} />
-                      </button>
-                      {displayedChannelName && (
-                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-300 select-none">
-                          {displayedChannelName}
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSelectChannel(
-                            Math.min(quorixTvBroadcasters.length - 1, safeChannelIndex + 1)
-                          )
-                        }
-                        disabled={
-                          isFilteredMode ||
-                          safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
-                          quorixTvBroadcasters.length === 0
-                        }
-                        aria-label="Next news channel"
-                        className={`bg-transparent border-0 p-0 transition-colors ${
-                          isFilteredMode ||
-                          safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
-                          quorixTvBroadcasters.length === 0
-                            ? 'text-zinc-600 cursor-default'
-                            : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
-                        }`}
-                      >
-                        <ChevronRight size={15} />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        {displayedChannelName && (
+                          <div ref={channelDropdownRef} className="relative">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!isFilteredMode && quorixTvBroadcasters.length > 0) {
+                                  setChannelDropdownOpen((prev) => !prev);
+                                }
+                              }}
+                              disabled={isFilteredMode || quorixTvBroadcasters.length === 0}
+                              aria-haspopup="listbox"
+                              aria-expanded={channelDropdownOpen}
+                              title={displayedChannelName}
+                              className={`h-6 px-2.5 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[11px] font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
+                                isFilteredMode || quorixTvBroadcasters.length === 0
+                                  ? 'text-zinc-500 cursor-default'
+                                  : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
+                              }`}
+                            >
+                              <span>{displayedChannelName}</span>
+                              {!isFilteredMode && <ChevronDown size={11} className="shrink-0 opacity-80" />}
+                            </button>
+                            {channelDropdownOpen && !isFilteredMode && quorixTvBroadcasters.length > 0 && (
+                              <div
+                                role="listbox"
+                                aria-label="Select broadcaster channel"
+                                className="absolute left-0 top-full mt-1 z-50 min-w-full w-max max-h-[264px] overflow-y-auto rounded border border-[#262626] bg-[#0a0a0a] shadow-lg py-1.5"
+                              >
+                                {quorixTvBroadcasters.map((b, idx) => {
+                                  const isActive = idx === safeChannelIndex;
+                                  return (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={isActive}
+                                      onClick={() => {
+                                        if (!isActive) {
+                                          handleSelectChannel(idx);
+                                        }
+                                        setChannelDropdownOpen(false);
+                                      }}
+                                      className={`w-full text-left px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                                        isActive
+                                          ? 'text-[#38bdf8] bg-[#0c1622] font-bold'
+                                          : 'text-zinc-300 hover:text-[#38bdf8] hover:bg-[#111827]'
+                                      }`}
+                                    >
+                                      {b.name}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectChannel(Math.max(0, safeChannelIndex - 1))}
+                            disabled={isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
+                            aria-label="Previous news channel"
+                            title="Previous Channel"
+                            className={`w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors ${
+                              isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
+                                ? 'text-zinc-600 cursor-default'
+                                : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
+                            }`}
+                          >
+                            <ChevronLeft size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectChannel(
+                                Math.min(quorixTvBroadcasters.length - 1, safeChannelIndex + 1)
+                              )
+                            }
+                            disabled={
+                              isFilteredMode ||
+                              safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
+                              quorixTvBroadcasters.length === 0
+                            }
+                            aria-label="Next news channel"
+                            title="Next Channel"
+                            className={`w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors ${
+                              isFilteredMode ||
+                              safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
+                              quorixTvBroadcasters.length === 0
+                                ? 'text-zinc-600 cursor-default'
+                                : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
+                            }`}
+                          >
+                            <ChevronRight size={14} />
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2496,6 +2645,8 @@ export default function Workspace({
                     channelUrl={filteredChannel.channelUrl}
                     videos={filteredChannel.videos}
                     currentVideoId={selectedTvVideo.videoId}
+                    playingVideoId={playingTvVideoId}
+                    upNextVideoId={upNextTvVideoId}
                     cols={tvCols}
                     onSelectVideo={handleManualSelectTvVideo}
                   />
