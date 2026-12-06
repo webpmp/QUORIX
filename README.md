@@ -62,7 +62,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | --- | --- | --- |
 | `ASK` | Ask QUORIX | AI financial and macro analyst with Search Grounding |
 | `NEWS` | News Hub | Multi-source real-time financial news stream |
-| `QTV [TICKER]` | QUORIX TV | Opens QUORIX TV, optionally filtering videos by ticker |
+| `QTV` | QUORIX TV | Opens QUORIX TV, optionally filtering videos by ticker |
 | `GP` | Graph Price | Interactive OHLCV charts, technical studies, and insider ownership reports |
 | `CORR` | Correlation Analyzer | Cross-asset correlation matrix and overlapping exposure analysis |
 | `PRM` | Portfolio Risk Monitor | Portfolio exposure, concentration, and downside risk stress-testing |
