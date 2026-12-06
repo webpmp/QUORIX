@@ -29,6 +29,8 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   onSelectVideo,
   onRetry,
 }) => {
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
+
   if (loading && !channel) {
     return (
       <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs bg-black border border-[#333] rounded">
@@ -58,7 +60,6 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
     return null;
   }
 
-  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const displayedVideos = pageSize ? channel.videos.slice(0, pageSize) : channel.videos;
 
   return (

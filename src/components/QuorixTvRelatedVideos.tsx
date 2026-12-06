@@ -28,6 +28,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
   const batchSize = cols * 2;
   const [visibleCount, setVisibleCount] = useState<number>(initialCount);
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingLockRef = useRef<boolean>(false);
 
@@ -77,7 +78,6 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
     return null;
   }
 
-  const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const displayed = uniqueRelated.slice(0, visibleCount);
 
   return (

@@ -816,6 +816,9 @@ export default function Workspace({
   };
 
   const advanceToNextTvVideo = (isError: boolean, filteredVideos?: QuorixTvVideo[]) => {
+    if (selectedTvVideo?.broadcastStatus === 'live') {
+      return;
+    }
     if (filteredVideos !== undefined) {
       if (filteredVideos.length === 0) return;
       if (isError) {
@@ -2377,11 +2380,14 @@ export default function Workspace({
 
           {newsHubTab === 'TV' ? (() => {
             const tvPageSize = tvCols * 2;
+            const eligibleTvBroadcasters = quorixTvBroadcasters.filter(
+              (b) => b.videos.length > 0 || Boolean(b.error && b.error !== 'No recent videos available')
+            );
             const safeChannelIndex = Math.min(
               selectedChannelIndex,
-              Math.max(0, quorixTvBroadcasters.length - 1)
+              Math.max(0, eligibleTvBroadcasters.length - 1)
             );
-            const activeChannel = quorixTvBroadcasters[safeChannelIndex];
+            const activeChannel = eligibleTvBroadcasters[safeChannelIndex];
             const isFilteredMode = activeNewsHubFilterTickers.length > 0;
             const filteredChannel = (() => {
               if (!isFilteredMode) return activeChannel;
@@ -2454,7 +2460,7 @@ export default function Workspace({
                 : 'ALL CHANNELS'
               : activeChannel?.name;
             const upNextTvVideoId: string | null = (() => {
-              if (!selectedTvVideo) return null;
+              if (!selectedTvVideo || selectedTvVideo.broadcastStatus === 'live') return null;
               if (isFilteredMode && filteredChannel) {
                 const list = filteredChannel.videos;
                 if (list.length <= 1) return null;
@@ -2589,29 +2595,29 @@ export default function Workspace({
                             <button
                               type="button"
                               onClick={() => {
-                                if (!isFilteredMode && quorixTvBroadcasters.length > 0) {
+                                if (!isFilteredMode && eligibleTvBroadcasters.length > 0) {
                                   setChannelDropdownOpen((prev) => !prev);
                                 }
                               }}
-                              disabled={isFilteredMode || quorixTvBroadcasters.length === 0}
+                              disabled={isFilteredMode || eligibleTvBroadcasters.length === 0}
                               aria-haspopup="listbox"
                               aria-expanded={channelDropdownOpen}
                               title={displayedChannelName}
                               className={`h-6 px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[11px] font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
-                                isFilteredMode || quorixTvBroadcasters.length === 0
+                                isFilteredMode || eligibleTvBroadcasters.length === 0
                                   ? 'text-zinc-500 cursor-default'
                                   : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                               }`}
                             >
                               <span>{displayedChannelName}</span>
                             </button>
-                            {channelDropdownOpen && !isFilteredMode && quorixTvBroadcasters.length > 0 && (
+                            {channelDropdownOpen && !isFilteredMode && eligibleTvBroadcasters.length > 0 && (
                               <div
                                 role="listbox"
                                 aria-label="Select broadcaster channel"
                                 className="absolute left-0 top-full mt-1 z-50 min-w-full w-max max-h-[264px] overflow-y-auto rounded border border-[#262626] bg-[#0a0a0a] shadow-lg py-1.5"
                               >
-                                {quorixTvBroadcasters.map((b, idx) => {
+                                {eligibleTvBroadcasters.map((b, idx) => {
                                   const isActive = idx === safeChannelIndex;
                                   return (
                                     <button
@@ -2643,11 +2649,11 @@ export default function Workspace({
                           <button
                             type="button"
                             onClick={() => handleSelectChannel(Math.max(0, safeChannelIndex - 1))}
-                            disabled={isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0}
+                            disabled={isFilteredMode || safeChannelIndex <= 0 || eligibleTvBroadcasters.length === 0}
                             aria-label="Previous news channel"
                             title="Previous Channel"
                             className={`w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors ${
-                              isFilteredMode || safeChannelIndex <= 0 || quorixTvBroadcasters.length === 0
+                              isFilteredMode || safeChannelIndex <= 0 || eligibleTvBroadcasters.length === 0
                                 ? 'text-zinc-600 cursor-default'
                                 : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                             }`}
@@ -2658,20 +2664,20 @@ export default function Workspace({
                             type="button"
                             onClick={() =>
                               handleSelectChannel(
-                                Math.min(quorixTvBroadcasters.length - 1, safeChannelIndex + 1)
+                                Math.min(eligibleTvBroadcasters.length - 1, safeChannelIndex + 1)
                               )
                             }
                             disabled={
                               isFilteredMode ||
-                              safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
-                              quorixTvBroadcasters.length === 0
+                              safeChannelIndex >= eligibleTvBroadcasters.length - 1 ||
+                              eligibleTvBroadcasters.length === 0
                             }
                             aria-label="Next news channel"
                             title="Next Channel"
                             className={`w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors ${
                               isFilteredMode ||
-                              safeChannelIndex >= quorixTvBroadcasters.length - 1 ||
-                              quorixTvBroadcasters.length === 0
+                              safeChannelIndex >= eligibleTvBroadcasters.length - 1 ||
+                              eligibleTvBroadcasters.length === 0
                                 ? 'text-zinc-600 cursor-default'
                                 : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                             }`}
