@@ -4879,6 +4879,125 @@ app.get("/api/news/etf-signals", async (req, res) => {
   }
 });
 
+const newsDescriptionCache = new Map<string, { description: string; expiresAt: number }>();
+const NEWS_ENRICH_TTL_MS = 30 * 60 * 1000;
+
+function isSafePublicHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function extractMetaDescriptionFromHtml(html: string): string {
+  const ogMatch =
+    html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']{15,800})["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']{15,800})["'][^>]+property=["']og:description["']/i);
+  if (ogMatch?.[1]) return ogMatch[1].trim();
+
+  const twMatch =
+    html.match(/<meta[^>]+name=["']twitter:description["'][^>]+content=["']([^"']{15,800})["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']{15,800})["'][^>]+name=["']twitter:description["']/i);
+  if (twMatch?.[1]) return twMatch[1].trim();
+
+  const metaMatch =
+    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']{15,800})["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']{15,800})["'][^>]+name=["']description["']/i);
+  if (metaMatch?.[1]) return metaMatch[1].trim();
+
+  const itemPropMatch =
+    html.match(/<meta[^>]+itemprop=["']description["'][^>]+content=["']([^"']{15,800})["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']{15,800})["'][^>]+itemprop=["']description["']/i);
+  if (itemPropMatch?.[1]) return itemPropMatch[1].trim();
+
+  const ldMatch = html.match(/"description"\s*:\s*"([^"\\]{20,600})"/i);
+  if (ldMatch?.[1]) return ldMatch[1].trim();
+
+  return '';
+}
+
+app.post("/api/news/enrich-descriptions", async (req, res) => {
+  try {
+    const rawUrls = Array.isArray(req.body?.urls) ? req.body.urls : [];
+    const urls: string[] = Array.from(
+      new Set<string>(
+        rawUrls
+          .filter((u: unknown): u is string => typeof u === 'string' && isSafePublicHttpUrl(u))
+          .slice(0, 20)
+      )
+    );
+    const descriptions: Record<string, string> = {};
+    const now = Date.now();
+    const toFetch: string[] = [];
+
+    for (const u of urls) {
+      const cached = newsDescriptionCache.get(u);
+      if (cached && cached.expiresAt > now) {
+        if (cached.description) descriptions[u] = cached.description;
+      } else {
+        toFetch.push(u);
+      }
+    }
+
+    await Promise.all(
+      toFetch.map(async (u) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+          const resp = await fetch(u, {
+            signal: controller.signal,
+            redirect: 'follow',
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; QUORIX/1.0)',
+              Accept: 'text/html,application/xhtml+xml',
+            },
+          });
+          if (!resp.ok || !isSafePublicHttpUrl(resp.url || u)) {
+            newsDescriptionCache.set(u, { description: '', expiresAt: now + NEWS_ENRICH_TTL_MS });
+            return;
+          }
+          const ct = (resp.headers.get('content-type') || '').toLowerCase();
+          if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
+            newsDescriptionCache.set(u, { description: '', expiresAt: now + NEWS_ENRICH_TTL_MS });
+            return;
+          }
+          const text = (await resp.text()).slice(0, 150000);
+          const desc = extractMetaDescriptionFromHtml(text);
+          newsDescriptionCache.set(u, { description: desc, expiresAt: now + NEWS_ENRICH_TTL_MS });
+          if (desc) descriptions[u] = desc;
+        } catch {
+          newsDescriptionCache.set(u, { description: '', expiresAt: now + 5 * 60 * 1000 });
+        } finally {
+          clearTimeout(timer);
+        }
+      })
+    );
+
+    res.json({ success: true, descriptions });
+  } catch {
+    res.json({ success: false, descriptions: {} });
+  }
+});
+
 app.get("/api/news/ticker", async (req, res) => {
   const newsApiKey = getActiveApiKey("NEWS_API_KEY");
   const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");

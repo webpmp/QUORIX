@@ -366,6 +366,13 @@ export default function App() {
     }
 
     const parsed = parseCommandLineInput(rawCommand);
+    if (rawCommand.trim().toUpperCase() === 'NEWS') {
+      setNewsHubFilterTickers([]);
+      setActiveScreen('NEWS');
+      lastPrefilledCommandRef.current = 'NEWS';
+      setCurrentCommand('NEWS');
+      return;
+    }
     const executionToken = ++activeValidationTokenRef.current;
 
     if (parsed.type === 'INVALID_COMMAND') {

@@ -113,7 +113,12 @@ export const NewsCard: React.FC<NewsCardProps> = ({
   const cleanedTitle = cleanHeadline(item.title, item.source);
   const sourceLabel = formatNewsSourceLabel(item.source);
   const paywalled = isNewsItemPaywalled(item);
-  const cleanedItemSummary = cleanSummary(item.content, cleanedTitle);
+  const rawSummary =
+    item.content ||
+    (item as { summary?: string; description?: string; snippet?: string }).summary ||
+    (item as { description?: string }).description ||
+    (item as { snippet?: string }).snippet;
+  const cleanedItemSummary = cleanSummary(rawSummary, cleanedTitle);
 
   const shouldRenderFooter = showTickers && relatedTickers.length > 0;
 

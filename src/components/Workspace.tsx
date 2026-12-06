@@ -1358,30 +1358,40 @@ export default function Workspace({
 
       // Progressive provider loading for general News Hub (no specific targetTicker)
       if (!targetTicker) {
-        if (!headlinesReady) {
+        if (!headlinesReady || lastNewsTickerRef.current !== '' || force) {
           setNewsArticles([]);
+          setGeneralNewsArticles([]);
           setNewsLoading(true);
         }
         const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
         const mergeArticles = (existing: any[], incoming: any[]) => {
           const seen = new Set<string>();
-          const merged: any[] = [];
-          for (const item of [...existing, ...incoming]) {
+          const base: any[] = [];
+          for (const item of existing) {
             if (!item?.title) continue;
             const key = (item.url || item.title).toLowerCase().trim();
             if (seen.has(key)) continue;
             seen.add(key);
-            merged.push(item);
+            base.push(item);
           }
-          return merged.sort((a, b) => {
+          const added: any[] = [];
+          for (const item of incoming) {
+            if (!item?.title) continue;
+            const key = (item.url || item.title).toLowerCase().trim();
+            if (seen.has(key)) continue;
+            seen.add(key);
+            added.push(item);
+          }
+          added.sort((a, b) => {
             const ta = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
             const tb = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
             return tb - ta;
           });
+          return [...base, ...added];
         };
 
         let cycleArticles: any[] = [];
-        const isRefreshCycle = headlinesReady;
+        let publishedFirstBatch = false;
 
         await Promise.all(
           providers.map(async (prov) => {
@@ -1390,9 +1400,11 @@ export default function Workspace({
               if (currentRequestId !== newsRequestIdRef.current) return;
               if (pData?.success && Array.isArray(pData.data) && pData.data.length > 0) {
                 cycleArticles = mergeArticles(cycleArticles, pData.data);
-                if (!isRefreshCycle) {
-                  setNewsArticles(cycleArticles);
-                  setGeneralNewsArticles(cycleArticles);
+                const incoming = pData.data;
+                setNewsArticles((prev) => mergeArticles(prev, incoming));
+                setGeneralNewsArticles((prev) => mergeArticles(prev, incoming));
+                if (!publishedFirstBatch) {
+                  publishedFirstBatch = true;
                   setNewsLoading(false);
                   setHeadlinesReady(true);
                 }
@@ -1404,11 +1416,33 @@ export default function Workspace({
         );
         if (currentRequestId === newsRequestIdRef.current) {
           if (cycleArticles.length > 0) {
-            if (isRefreshCycle) {
-              setNewsArticles(cycleArticles);
-              setGeneralNewsArticles(cycleArticles);
-            }
             setLastRefreshed(Date.now());
+            const urlsToEnrich = cycleArticles
+              .filter((a) => a?.url && !a.content && !a.summary && !a.description && !a.snippet)
+              .map((a) => a.url as string)
+              .slice(0, 20);
+            if (urlsToEnrich.length > 0) {
+              fetch('/api/news/enrich-descriptions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ urls: urlsToEnrich }),
+              })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((res) => {
+                  if (!res?.success || !res.descriptions || currentRequestId !== newsRequestIdRef.current) return;
+                  const map = res.descriptions as Record<string, string>;
+                  if (Object.keys(map).length === 0) return;
+                  const applyMap = (prev: any[]) =>
+                    prev.map((art) =>
+                      art?.url && map[art.url] && !art.content && !art.summary && !art.description && !art.snippet
+                        ? { ...art, description: map[art.url] }
+                        : art
+                    );
+                  setGeneralNewsArticles(applyMap);
+                  setNewsArticles(applyMap);
+                })
+                .catch(() => {});
+            }
           }
           setNewsLoading(false);
           setHeadlinesReady(true);
@@ -1620,7 +1654,6 @@ export default function Workspace({
     } finally {
       if (currentRequestId === newsRequestIdRef.current) {
         setNewsLoading(false);
-        setHeadlinesReady(true);
       }
     }
   };
@@ -2387,7 +2420,12 @@ export default function Workspace({
 
       {/* 5. NEWS: CENTRAL SECURITIES NEWS GROUND-TRUTH FEED */}
       {activeScreen === 'NEWS' && (() => {
-        const displayedNewsArticles = filteredNewsHubArticles !== null ? filteredNewsHubArticles : newsArticles;
+        const displayedNewsArticles =
+          filteredNewsHubArticles !== null
+            ? filteredNewsHubArticles
+            : activeNewsHubFilterTickers.length === 0
+              ? generalNewsArticles
+              : newsArticles;
 
         return (
         <div
@@ -2807,9 +2845,19 @@ export default function Workspace({
 
           <div className="space-y-4">
             {newsLoading ? (
-              <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs bg-black border border-[#333] rounded">
-                <RefreshCw className="animate-spin text-[#3498db]" size={20} />
-                <span>SYNCING WITH REAL-TIME WEB GROUNDING ENGINE...</span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
+                    aria-hidden="true"
+                  >
+                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
+                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
+                  </div>
+                ))}
               </div>
             ) : displayedNewsArticles.length > 0 ? (
               <>
@@ -2942,6 +2990,21 @@ export default function Workspace({
                   );
                 })()}
               </>
+            ) : newsLoading || (activeNewsHubFilterTickers.length === 0 && !headlinesReady) ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
+                    aria-hidden="true"
+                  >
+                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
+                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
+                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
+                  </div>
+                ))}
+              </div>
             ) : (
               <div className="text-center py-12 text-zinc-300 text-xs bg-black border border-[#333] rounded font-mono">
                 {newsError
