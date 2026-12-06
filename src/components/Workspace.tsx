@@ -772,6 +772,8 @@ export default function Workspace({
   const [quorixTvLoading, setQuorixTvLoading] = useState<boolean>(false);
   const [quorixTvLastRefreshed, setQuorixTvLastRefreshed] = useState<number>(0);
   const [quorixTvRefreshStatus, setQuorixTvRefreshStatus] = useState<'idle' | 'updated' | 'error'>('idle');
+  const [refreshTimestampVisible, setRefreshTimestampVisible] = useState<boolean>(false);
+  const refreshFadeTimerRef = useRef<number | null>(null);
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
   const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
@@ -829,6 +831,29 @@ export default function Workspace({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [channelDropdownOpen]);
+
+  const activeNewsHeaderRefreshTs = newsHubTab === 'TV' ? quorixTvLastRefreshed : lastRefreshed;
+  useEffect(() => {
+    if (refreshFadeTimerRef.current !== null) {
+      window.clearTimeout(refreshFadeTimerRef.current);
+      refreshFadeTimerRef.current = null;
+    }
+    if (activeNewsHeaderRefreshTs > 0) {
+      setRefreshTimestampVisible(true);
+      refreshFadeTimerRef.current = window.setTimeout(() => {
+        refreshFadeTimerRef.current = null;
+        setRefreshTimestampVisible(false);
+      }, 4000);
+    } else {
+      setRefreshTimestampVisible(false);
+    }
+    return () => {
+      if (refreshFadeTimerRef.current !== null) {
+        window.clearTimeout(refreshFadeTimerRef.current);
+        refreshFadeTimerRef.current = null;
+      }
+    };
+  }, [activeNewsHeaderRefreshTs]);
 
   const handleManualSelectTvVideo = (video: QuorixTvVideo) => {
     browsedChannelOverrideRef.current = false;
@@ -2370,22 +2395,23 @@ export default function Workspace({
               NEWS HUB
             </span>
             <div className="flex items-center gap-3">
-              <span className="text-xs text-zinc-300 font-mono">
-                {newsHubTab === 'TV' && quorixTvLoading ? (
-                  'REFRESHING . . .'
-                ) : newsHubTab === 'TV' && quorixTvRefreshStatus === 'error' ? (
-                  <span className="text-red-400">REFRESH FAILED</span>
-                ) : (
-                  <>
-                    LAST REFRESHED:{' '}
-                    {(newsHubTab === 'TV' ? quorixTvLastRefreshed : lastRefreshed) > 0
-                      ? new Date(newsHubTab === 'TV' ? quorixTvLastRefreshed : lastRefreshed).toLocaleTimeString([], {
-                          hour: 'numeric',
-                          minute: '2-digit',
-                        })
-                      : 'NEVER'}
-                  </>
-                )}
+              <span
+                className={`text-[11px] font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
+                  newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
+                    ? 'text-red-400 opacity-100'
+                    : refreshTimestampVisible && activeNewsHeaderRefreshTs > 0
+                      ? 'text-zinc-400 opacity-100'
+                      : 'text-zinc-400 opacity-0 pointer-events-none'
+                }`}
+              >
+                {newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
+                  ? 'REFRESH FAILED'
+                  : activeNewsHeaderRefreshTs > 0
+                    ? `UPDATED ${new Date(activeNewsHeaderRefreshTs).toLocaleTimeString([], {
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      })}`
+                    : ''}
               </span>
               <button 
                 onClick={() =>
