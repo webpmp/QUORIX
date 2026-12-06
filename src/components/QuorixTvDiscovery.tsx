@@ -32,6 +32,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   onRetry,
 }) => {
   const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
+  const [loadedThumbIds, setLoadedThumbIds] = useState<Record<string, boolean>>({});
 
   if (loading && !channel) {
     return (
@@ -68,9 +69,11 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
     <section>
       {displayedVideos.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-2.5 gap-y-4">
-          {displayedVideos.map((video) => {
+          {displayedVideos.map((video, idx) => {
             const isSelected = selectedVideoId === video.videoId;
             const isLive = video.broadcastStatus === 'live';
+            const isThumbLoaded = Boolean(loadedThumbIds[video.videoId]);
+            const staggerDelayMs = Math.min(idx, 11) * 65;
             const relTime = isLive ? '' : formatRelativePublishedTime(video.publishedAt);
             return (
               <button
@@ -109,7 +112,17 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                       src={video.thumbnailUrl}
                       alt={video.title}
                       loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                      onLoad={() =>
+                        setLoadedThumbIds((prev) =>
+                          prev[video.videoId] ? prev : { ...prev, [video.videoId]: true }
+                        )
+                      }
+                      style={{ transitionDelay: `${staggerDelayMs}ms` }}
+                      className={`w-full h-full object-cover transition-[opacity,transform] duration-[350ms] ease-out motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:scale-100 ${
+                        isThumbLoaded
+                          ? 'opacity-100 scale-100 group-hover:scale-[1.02]'
+                          : 'opacity-0 scale-[0.94]'
+                      }`}
                     />
                   )}
                   {isLive && (
