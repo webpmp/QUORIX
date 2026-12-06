@@ -12,6 +12,8 @@ import ErrorBoundary from './ErrorBoundary';
 import {
   scoreArticleForTicker,
   getActiveTickerGroup,
+  GP_STRONG_ALIASES,
+  normalizeCompanyName,
 } from '../utils/gpNewsRelevance';
 import CorrelationAnalyzerScreen from './CorrelationAnalyzerScreen';
 import { CurrenciesScreen } from './CurrenciesScreen';
@@ -32,7 +34,13 @@ import {
 import NewsPaywallBadge from './NewsPaywallBadge';
 import NewsCard, { cleanHeadline, cleanSummary, formatDisplayTime } from './NewsCard';
 import { NewsSentimentHero } from './NewsSentimentHero';
-import { analyzeDailyMarketSentiment } from '../utils/newsSentiment';
+import {
+  analyzeDailyMarketSentiment,
+  buildTickerSentimentScreen,
+  getPrimarySectorForTicker,
+  type TickerPricePerformance,
+  type TickerSentimentScreenData,
+} from '../utils/newsSentiment';
 import type { NewsHubEtfSignalsResponse } from '../server/sectorRotationService';
 import {
   formatNewsSourceLabel,
@@ -421,6 +429,7 @@ export default function Workspace({
   const [desLoading, setDesLoading] = useState(false);
   const [anrLoading, setAnrLoading] = useState(false);
   const [newsLoading, setNewsLoading] = useState(false);
+  const [newsError, setNewsError] = useState<string | null>(null);
   const [newsArticles, setNewsArticles] = useState<any[]>([]);
   // Dedicated GRAPH PRICE news pool (isolated from newsArticles to support GOOG/GOOGL dual-symbol merge)
   const [gpNewsArticles, setGpNewsArticles] = useState<any[]>([]);
@@ -900,6 +909,11 @@ export default function Workspace({
     }
   };
 
+  const tvFilterKey = activeNewsHubFilterTickers.join(',');
+  useEffect(() => {
+    setSelectedTvVideo(null);
+  }, [tvFilterKey]);
+
   useEffect(() => {
     if (activeScreen !== 'NEWS') {
       setSelectedTvVideo(null);
@@ -1195,6 +1209,7 @@ export default function Workspace({
     // Only show blocking loading state if we have no articles yet
     if (newsArticles.length === 0) {
       setNewsLoading(true);
+    setNewsError(null);
     }
     try {
       const fetchEndpoint = async (tickerSymbol: string, provider?: string) => {
@@ -1469,11 +1484,13 @@ export default function Workspace({
     } catch (err) {
       if (currentRequestId !== newsRequestIdRef.current) return;
       console.error('Failed to load aggregated news:', err);
+      setNewsError('FAILED TO RETRIEVE NEWS HEADLINES. PLEASE RETRY.');
       setNewsArticles([]);
       setGpNewsArticles([]);
     } finally {
       if (currentRequestId === newsRequestIdRef.current) {
         setNewsLoading(false);
+        setHeadlinesReady(true);
       }
     }
   };
@@ -1690,6 +1707,94 @@ export default function Workspace({
     () => analyzeDailyMarketSentiment(generalNewsArticles),
     [generalNewsArticles]
   );
+
+  const [tickerPerformanceMap, setTickerPerformanceMap] = useState<Record<string, TickerPricePerformance | null>>({});
+  const [tickerPerformanceLoading, setTickerPerformanceLoading] = useState<Record<string, boolean>>({});
+  const tickerPerformanceInFlightRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (activeScreen !== 'NEWS' || activeNewsHubFilterTickers.length === 0) return;
+
+    activeNewsHubFilterTickers.forEach((sym) => {
+      if (tickerPerformanceMap[sym] !== undefined || tickerPerformanceInFlightRef.current.has(sym)) return;
+      tickerPerformanceInFlightRef.current.add(sym);
+      setTickerPerformanceLoading((prev) => ({ ...prev, [sym]: true }));
+
+      fetch(`/api/market/history?symbol=${encodeURIComponent(sym)}&interval=hp`, {
+        headers: { Accept: 'application/json' },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((res) => {
+          const rawBars: Array<{ date?: string; timestamp?: number; close?: number }> = Array.isArray(res?.history)
+            ? res.history
+            : [];
+          const sortedBars = [...rawBars]
+            .filter((b) => typeof b?.close === 'number' && Number.isFinite(b.close))
+            .sort((a, b) => {
+              const ta = a.timestamp ?? (a.date ? Date.parse(a.date) : 0);
+              const tb = b.timestamp ?? (b.date ? Date.parse(b.date) : 0);
+              return ta - tb;
+            });
+          const closes = sortedBars.map((b) => b.close as number);
+
+          if (closes.length >= 2) {
+            const last = closes[closes.length - 1];
+            const prev1D = closes[closes.length - 2];
+            const prev5D = closes.length >= 6 ? closes[closes.length - 6] : closes[0];
+            const prev1M = closes.length >= 22 ? closes[closes.length - 22] : closes[0];
+            const calcPct = (curr: number, base: number) =>
+              base > 0 ? ((curr - base) / base) * 100 : null;
+            setTickerPerformanceMap((prev) => ({
+              ...prev,
+              [sym]: {
+                return1D: calcPct(last, prev1D),
+                return5D: calcPct(last, prev5D),
+                return1M: calcPct(last, prev1M),
+              },
+            }));
+          } else {
+            setTickerPerformanceMap((prev) => ({ ...prev, [sym]: null }));
+          }
+        })
+        .catch(() => {
+          setTickerPerformanceMap((prev) => ({ ...prev, [sym]: null }));
+        })
+        .finally(() => {
+          tickerPerformanceInFlightRef.current.delete(sym);
+          setTickerPerformanceLoading((prev) => ({ ...prev, [sym]: false }));
+        });
+    });
+  }, [activeScreen, activeNewsHubFilterTickers]);
+
+  const tickerSentimentScreens = useMemo<TickerSentimentScreenData[]>(() => {
+    if (activeNewsHubFilterTickers.length === 0) return [];
+    return activeNewsHubFilterTickers.map((sym) => {
+      const stockMeta = stocks[sym];
+      const primarySectorName = getPrimarySectorForTicker(sym);
+      const sectorSentiment = primarySectorName
+        ? dailyMarketSentiment.sectors.find((s) => s.name === primarySectorName) || null
+        : null;
+      const tickerArticles = newsArticles.filter((art) => {
+        const companyName = stockMeta?.name;
+        return scoreArticleForTicker(art, sym, companyName) > 0;
+      });
+      return buildTickerSentimentScreen({
+        ticker: sym,
+        companyName: stockMeta?.name || sym,
+        tickerArticles,
+        sectorSentiment,
+        performance: tickerPerformanceMap[sym] ?? null,
+        performanceLoading: Boolean(tickerPerformanceLoading[sym]),
+      });
+    });
+  }, [
+    activeNewsHubFilterTickers,
+    stocks,
+    dailyMarketSentiment.sectors,
+    newsArticles,
+    tickerPerformanceMap,
+    tickerPerformanceLoading,
+  ]);
 
   // Hourly (60-minute) refresh for Daily Market Sentiment news across all sectors.
   // Isolated from ticker-specific searches (e.g. NEWS APPL) and retains last valid data on failure.
@@ -2191,8 +2296,16 @@ export default function Workspace({
                 if (aliases) {
                   aliases.forEach((a) => keywords.add(a));
                 }
+                const strongAliases = GP_STRONG_ALIASES[sym];
+                if (strongAliases) {
+                  strongAliases.forEach((a) => keywords.add(a.toUpperCase()));
+                }
                 const group = getActiveTickerGroup(sym);
                 group.forEach((g) => keywords.add(g.toUpperCase()));
+                const normCompany = normalizeCompanyName(stocks[sym]?.name);
+                if (normCompany && normCompany.length >= 3) {
+                  keywords.add(normCompany.toUpperCase());
+                }
                 const companyFirstWord = (stocks[sym]?.name || '').trim().toUpperCase().split(/\s+/)[0] || '';
                 if (companyFirstWord.length >= 3) {
                   keywords.add(companyFirstWord);
@@ -2229,8 +2342,10 @@ export default function Workspace({
                 channelId: null,
                 videos: matchedVideos,
                 error:
-                  matchedVideos.length === 0
-                    ? `No recent videos matching ${activeNewsHubFilterTickers.join(', ')}.`
+                  matchedVideos.length === 0 &&
+                  !quorixTvLoading &&
+                  (quorixTvBroadcasters.length > 0 || Boolean(quorixTvError))
+                    ? quorixTvError || `No recent videos matching ${activeNewsHubFilterTickers.join(', ')}.`
                     : undefined,
               };
             })();
@@ -2246,7 +2361,7 @@ export default function Workspace({
 
             return (
               <>
-                <div className="sticky top-0 z-20 bg-[#050505] border-b border-[#222] pb-2 mb-3">
+                <div className="sticky -top-4 z-30 -mt-4 pt-4 bg-[#050505] border-b border-[#222] pb-2 mb-3">
                   <div
                     style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
                     className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
@@ -2265,9 +2380,10 @@ export default function Workspace({
                           etfSignals={newsEtfSignals}
                           etfLoading={newsEtfLoading}
                           etfError={newsEtfError}
-                          isLoading={newsEtfLoading && !newsEtfSignals}
+                          isLoading={!headlinesReady || (newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfError)}
                           headlinesReady={headlinesReady}
                           lastRefreshed={lastRefreshed}
+                          tickerScreens={tickerSentimentScreens}
                         />
                       )}
                     </div>
@@ -2343,7 +2459,7 @@ export default function Workspace({
                         <ChevronLeft size={15} />
                       </button>
                       {displayedChannelName && (
-                        <span className="text-[11px] font-mono uppercase tracking-wider text-zinc-300 select-none">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-zinc-300 select-none">
                           {displayedChannelName}
                         </span>
                       )}
@@ -2386,7 +2502,7 @@ export default function Workspace({
                 ) : (
                   <QuorixTvDiscovery
                     channel={filteredChannel}
-                    loading={quorixTvLoading}
+                    loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                     error={quorixTvError}
                     selectedVideoId={null}
                     pageSize={isFilteredMode ? undefined : tvPageSize}
@@ -2408,9 +2524,10 @@ export default function Workspace({
                 etfSignals={newsEtfSignals}
                 etfLoading={newsEtfLoading}
                 etfError={newsEtfError}
-                isLoading={newsEtfLoading && !newsEtfSignals}
+                isLoading={!headlinesReady || (newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfError)}
                 headlinesReady={headlinesReady}
                 lastRefreshed={lastRefreshed}
+                tickerScreens={tickerSentimentScreens}
               />
             </div>
           </div>
@@ -2554,9 +2671,11 @@ export default function Workspace({
               </>
             ) : (
               <div className="text-center py-12 text-zinc-300 text-xs bg-black border border-[#333] rounded font-mono">
-                {activeNewsHubFilterTickers.length > 0
-                  ? `NO RECENT HEADLINES SPECIFICALLY ABOUT ${activeNewsHubFilterTickers.join(', ')}.`
-                  : 'NO RECENT WORLD OR BUSINESS NEWS POPULATED.'}
+                {newsError
+                  ? newsError
+                  : activeNewsHubFilterTickers.length > 0
+                    ? `NO RECENT HEADLINES SPECIFICALLY ABOUT ${activeNewsHubFilterTickers.join(', ')}.`
+                    : 'NO RECENT WORLD OR BUSINESS NEWS POPULATED.'}
               </div>
             )}
           </div>
@@ -3587,6 +3706,11 @@ export default function Workspace({
                     command: 'NEWS',
                     module: 'News Hub',
                     description: 'Live multi-source financial news feed. Filter headlines by ticker by entering a symbol after NEWS (e.g. NEWS NVDA)',
+                  },
+                  {
+                    command: 'QTV',
+                    module: 'QUORIX TV',
+                    description: 'Opens QUORIX TV, displaying financial news videos. Filter videos by company by entering an optional ticker (e.g. QTV AAPL, QTV TSLA, or QTVAAPL).',
                   },
                   {
                     command: 'GP',

@@ -342,9 +342,9 @@ export default function App() {
     if (!rawCommand) return;
     setCommandError(null);
 
-    const qtvMatch = rawCommand.match(/^QTV(?:\s+(.+))?$/i);
+    const qtvMatch = rawCommand.match(/^QTV(?:\s+(.+)|([A-Z0-9.-]{1,10}))?$/i);
     if (qtvMatch) {
-      const rawArgs = (qtvMatch[1] || '').trim();
+      const rawArgs = (qtvMatch[1] || qtvMatch[2] || '').trim();
       const tokens = rawArgs
         ? Array.from(
             new Set(
@@ -449,6 +449,9 @@ export default function App() {
           ? parsed.tickers.map((t) => t.toUpperCase())
           : [ticker];
         setNewsHubFilterTickers(tickersToFilter);
+        if (tickersToFilter.length > 0) {
+          setSelectedTicker(tickersToFilter[0]);
+        }
         setActiveScreen('NEWS');
         setTickerCommandSubmissionSignal({ id: Date.now(), screen: 'NEWS', ticker });
 

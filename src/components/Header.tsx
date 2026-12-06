@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
-import { extractRecognizedCommandPrefix, formatCommandInput, COMMAND_DEFINITIONS } from '../utils/commandParser';
+import { extractRecognizedCommandPrefix, formatCommandInput, getCommandFocusSpacingUpdate, findExactTickerSuggestionIndex, COMMAND_DEFINITIONS } from '../utils/commandParser';
 
 interface HeaderProps {
   currentCommand: string;
@@ -69,6 +69,7 @@ export default function Header({
   const pendingHistorySubmitRef = useRef<boolean>(false);
   const prevCommandRef = useRef<string>(currentCommand);
   const isUserTypingRef = useRef<boolean>(false);
+  const hasExplicitSelectionRef = useRef<boolean>(false);
 
   // Derive recognized command prefix and ticker query
   const commandTickerInfo = useMemo(() => {
@@ -119,7 +120,11 @@ export default function Header({
 
           setSuggestions(filtered);
           setIsSuggestionsOpen(filtered.length > 0);
-          setHighlightedSuggestionIndex(-1);
+          if (!hasExplicitSelectionRef.current) {
+            setHighlightedSuggestionIndex(
+              findExactTickerSuggestionIndex(filtered, q)
+            );
+          }
         } else {
           setSuggestions([]);
           setIsSuggestionsOpen(false);
@@ -400,12 +405,41 @@ export default function Header({
                 value={currentCommand}
                 onChange={(e) => {
                   isUserTypingRef.current = true;
-                  onCommandChange(e.target.value.toUpperCase());
+                  hasExplicitSelectionRef.current = false;
+                  const nextRaw = e.target.value.toUpperCase();
+                  const isDeletion = nextRaw.length < currentCommand.length;
+                  const update = !isDeletion
+                    ? getCommandFocusSpacingUpdate(nextRaw)
+                    : null;
+                  if (update) {
+                    onCommandChange(update.nextValue);
+                    requestAnimationFrame(() => {
+                      inputRef.current?.setSelectionRange(
+                        update.cursorPosition,
+                        update.cursorPosition
+                      );
+                    });
+                  } else {
+                    onCommandChange(nextRaw);
+                  }
+                }}
+                onFocus={() => {
+                  const update = getCommandFocusSpacingUpdate(currentCommand);
+                  if (update) {
+                    onCommandChange(update.nextValue);
+                    requestAnimationFrame(() => {
+                      inputRef.current?.setSelectionRange(
+                        update.cursorPosition,
+                        update.cursorPosition
+                      );
+                    });
+                  }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowDown') {
                     if (suggestions.length > 0) {
                       e.preventDefault();
+                      hasExplicitSelectionRef.current = true;
                       if (!isSuggestionsOpen) {
                         setIsSuggestionsOpen(true);
                         setHighlightedSuggestionIndex(0);
@@ -418,6 +452,7 @@ export default function Header({
                   } else if (e.key === 'ArrowUp') {
                     if (suggestions.length > 0) {
                       e.preventDefault();
+                      hasExplicitSelectionRef.current = true;
                       if (!isSuggestionsOpen) {
                         setIsSuggestionsOpen(true);
                         setHighlightedSuggestionIndex(suggestions.length - 1);
@@ -489,7 +524,10 @@ export default function Header({
                     role="option"
                     aria-selected={isHighlighted}
                     onClick={() => handleSelectSuggestion(opt)}
-                    onMouseEnter={() => setHighlightedSuggestionIndex(idx)}
+                    onMouseEnter={() => {
+                      hasExplicitSelectionRef.current = true;
+                      setHighlightedSuggestionIndex(idx);
+                    }}
                     className={`w-full text-left px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors font-mono ${
                       isHighlighted ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1a1a1a]'
                     }`}

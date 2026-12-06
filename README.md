@@ -62,6 +62,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | --- | --- | --- |
 | `ASK` | Ask QUORIX | AI financial and macro analyst with Search Grounding |
 | `NEWS` | News Hub | Multi-source real-time financial news stream |
+| `QTV [TICKER]` | QUORIX TV | Opens QUORIX TV, optionally filtering videos by ticker |
 | `GP` | Graph Price | Interactive OHLCV charts, technical studies, and insider ownership reports |
 | `CORR` | Correlation Analyzer | Cross-asset correlation matrix and overlapping exposure analysis |
 | `PRM` | Portfolio Risk Monitor | Portfolio exposure, concentration, and downside risk stress-testing |
@@ -86,6 +87,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
   - `ANR GOOG` sets the active ticker to Alphabet and displays Analyst Recommendations.
   - `POLY TSLA` sets the active ticker to Tesla and displays related prediction markets.
 - **Subcommands with Arguments**:
+  - `QTV [TICKER]` (e.g., `QTV`, `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) opens QUORIX TV, optionally filtering financial news videos by ticker (supports both spaced and unspaced syntax).
   - `CON [politician name]` (e.g., `CON Pelosi`, `CON Nancy Pelosi`, `CON Schumer`) directly opens the Institutional Activity Monitor to its `CONGRESS` tab and filters congressional trading records by politician name.
 - **Command Without Ticker**: Submitting a screen code alone inherits the current global active ticker:
   - Submitting `GP` while Meta is active displays Graph Price for Meta.

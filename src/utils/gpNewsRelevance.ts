@@ -150,7 +150,7 @@ export function scoreArticleForTicker(
   companyNameFromStock?: string
 ): 0 | 1 | 2 {
   const title = item.title || "";
-  const content = item.content || "";
+  const content = item.content || (item as { summary?: string }).summary || "";
   const source = item.source || "";
 
   // 1. Drop syndicated market reports immediately

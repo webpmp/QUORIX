@@ -266,6 +266,7 @@ const TICKER_SECTOR_MAP: ReadonlyMap<string, string[]> = new Map([
   ['AAPL', ['TECHNOLOGY']], ['MSFT', ['TECHNOLOGY']], ['ORCL', ['TECHNOLOGY']], ['CRM', ['TECHNOLOGY']], ['IBM', ['TECHNOLOGY']],
   ['XLK', ['TECHNOLOGY']], ['VGT', ['TECHNOLOGY']], ['QQQ', ['TECHNOLOGY']],
   ['NVDA', ['SEMICONDUCTORS', 'AI']], ['AMD', ['SEMICONDUCTORS']], ['AVGO', ['SEMICONDUCTORS']], ['TSM', ['SEMICONDUCTORS']], ['QCOM', ['SEMICONDUCTORS']], ['SOXX', ['SEMICONDUCTORS']], ['SMH', ['SEMICONDUCTORS']],
+  ['ANT', ['AI']],
   ['JPM', ['FINANCIALS']], ['GS', ['FINANCIALS']], ['BAC', ['FINANCIALS']], ['C', ['FINANCIALS']], ['MS', ['FINANCIALS']], ['WFC', ['FINANCIALS']], ['BLK', ['FINANCIALS']], ['SCHW', ['FINANCIALS']], ['V', ['FINANCIALS']], ['MA', ['FINANCIALS']], ['AXP', ['FINANCIALS']], ['XLF', ['FINANCIALS']],
   ['GLD', ['COMMODITIES']], ['SLV', ['COMMODITIES']], ['PDBC', ['COMMODITIES']], ['DBC', ['COMMODITIES']], ['GSG', ['COMMODITIES']], ['COMT', ['COMMODITIES']], ['FCX', ['COMMODITIES', 'MATERIALS']], ['NEM', ['COMMODITIES', 'MATERIALS']],
   ['LLY', ['HEALTHCARE']], ['JNJ', ['HEALTHCARE']], ['UNH', ['HEALTHCARE']], ['ABBV', ['HEALTHCARE']], ['MRK', ['HEALTHCARE']], ['XLV', ['HEALTHCARE']],
@@ -708,6 +709,96 @@ export function computeEtfScore(etfSignal: EtfSignalInput | null | undefined): n
   else if (etfSignal.confirmation === 'DIVERGING') confAdj = -3;
 
   return Math.round(clamp(baseScore + rsAdj + confAdj, 0, 100));
+}
+
+export function getPrimarySectorForTicker(ticker: string): string | null {
+  const sym = String(ticker || '').toUpperCase().trim();
+  if (!sym) return null;
+  const mapped = TICKER_SECTOR_MAP.get(sym);
+  return mapped && mapped.length > 0 ? mapped[0] : null;
+}
+
+export interface TickerPricePerformance {
+  return1D: number | null;
+  return5D: number | null;
+  return1M: number | null;
+}
+
+export interface TickerSentimentScreenData {
+  ticker: string;
+  companyName: string;
+  sectorName: string | null;
+  classification: 'BULLISH' | 'NEUTRAL' | 'BEARISH' | 'INSUFFICIENT DATA';
+  score: number | null;
+  headlinePoints: HeadlineSentimentPoint[];
+  pullQuote: SectorPullQuote | null;
+  performance: TickerPricePerformance | null;
+  performanceLoading?: boolean;
+}
+
+export function buildTickerSentimentScreen(params: {
+  ticker: string;
+  companyName?: string;
+  tickerArticles: NewsItem[];
+  sectorSentiment: SectorSentimentIndicator | null;
+  performance: TickerPricePerformance | null;
+  performanceLoading?: boolean;
+}): TickerSentimentScreenData {
+  const sym = params.ticker.toUpperCase().trim();
+  const sectorName = params.sectorSentiment?.name ?? getPrimarySectorForTicker(sym);
+  const analyzed = analyzeDailyMarketSentiment(params.tickerArticles);
+
+  // Use the non-headline price-performance sentiment methodology
+  const perf = params.performance;
+  const priceScore = perf
+    ? computeEtfScore({
+        primary: {
+          return1D: perf.return1D,
+          return5D: perf.return5D,
+          return1M: perf.return1M,
+          rs1D: null,
+          rs5D: null,
+          rs1M: null,
+        },
+        confirmation: 'UNAVAILABLE',
+      })
+    : null;
+
+  let classification: TickerSentimentScreenData['classification'] = 'INSUFFICIENT DATA';
+  let score: number | null = null;
+
+  if (priceScore !== null) {
+    score = clamp(Math.round(priceScore), 0, 100);
+    if (score >= 58) classification = 'BULLISH';
+    else if (score <= 42) classification = 'BEARISH';
+    else classification = 'NEUTRAL';
+  }
+
+  // Pick featured article from ticker-specific news first, falling back to sector pullQuote
+  const tickerPullQuote =
+    analyzed.sectors.find((s) => s.pullQuote)?.pullQuote ||
+    (params.tickerArticles.length > 0
+      ? {
+          text: params.tickerArticles[0].title,
+          isHeadlineOnly: true,
+          source: params.tickerArticles[0].source || '',
+          time: params.tickerArticles[0].time || '',
+          publishedAt: params.tickerArticles[0].publishedAt,
+          url: params.tickerArticles[0].url,
+        }
+      : null);
+
+  return {
+    ticker: sym,
+    companyName: (params.companyName || sym).toUpperCase(),
+    sectorName,
+    classification,
+    score,
+    headlinePoints: analyzed.headlinePoints,
+    pullQuote: tickerPullQuote,
+    performance: params.performance,
+    performanceLoading: params.performanceLoading,
+  };
 }
 
 export function computeCompositeSentiment(

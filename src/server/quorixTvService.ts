@@ -31,6 +31,7 @@ interface BroadcasterConfig {
   name: string;
   handle: string;
   channelUrl: string;
+  channelId?: string;
 }
 
 const BROADCASTERS: BroadcasterConfig[] = [
@@ -39,18 +40,84 @@ const BROADCASTERS: BroadcasterConfig[] = [
     name: 'Bloomberg Television',
     handle: 'markets',
     channelUrl: 'https://www.youtube.com/@markets',
+    channelId: 'UCIALMKvObZNtJ6AmdCLP7Lg',
+  },
+  {
+    id: 'cnbc-television',
+    name: 'CNBC Television',
+    handle: 'CNBCtelevision',
+    channelUrl: 'https://www.youtube.com/channel/UCrp_UI8XtuYfpiqluWLD7Lw',
+    channelId: 'UCrp_UI8XtuYfpiqluWLD7Lw',
   },
   {
     id: 'yahoo-finance',
     name: 'Yahoo Finance',
     handle: 'YahooFinance',
     channelUrl: 'https://www.youtube.com/@YahooFinance',
+    channelId: 'UCEAZeUIeJs0IjQiqTCdVSIg',
   },
   {
     id: 'schwab-network',
     name: 'Schwab Network',
     handle: 'SchwabNetwork',
     channelUrl: 'https://www.youtube.com/@SchwabNetwork',
+    channelId: 'UCqoSrYgusd8ZddtMoWhjHYA',
+  },
+  {
+    id: 'bloomberg-tech',
+    name: 'Bloomberg Tech',
+    handle: 'BloombergTechnology',
+    channelUrl: 'https://www.youtube.com/channel/UCrM7B7SL_g1edFOnmj-SDKg',
+    channelId: 'UCrM7B7SL_g1edFOnmj-SDKg',
+  },
+  {
+    id: 'investors-business-daily',
+    name: "Investor's Business Daily",
+    handle: 'InvestorsBusinessDaily',
+    channelUrl: 'https://www.youtube.com/channel/UC-eI-1B6GTB374jPK2Oewyw',
+    channelId: 'UC-eI-1B6GTB374jPK2Oewyw',
+  },
+  {
+    id: 'the-wall-street-journal',
+    name: 'The Wall Street Journal',
+    handle: 'wsj',
+    channelUrl: 'https://www.youtube.com/channel/UCK7tptUDHh-RYDsdxO1-5QQ',
+    channelId: 'UCK7tptUDHh-RYDsdxO1-5QQ',
+  },
+  {
+    id: 'wsj-news',
+    name: 'WSJ News',
+    handle: 'WSJNews',
+    channelUrl: 'https://www.youtube.com/channel/UCMliswJ7oukCeW35GSayhRA',
+    channelId: 'UCMliswJ7oukCeW35GSayhRA',
+  },
+  {
+    id: 'financial-times',
+    name: 'Financial Times',
+    handle: 'FinancialTimes',
+    channelUrl: 'https://www.youtube.com/channel/UCoUxsWakJucWg46KW5RsvPw',
+    channelId: 'UCoUxsWakJucWg46KW5RsvPw',
+  },
+  {
+    id: 'fox-business',
+    name: 'Fox Business',
+    handle: 'FoxBusiness',
+    channelUrl: 'https://www.youtube.com/channel/UCCXoCcu9Rp7NPbTzIvogpZg',
+    channelId: 'UCCXoCcu9Rp7NPbTzIvogpZg',
+  },
+  {
+    id: 'cnbc-international',
+    name: 'CNBC International',
+    handle: 'CNBCi',
+    channelUrl: 'https://www.youtube.com/channel/UCo7a6riBFJ3tkeHjvkXPn1g',
+    channelId: 'UCo7a6riBFJ3tkeHjvkXPn1g',
+  },
+  {
+    id: 'cnbc-international-live',
+    name: 'CNBC International Live',
+    handle: 'CNBCInternationalLive',
+    channelUrl: 'https://www.youtube.com/channel/UCF8HUTbUwPKh2Q-KpGOCVGw',
+    channelId: 'UCF8HUTbUwPKh2Q-KpGOCVGw',
   },
   {
     id: 'cnbc-tv18',
@@ -106,7 +173,7 @@ function normalizeEntries(rawEntries: unknown): Record<string, unknown>[] {
 async function fetchBroadcasterVideos(
   broadcaster: BroadcasterConfig
 ): Promise<QuorixTvBroadcasterSection> {
-  const channelId = await resolveChannelId(broadcaster.handle);
+  const channelId = broadcaster.channelId || (await resolveChannelId(broadcaster.handle));
   if (!channelId) {
     return {
       ...broadcaster,
@@ -137,6 +204,38 @@ async function fetchBroadcasterVideos(
     };
     const entries = normalizeEntries(parsed?.feed?.entry);
 
+function isShortsOrPortraitEntry(
+  entry: Record<string, unknown>,
+  mediaThumb: Record<string, unknown> | undefined,
+  title: string
+): boolean {
+  // 1. Check link href for /shorts/
+  const rawLink = entry.link;
+  const links = Array.isArray(rawLink) ? rawLink : rawLink ? [rawLink] : [];
+  for (const l of links) {
+    if (typeof l === 'object' && l !== null) {
+      const href = (l as Record<string, unknown>)['@_href'];
+      if (typeof href === 'string' && /\/shorts\//i.test(href)) {
+        return true;
+      }
+    }
+  }
+
+  // 2. Check #shorts tag in title
+  if (/#shorts?\b/i.test(title)) {
+    return true;
+  }
+
+  // 3. Check explicit thumbnail dimensions when both are provided (exclude portrait or square: width <= height)
+  const w = Number(mediaThumb?.['@_width']);
+  const h = Number(mediaThumb?.['@_height']);
+  if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0 && w <= h) {
+    return true;
+  }
+
+  return false;
+}
+
     const videos: QuorixTvVideo[] = [];
     for (const entry of entries) {
       const videoId = typeof entry['yt:videoId'] === 'string' ? entry['yt:videoId'].trim() : '';
@@ -146,6 +245,7 @@ async function fetchBroadcasterVideos(
 
       const mediaGroup = entry['media:group'] as Record<string, unknown> | undefined;
       const mediaThumb = mediaGroup?.['media:thumbnail'] as Record<string, unknown> | undefined;
+      if (isShortsOrPortraitEntry(entry, mediaThumb, title)) continue;
       const thumbnailUrl =
         (typeof mediaThumb?.['@_url'] === 'string' && mediaThumb['@_url'].trim()) ||
         `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;

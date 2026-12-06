@@ -9,6 +9,7 @@ import {
   type DailyMarketSentimentResult,
   type HeadlineSentiment,
   type SentimentConfidence,
+  type TickerSentimentScreenData,
 } from '../utils/newsSentiment';
 import type { NewsHubEtfSignalsResponse } from '../server/sectorRotationService';
 import morningImg from '../assets/wall-street/morning.jpg';
@@ -26,6 +27,7 @@ interface NewsSentimentHeroProps {
   isLoading: boolean;
   headlinesReady?: boolean;
   lastRefreshed: number;
+  tickerScreens?: TickerSentimentScreenData[];
 }
 
 type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'evening';
@@ -123,12 +125,14 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   etfError = false,
   isLoading,
   headlinesReady = true,
+  tickerScreens = [],
 }) => {
   const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [manualPauseUntil, setManualPauseUntil] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
+  const [isSvgReady, setIsSvgReady] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
   );
@@ -136,6 +140,49 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const carouselRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const sectors = sentiment.sectors || [];
+
+  const tickersBySector = new Map<string, TickerSentimentScreenData[]>();
+  const unmappedTickers: TickerSentimentScreenData[] = [];
+  for (const t of tickerScreens) {
+    if (t.sectorName && sectors.some((s) => s.name === t.sectorName)) {
+      const list = tickersBySector.get(t.sectorName) || [];
+      list.push(t);
+      tickersBySector.set(t.sectorName, list);
+    } else {
+      unmappedTickers.push(t);
+    }
+  }
+
+  const rotationItems: Array<
+    | { kind: 'ticker'; data: TickerSentimentScreenData }
+    | { kind: 'sector'; data: (typeof sectors)[number] }
+  > = [];
+  for (const sec of sectors) {
+    const matchingTickers = tickersBySector.get(sec.name);
+    if (matchingTickers && matchingTickers.length > 0) {
+      for (const t of matchingTickers) {
+        rotationItems.push({ kind: 'ticker', data: t });
+      }
+    } else {
+      rotationItems.push({ kind: 'sector', data: sec });
+    }
+  }
+  for (const t of unmappedTickers) {
+    rotationItems.push({ kind: 'ticker', data: t });
+  }
+
+  const tickerKey = tickerScreens.map((t) => t.ticker).join(',');
+  useEffect(() => {
+    if (tickerScreens.length === 0) {
+      setActiveSectorIndex(0);
+      return;
+    }
+    const firstTicker = tickerScreens[0].ticker;
+    const firstIdx = rotationItems.findIndex(
+      (item) => item.kind === 'ticker' && item.data.ticker === firstTicker
+    );
+    setActiveSectorIndex(firstIdx >= 0 ? firstIdx : 0);
+  }, [tickerKey, sectors.length]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -160,13 +207,13 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   }, []);
 
   useEffect(() => {
-    if (sectors.length === 0 || activeSectorIndex >= sectors.length) {
+    if (rotationItems.length === 0 || activeSectorIndex >= rotationItems.length) {
       setActiveSectorIndex(0);
     }
-  }, [sectors.length, activeSectorIndex]);
+  }, [rotationItems.length, activeSectorIndex]);
 
   useEffect(() => {
-    if (isLoading || sectors.length <= 1 || isHovered) {
+    if (isLoading || !isSvgReady || rotationItems.length <= 1 || isHovered) {
       return;
     }
 
@@ -178,16 +225,16 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
       if (!prefersReducedMotion) {
         setIsTransitioning(true);
         window.setTimeout(() => {
-          setActiveSectorIndex((prev) => (prev + 1) % sectors.length);
+          setActiveSectorIndex((prev) => (prev + 1) % rotationItems.length);
           setIsTransitioning(false);
         }, 180);
       } else {
-        setActiveSectorIndex((prev) => (prev + 1) % sectors.length);
+        setActiveSectorIndex((prev) => (prev + 1) % rotationItems.length);
       }
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [isLoading, sectors.length, isHovered, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
+  }, [isLoading, isSvgReady, rotationItems.length, isHovered, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
 
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
@@ -213,8 +260,16 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [activeSectorIndex, prefersReducedMotion]);
 
-  const handleSelectSector = (idx: number) => {
+  const handleSelectSector = (carouselIdx: number) => {
     setManualPauseUntil(Date.now() + MANUAL_PAUSE_MS);
+    const clickedSector = sectors[carouselIdx];
+    if (!clickedSector) return;
+    const targetIdx = rotationItems.findIndex((item) =>
+      item.kind === 'sector'
+        ? item.data.name === clickedSector.name
+        : item.data.sectorName === clickedSector.name
+    );
+    const idx = targetIdx >= 0 ? targetIdx : 0;
     if (idx === activeSectorIndex) return;
     if (!prefersReducedMotion) {
       setIsTransitioning(true);
@@ -257,23 +312,82 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
     }
   };
 
-  const activeSector = sectors[activeSectorIndex] || null;
-  const activeSectorName = activeSector?.name || 'BROAD MARKET';
-  const hasProxyDefined = SECTORS_WITH_ETF_PROXY.has(activeSectorName);
+  const activeRotationItem = rotationItems[activeSectorIndex] || null;
+  const activeTickerScreen = activeRotationItem?.kind === 'ticker' ? activeRotationItem.data : null;
+  const activeSector = activeRotationItem?.kind === 'sector' ? activeRotationItem.data : null;
+  const activeItemKey = activeTickerScreen
+    ? `ticker:${activeTickerScreen.ticker}`
+    : `sector:${activeSector?.name || 'BROAD MARKET'}`;
+  const activeItemKeyRef = useRef(activeItemKey);
+  activeItemKeyRef.current = activeItemKey;
+  const activeSectorName = activeTickerScreen
+    ? activeTickerScreen.sectorName || ''
+    : activeSector?.name || 'BROAD MARKET';
+  const displayEntityName = activeTickerScreen ? activeTickerScreen.companyName : activeSectorName;
+  const hasProxyDefined = !activeTickerScreen && SECTORS_WITH_ETF_PROXY.has(activeSectorName);
   const activeEtfSignal = hasProxyDefined ? etfSignals?.signals?.[activeSectorName] || null : null;
 
-  const points = activeSector ? activeSector.headlinePoints : sentiment.headlinePoints || [];
+  const rawPoints = activeTickerScreen
+    ? activeTickerScreen.headlinePoints
+    : activeSector
+      ? activeSector.headlinePoints
+      : sentiment.headlinePoints || [];
+  const points =
+    rawPoints.length > 0
+      ? rawPoints
+      : activeTickerScreen?.performance
+        ? ([
+            { label: '1D', val: activeTickerScreen.performance.return1D },
+            { label: '5D', val: activeTickerScreen.performance.return5D },
+            { label: '1M', val: activeTickerScreen.performance.return1M },
+          ]
+            .filter((d): d is { label: string; val: number } => d.val !== null && Number.isFinite(d.val))
+            .map((d) => ({
+              id: `${activeTickerScreen.ticker}-${d.label}`,
+              title: `${activeTickerScreen.ticker} ${d.label}: ${d.val >= 0 ? '+' : ''}${d.val.toFixed(2)}%`,
+              sentiment: (d.val > 0.25 ? 'positive' : d.val < -0.25 ? 'negative' : 'neutral') as HeadlineSentiment,
+              rawScore: Math.max(-3, Math.min(3, d.val / 3)),
+            })))
+        : [];
   const chartPoints = points;
+
+  useEffect(() => {
+    if (!headlinesReady) {
+      setIsSvgReady(false);
+      return;
+    }
+    if (points.length === 0 || prefersReducedMotion) {
+      setIsSvgReady(true);
+      return;
+    }
+    setIsSvgReady(false);
+  }, [activeItemKey, headlinesReady, points.length, prefersReducedMotion]);
 
   const activeNewsScore = activeSector ? activeSector.score : sentiment.score;
   const activeConfidence: SentimentConfidence = activeSector?.confidence || 'INSUFFICIENT';
-  const composite = computeCompositeSentiment(activeEtfSignal, activeNewsScore, activeConfidence);
+  const composite = activeTickerScreen
+    ? {
+        classification: activeTickerScreen.classification,
+        score: activeTickerScreen.score,
+        etfScore: null,
+        newsScore: activeTickerScreen.score,
+        etfWeight: 0,
+        newsWeight: 1,
+        confidence: activeTickerScreen.score !== null ? ('MODERATE' as const) : ('INSUFFICIENT' as const),
+        confidenceReason: activeTickerScreen.score !== null
+          ? 'Ticker-specific news headline sentiment'
+          : 'Insufficient ticker-specific news',
+        disagreement: false,
+      }
+    : computeCompositeSentiment(activeEtfSignal, activeNewsScore, activeConfidence);
   const activeTimeframe = activeSector ? activeSector.timeframeLabel : sentiment.timeframeLabel;
   const posCount = activeSector ? activeSector.positiveCount : sentiment.positiveCount;
   const neuCount = activeSector ? activeSector.neutralCount : sentiment.neutralCount;
   const negCount = activeSector ? activeSector.negativeCount : sentiment.negativeCount;
   const uniqueCount = activeSector ? activeSector.articleCount : sentiment.uniqueClusterCount;
-  const pullQuote = activeSector?.pullQuote || null;
+  const pullQuote = activeTickerScreen
+    ? activeTickerScreen.pullQuote
+    : activeSector?.pullQuote || null;
   const etNow = getEasternTimeComponents();
   const isWeekend = etNow.dayOfWeek === 0 || etNow.dayOfWeek === 6;
   const isHolidayBg = isUSMarketHoliday(etNow.year, etNow.month, etNow.day);
@@ -377,7 +491,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
         {isLoading ? (
           <div className="h-[180px] flex items-center justify-center text-xs text-zinc-200 tracking-wider bg-[#06080c]/60 rounded">
-            CALCULATING MARKET SENTIMENT FROM ETF PERFORMANCE...
+            CALCULATING MARKET SENTIMENT...
           </div>
         ) : (
           <div className="space-y-4">
@@ -391,52 +505,39 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
             >
               {/* Left 2/3: Sentiment Information */}
               <div className="md:col-span-8 space-y-2.5">
-                {/* 1. Sector Name + Classification + Score (left-aligned with 16px inset) */}
-                <div className="pl-4">
-                  <TerminalTooltip
-                  title="SENTIMENT METHODOLOGY"
-                  content={methodologyTooltipContent}
-                  maxWidth={340}
-                  ariaText="Sentiment methodology and current calculation details"
-                >
-                  <div
-                    tabIndex={0}
-                    className="inline-flex flex-wrap items-baseline gap-2.5 cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
-                  >
+                {/* 1. Sector/Ticker Name + Classification (stationary single-line header) */}
+                <div className="pl-4 min-h-[28px] flex items-center">
+                  <div className="inline-flex flex-nowrap items-baseline gap-2.5 max-w-full whitespace-nowrap">
                     <span className="text-sm md:text-base font-bold tracking-wider text-zinc-200 uppercase">
-                      {activeSectorName}
+                      {displayEntityName}
                     </span>
                     <span
-                      className={`text-sm md:text-base font-bold tracking-widest uppercase ${getClassificationCls(
+                      className={`text-sm md:text-base font-bold tracking-widest uppercase whitespace-nowrap shrink-0 ${getClassificationCls(
                         composite.classification
                       )}`}
                     >
                       {composite.classification}
                     </span>
-                    {composite.score !== null && (
-                      <span className="text-sm text-zinc-200 font-bold tabular-nums">
-                        {composite.score}
-                        <span className="text-zinc-400 font-normal">/100</span>
-                      </span>
-                    )}
                   </div>
-                  </TerminalTooltip>
                 </div>
 
                 {/* 2. Sentiment Visualization */}
-                {!sentiment.isInsufficientData && (
-                  <div>
+                <div>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] text-zinc-400 tracking-wider uppercase [writing-mode:vertical-rl] rotate-180 shrink-0">
                       SENTIMENT
                     </span>
-                    {!headlinesReady || points.length === 0 ? (
+                    {!headlinesReady ? (
                       <div
                         className="w-full h-[100px] md:h-[110px] flex items-center justify-center"
                         role="status"
-                        aria-label={`Loading sentiment chart for ${activeSectorName}`}
+                        aria-label={`Loading sentiment chart for ${displayEntityName}`}
                       >
                         <div className="w-5 h-5 border-2 border-[#ff9900]/25 border-t-[#ff9900] rounded-full animate-spin" />
+                      </div>
+                    ) : points.length === 0 ? (
+                      <div className="w-full h-[100px] md:h-[110px] flex items-center justify-center text-[11px] text-zinc-500 tracking-wider uppercase">
+                        INSUFFICIENT DATA
                       </div>
                     ) : (
                     <svg
@@ -454,15 +555,20 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                               to { width: ${chartWidth}px; }
                             }
                           `}</style>
-                          <clipPath id={`sentiment-reveal-${activeSectorIndex}`}>
+                          <clipPath id={`sentiment-reveal-${activeSectorIndex}-${displayEntityName.replace(/[^a-zA-Z0-9_-]/g, '_')}`}>
                             <rect
-                              key={`clip-${activeSectorName}`}
+                              key={`clip-${activeItemKey}`}
                               x="0"
                               y="0"
                               width={chartWidth}
                               height={chartHeight}
                               style={{
                                 animation: 'quorixChartReveal 1.2s linear forwards',
+                              }}
+                              onAnimationEnd={() => {
+                                if (activeItemKeyRef.current === activeItemKey) {
+                                  setIsSvgReady(true);
+                                }
                               }}
                             />
                           </clipPath>
@@ -488,7 +594,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         clipPath={
                           prefersReducedMotion
                             ? undefined
-                            : `url(#sentiment-reveal-${activeSectorIndex})`
+                            : `url(#sentiment-reveal-${activeSectorIndex}-${displayEntityName.replace(/[^a-zA-Z0-9_-]/g, '_')})`
                         }
                       >
                         <line
@@ -547,14 +653,65 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     )}
                   </div>
                 </div>
-                )}
 
                 {/* Shared alignment wrapper for ETF performance */}
                 <div className="pl-4 space-y-2">
 
-                  {/* 3. ETF Market Performance Details */}
+                  {/* 3. ETF or Ticker Market Performance Details */}
                   <div>
-                {!hasProxyDefined ? (
+                {activeTickerScreen ? (
+                  activeTickerScreen.performanceLoading && !activeTickerScreen.performance ? (
+                    <div className="text-[11px] text-zinc-400">LOADING TICKER DATA...</div>
+                  ) : activeTickerScreen.performance ? (
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="text-[11px] font-bold text-zinc-300 uppercase">
+                        {activeTickerScreen.ticker}
+                      </span>
+                      <div className="flex items-center gap-4 text-xs">
+                        <div>
+                          <span className="text-[10px] text-zinc-500 mr-1">1D</span>
+                          <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return1D)}`}>
+                            {formatPct(activeTickerScreen.performance.return1D)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-zinc-500 mr-1">5D</span>
+                          <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return5D)}`}>
+                            {formatPct(activeTickerScreen.performance.return5D)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-zinc-500 mr-1">1M</span>
+                          <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return1M)}`}>
+                            {formatPct(activeTickerScreen.performance.return1M)}
+                          </span>
+                        </div>
+                        {composite.score !== null && (
+                          <TerminalTooltip
+                            title="SENTIMENT METHODOLOGY"
+                            content={methodologyTooltipContent}
+                            maxWidth={340}
+                            ariaText="Sentiment methodology and current calculation details"
+                          >
+                            <div
+                              tabIndex={0}
+                              className="cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
+                            >
+                              <span className="text-[10px] text-zinc-500 mr-1">DMS:</span>
+                              <span className="font-bold tabular-nums text-zinc-200">
+                                {composite.score}/100
+                              </span>
+                            </div>
+                          </TerminalTooltip>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-zinc-400">
+                      {activeTickerScreen.ticker} PRICE DATA UNAVAILABLE.
+                    </div>
+                  )
+                ) : !hasProxyDefined ? (
                   <div className="text-[11px] text-zinc-400">
                     NO DIRECT ETF PROXY FOR THIS THEME.
                   </div>
@@ -587,6 +744,24 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           {formatPct(activeEtfSignal.primary.return1M)}
                         </span>
                       </div>
+                      {composite.score !== null && (
+                        <TerminalTooltip
+                          title="SENTIMENT METHODOLOGY"
+                          content={methodologyTooltipContent}
+                          maxWidth={340}
+                          ariaText="Sentiment methodology and current calculation details"
+                        >
+                          <div
+                            tabIndex={0}
+                            className="cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
+                          >
+                            <span className="text-[10px] text-zinc-500 mr-1">DMS:</span>
+                            <span className="font-bold tabular-nums text-zinc-200">
+                              {composite.score}/100
+                            </span>
+                          </div>
+                        </TerminalTooltip>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -626,7 +801,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         </div>
                       )}
                       <p
-                        className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)] line-clamp-4"
+                        className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
                         style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
                       >
                         {pullQuote.url ? (
@@ -635,18 +810,22 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                             target="_blank"
                             rel="noopener noreferrer"
                             aria-label={`Read original article: ${pullQuote.text}`}
-                            className="block cursor-pointer no-underline text-inherit"
+                            className="flex items-end gap-1.5 cursor-pointer no-underline text-inherit group"
                           >
-                            {formatQuoteWithPunctuation(pullQuote.text)}
+                            <span className="line-clamp-4 flex-1 min-w-0">
+                              {formatQuoteWithPunctuation(pullQuote.text)}
+                            </span>
                             <span
                               aria-hidden="true"
-                              className="ml-1.5 inline-block text-xl leading-none text-[#38bdf8] hover:text-[#7dd3fc] transition-colors font-mono align-baseline"
+                              className="shrink-0 text-xl leading-none text-[#38bdf8] group-hover:text-[#7dd3fc] transition-colors font-mono pb-0.5"
                             >
                               →
                             </span>
                           </a>
                         ) : (
-                          formatQuoteWithPunctuation(pullQuote.text)
+                          <span className="line-clamp-4 block">
+                            {formatQuoteWithPunctuation(pullQuote.text)}
+                          </span>
                         )}
                       </p>
                     </div>
@@ -677,7 +856,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                   style={{ scrollbarWidth: 'none' }}
                 >
                   {sectors.map((sec, idx) => {
-                    const isSelected = idx === activeSectorIndex;
+                    const isSelected = sec.name === activeSectorName;
                     const secHasProxy = SECTORS_WITH_ETF_PROXY.has(sec.name);
                     const secEtfSignal = secHasProxy ? etfSignals?.signals?.[sec.name] || null : null;
                     const secComposite = computeCompositeSentiment(

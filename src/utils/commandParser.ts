@@ -128,6 +128,40 @@ export function formatCommandInput(codeOrPhrase: string): string {
   return `${trimmed} `;
 }
 
+/**
+ * When a terminal input containing a bare recognized command (no trailing space)
+ * is focused, returns the command with a single trailing space and the cursor
+ * position immediately after that space. Returns null if no change is needed.
+ */
+export function getCommandFocusSpacingUpdate(
+  rawInput: string
+): { nextValue: string; cursorPosition: number } | null {
+  const prefixMatch = extractRecognizedCommandPrefix(rawInput);
+  if (!prefixMatch || !prefixMatch.isMatch) return null;
+  if (prefixMatch.remainder.length > 0) return null;
+
+  const nextValue = `${prefixMatch.prefix} `;
+  return {
+    nextValue,
+    cursorPosition: nextValue.length,
+  };
+}
+
+/**
+ * Returns the index of the autocomplete suggestion whose symbol exactly matches
+ * the normalized ticker query, or -1 if no exact match exists.
+ */
+export function findExactTickerSuggestionIndex(
+  suggestions: readonly { symbol: string }[],
+  rawQuery: string
+): number {
+  const normalizedQuery = (rawQuery || '').trim().toUpperCase();
+  if (!normalizedQuery) return -1;
+  return suggestions.findIndex(
+    (item) => (item.symbol || '').trim().toUpperCase() === normalizedQuery
+  );
+}
+
 export function parseCommandLineInput(rawInput: string): ParsedCommandResult {
   const trimmed = rawInput.trim();
   if (!trimmed) {
