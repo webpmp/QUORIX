@@ -1358,6 +1358,10 @@ export default function Workspace({
 
       // Progressive provider loading for general News Hub (no specific targetTicker)
       if (!targetTicker) {
+        if (!headlinesReady) {
+          setNewsArticles([]);
+          setNewsLoading(true);
+        }
         const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
         const mergeArticles = (existing: any[], incoming: any[]) => {
           const seen = new Set<string>();
@@ -1390,6 +1394,7 @@ export default function Workspace({
                   setNewsArticles(cycleArticles);
                   setGeneralNewsArticles(cycleArticles);
                   setNewsLoading(false);
+                  setHeadlinesReady(true);
                 }
               }
             } catch {
@@ -2582,6 +2587,10 @@ export default function Workspace({
                           headlinesReady={headlinesReady}
                           lastRefreshed={lastRefreshed}
                           tickerScreens={tickerSentimentScreens}
+                          onNavigateGp={(sym) => {
+                            onSelectTicker?.(sym);
+                            onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+                          }}
                         />
                       )}
                     </div>
@@ -2788,6 +2797,10 @@ export default function Workspace({
                 headlinesReady={headlinesReady}
                 lastRefreshed={lastRefreshed}
                 tickerScreens={tickerSentimentScreens}
+                onNavigateGp={(sym) => {
+                  onSelectTicker?.(sym);
+                  onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+                }}
               />
             </div>
           </div>

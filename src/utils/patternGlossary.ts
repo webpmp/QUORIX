@@ -14,6 +14,26 @@ export interface GpGlossaryEntry {
  * Covers candlestick patterns, structural patterns, and core chart/volatility concepts.
  * Numeric thresholds are read directly from DEFAULT_CANDLESTICK_CONFIG and DEFAULT_STRUCTURAL_CONFIG.
  */
+export interface NewsGlossaryEntry {
+  id: string;
+  term: string;
+  definition: string;
+  category: 'SENTIMENT';
+}
+
+/**
+ * News Hub (NEWS) Glossary Terms.
+ */
+export const NEWS_GLOSSARY_TERMS: readonly NewsGlossaryEntry[] = [
+  {
+    id: 'news-quorix-sentiment',
+    term: 'QUORIX SENTIMENT',
+    category: 'SENTIMENT',
+    definition:
+      'A 0–100 market sentiment score (100% ETF-derived, 0% news-weighted) measuring sector and broad-market positioning from constituent ETF price action. Each sector aggregates its proxy ETFs’ 1-day, 5-day, and 1-month returns and relative strength versus SPY, averaged across exposure groups onto a 0–100 scale. Scores >= 58 are classified BULLISH, <= 42 are BEARISH, and 43–57 are NEUTRAL. The accompanying SVG chart plots the 20-trading-day historical ETF-derived consensus series using this same methodology.',
+  },
+];
+
 export const GP_GLOSSARY_TERMS: readonly GpGlossaryEntry[] = [
   // --- CANDLESTICK PATTERNS ---
   {
