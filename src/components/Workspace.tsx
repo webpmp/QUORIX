@@ -2278,7 +2278,11 @@ export default function Workspace({
       {activeScreen === 'ANR' && (() => {
         const anrConsensus = getAnrConsensusRating(anrData);
         return (
-        <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl">
+        <div
+          className={`bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl ${
+            newsHubTab === 'TV' ? 'flex flex-col h-full min-h-0 overflow-hidden' : ''
+          }`}
+        >
           {/* Row 1: Title matching SECURITY ANALYTICS */}
           <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
             <span className="text-white text-md font-bold uppercase tracking-wider block">
@@ -2326,7 +2330,11 @@ export default function Workspace({
         const displayedNewsArticles = filteredNewsHubArticles !== null ? filteredNewsHubArticles : newsArticles;
 
         return (
-        <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl">
+        <div
+          className={`bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl ${
+            newsHubTab === 'TV' ? 'flex flex-col h-full min-h-0 overflow-hidden' : ''
+          }`}
+        >
           <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2">
             <span className="text-white text-md font-bold uppercase tracking-wider">
               NEWS HUB
@@ -2482,7 +2490,7 @@ export default function Workspace({
 
             return (
               <>
-                <div className="sticky -top-4 z-30 -mt-4 pt-4 bg-[#050505] border-b border-[#222] pb-2 mb-3">
+                <div className="shrink-0 bg-[#050505] border-b border-[#222] pb-2 mb-3">
                   <div
                     style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
                     className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
@@ -2675,29 +2683,31 @@ export default function Workspace({
                     </div>
                   </div>
                 </div>
-                {selectedTvVideo && filteredChannel ? (
-                  <QuorixTvRelatedVideos
-                    broadcasterName={filteredChannel.name}
-                    channelHandle={filteredChannel.handle}
-                    channelUrl={filteredChannel.channelUrl}
-                    videos={filteredChannel.videos}
-                    currentVideoId={selectedTvVideo.videoId}
-                    playingVideoId={playingTvVideoId}
-                    upNextVideoId={upNextTvVideoId}
-                    cols={tvCols}
-                    onSelectVideo={handleManualSelectTvVideo}
-                  />
-                ) : (
-                  <QuorixTvDiscovery
-                    channel={filteredChannel}
-                    loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
-                    error={quorixTvError}
-                    selectedVideoId={null}
-                    pageSize={isFilteredMode ? undefined : tvPageSize}
-                    onSelectVideo={handleManualSelectTvVideo}
-                    onRetry={() => void fetchQuorixTvVideos(true)}
-                  />
-                )}
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                  {selectedTvVideo && filteredChannel ? (
+                    <QuorixTvRelatedVideos
+                      broadcasterName={filteredChannel.name}
+                      channelHandle={filteredChannel.handle}
+                      channelUrl={filteredChannel.channelUrl}
+                      videos={filteredChannel.videos}
+                      currentVideoId={selectedTvVideo.videoId}
+                      playingVideoId={playingTvVideoId}
+                      upNextVideoId={upNextTvVideoId}
+                      cols={tvCols}
+                      onSelectVideo={handleManualSelectTvVideo}
+                    />
+                  ) : (
+                    <QuorixTvDiscovery
+                      channel={filteredChannel}
+                      loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
+                      error={quorixTvError}
+                      selectedVideoId={null}
+                      pageSize={isFilteredMode ? undefined : tvPageSize}
+                      onSelectVideo={handleManualSelectTvVideo}
+                      onRetry={() => void fetchQuorixTvVideos(true)}
+                    />
+                  )}
+                </div>
               </>
             );
           })() : (
