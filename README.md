@@ -107,13 +107,48 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | `NEWS_API_KEY` | NewsAPI | Optional | News Hub (`NEWS`) global corporate news & news ticker crawl |
 | `NEWSDATA_API_KEY` | NewsData.io | Optional | News Hub (`NEWS`) real-time business news & news ticker crawl |
 | `ALPHA_VANTAGE_API_KEY` | Alpha Vantage | Optional | Secondary quote & intraday fallback for Graph Price (`GP`) |
+| `YOUTUBE_API_KEY` | YouTube Data API v3 (Google Cloud) | Required for QUORIX TV | QUORIX TV, live broadcast discovery, video metadata and broadcaster channel artwork |
 
 *For account setup and registration instructions for each provider, see the [API Key Registration Guide](docs/api-keys.md).*
 
 ### Credential Security
 - Never commit `.env` files or real API credentials to version control.
-- Keep credentials in local `.env` or configure session keys securely at runtime via `SETT`.
-- Never use the `VITE_` prefix for API credentials to avoid leaking keys to client bundles.
+- Store credentials in the local `.env` file or configure session keys securely through `SETT`.
+- Never use the `VITE_` prefix for API credentials because keys must remain server-side.
+
+### YouTube Data API v3 Configuration
+
+QUORIX TV uses the YouTube Data API v3 for:
+- Discovering live financial broadcasts.
+- Retrieving video metadata.
+- Displaying official broadcaster channel artwork.
+
+1. Open Google Cloud Console: https://console.cloud.google.com/
+2. Create or select a Google Cloud project.
+3. Enable YouTube Data API v3: https://console.cloud.google.com/apis/library/youtube.googleapis.com
+4. Open Credentials: https://console.cloud.google.com/apis/credentials
+5. Create an API key.
+6. Restrict the key to YouTube Data API v3 under API restrictions.
+7. Add the following to `.env`:
+
+```env
+YOUTUBE_API_KEY=your_youtube_data_api_v3_key_here
+```
+
+8. Restart the QUORIX server.
+
+#### Quota Information
+
+Google's YouTube Data API v3 provides a default allocation of **10,000 quota units per day**. QUORIX minimizes API usage through RSS ingestion, consolidated searches, and server-side caching.
+
+| Operation | Quota Cost | Cache Duration |
+|---|---:|---|
+| Channel video lists (RSS) | 0 units | 5 minutes |
+| Live broadcast discovery (`search.list`) | 100 units per call | 15 minutes |
+| Video metadata (`videos.list`) | 1 unit per batch | 3 minutes |
+| Channel artwork (`channels.list`) | 1 unit per batch | 24 hours |
+
+For details, see Google's [YouTube Data API Quota Cost](https://developers.google.com/youtube/v3/determine_quota_cost) documentation.
 
 ---
 
