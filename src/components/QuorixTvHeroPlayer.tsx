@@ -4,6 +4,8 @@ import { type QuorixTvVideo } from './quorixTvTypes';
 
 interface YTPlayerInstance {
   destroy: () => void;
+  getCurrentTime?: () => number;
+  getDuration?: () => number;
 }
 
 interface YTNamespace {
@@ -68,6 +70,7 @@ interface QuorixTvHeroPlayerProps {
   video: QuorixTvVideo;
   playIntro: boolean;
   onVideoPlaying?: (videoId: string) => void;
+  onVideoWatched?: (videoId: string) => void;
   onVideoEnded?: () => void;
   onVideoError?: () => void;
 }
@@ -76,6 +79,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   video,
   playIntro,
   onVideoPlaying,
+  onVideoWatched,
   onVideoEnded,
   onVideoError,
 }) => {
@@ -83,10 +87,13 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const hasAdvancedRef = useRef<boolean>(false);
+  const hasMarkedWatchedRef = useRef<boolean>(false);
   const onVideoPlayingRef = useRef(onVideoPlaying);
+  const onVideoWatchedRef = useRef(onVideoWatched);
   const onVideoEndedRef = useRef(onVideoEnded);
   const onVideoErrorRef = useRef(onVideoError);
   onVideoPlayingRef.current = onVideoPlaying;
+  onVideoWatchedRef.current = onVideoWatched;
   onVideoEndedRef.current = onVideoEnded;
   onVideoErrorRef.current = onVideoError;
 
@@ -113,6 +120,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   useEffect(() => {
     clearTransitionTimers();
     hasAdvancedRef.current = false;
+    hasMarkedWatchedRef.current = false;
     setIntroActive(playIntro);
     setIntroFadingOut(false);
     setBlackHoldActive(false);
@@ -221,6 +229,30 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       }
     };
   }, [introActive, youtubeError, video.videoId]);
+
+  // Poll actual YouTube playback position vs duration; mark watched at >= 80%
+  useEffect(() => {
+    if (!youtubeReady || introActive || youtubeError || video.broadcastStatus === 'live') {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      if (hasMarkedWatchedRef.current || !ytPlayerRef.current) return;
+      const currentTime = ytPlayerRef.current.getCurrentTime?.();
+      const duration = ytPlayerRef.current.getDuration?.();
+      if (
+        typeof currentTime === 'number' &&
+        typeof duration === 'number' &&
+        Number.isFinite(currentTime) &&
+        Number.isFinite(duration) &&
+        duration > 0 &&
+        currentTime / duration >= 0.8
+      ) {
+        hasMarkedWatchedRef.current = true;
+        onVideoWatchedRef.current?.(video.videoId);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [youtubeReady, introActive, youtubeError, video.videoId, video.broadcastStatus]);
 
   const handleIntroComplete = () => {
     if (introFadingOut || !introActive) return;

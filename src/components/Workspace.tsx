@@ -775,6 +775,33 @@ export default function Workspace({
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
   const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
+  const [watchedTvVideoIds, setWatchedTvVideoIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('quorix_tv_watched_videos');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return new Set(parsed.filter((id): id is string => typeof id === 'string'));
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
+  const markTvVideoWatched = (videoId: string) => {
+    setWatchedTvVideoIds((prev) => {
+      if (prev.has(videoId)) return prev;
+      const next = new Set(prev);
+      next.add(videoId);
+      try {
+        localStorage.setItem('quorix_tv_watched_videos', JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   const [playIntroOnSelect, setPlayIntroOnSelect] = useState<boolean>(true);
   const hasPlayedTvIntroRef = useRef<boolean>(false);
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
@@ -2511,6 +2538,7 @@ export default function Workspace({
                               setPlayingTvVideoId(videoId);
                             }
                           }}
+                          onVideoWatched={markTvVideoWatched}
                           onVideoEnded={() =>
                             advanceToNextTvVideo(false, isFilteredMode ? filteredChannel?.videos : undefined)
                           }
@@ -2699,6 +2727,7 @@ export default function Workspace({
                       currentVideoId={selectedTvVideo.videoId}
                       playingVideoId={playingTvVideoId}
                       upNextVideoId={upNextTvVideoId}
+                      watchedVideoIds={watchedTvVideoIds}
                       cols={tvCols}
                       onSelectVideo={handleManualSelectTvVideo}
                     />
@@ -2708,6 +2737,7 @@ export default function Workspace({
                       loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                       error={quorixTvError}
                       selectedVideoId={null}
+                      watchedVideoIds={watchedTvVideoIds}
                       pageSize={isFilteredMode ? undefined : tvPageSize}
                       onSelectVideo={handleManualSelectTvVideo}
                       onRetry={() => void fetchQuorixTvVideos(true)}

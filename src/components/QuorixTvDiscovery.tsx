@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Check, RefreshCw } from 'lucide-react';
 import {
   formatRelativePublishedTime,
   type QuorixTvBroadcasterSection,
@@ -13,6 +13,7 @@ interface QuorixTvDiscoveryProps {
   selectedVideoId: string | null;
   playingVideoId?: string | null;
   upNextVideoId?: string | null;
+  watchedVideoIds?: Set<string>;
   pageSize?: number;
   onSelectVideo: (video: QuorixTvVideo) => void;
   onRetry: () => void;
@@ -25,6 +26,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   selectedVideoId,
   playingVideoId,
   upNextVideoId,
+  watchedVideoIds,
   pageSize,
   onSelectVideo,
   onRetry,
@@ -125,6 +127,18 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                       UP NEXT
                     </span>
                   )}
+                  {!isLive &&
+                    playingVideoId !== video.videoId &&
+                    upNextVideoId !== video.videoId &&
+                    watchedVideoIds?.has(video.videoId) && (
+                      <span
+                        title="Watched"
+                        aria-label="Watched"
+                        className="absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
+                      >
+                        <Check size={11} strokeWidth={2.5} />
+                      </span>
+                    )}
                   {video.broadcastStatus === 'upcoming' && (
                     <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-[9px] font-mono font-bold tracking-wider uppercase shadow">
                       UPCOMING
