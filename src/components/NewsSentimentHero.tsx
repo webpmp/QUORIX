@@ -30,6 +30,7 @@ interface NewsSentimentHeroProps {
   headlinesReady?: boolean;
   lastRefreshed: number;
   tickerScreens?: TickerSentimentScreenData[];
+  onNavigateGp?: (ticker: string) => void;
 }
 
 type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'evening';
@@ -107,6 +108,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   isLoading,
   headlinesReady = true,
   tickerScreens = [],
+  onNavigateGp,
 }) => {
   const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
@@ -124,6 +126,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const carouselAnimRafRef = useRef<number | null>(null);
   const sectors = useMemo<SectorSentimentIndicator[]>(() => {
     const base = sentiment.sectors || [];
     if (!etfSignals?.signals) return base;
@@ -310,34 +313,49 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
     transitionToSector(idx);
   };
 
+  useEffect(() => {
+    return () => {
+      if (carouselAnimRafRef.current !== null) {
+        window.cancelAnimationFrame(carouselAnimRafRef.current);
+      }
+    };
+  }, []);
+
   const scrollCarousel = (direction: 'left' | 'right') => {
     const el = carouselRef.current;
     if (!el) return;
-    const cRect = el.getBoundingClientRect();
-    const edgePad = 6;
-    const cards = cardRefs.current.filter((c): c is HTMLButtonElement => c !== null);
-
-    if (direction === 'right') {
-      const nextClipped = cards.find((card) => card.getBoundingClientRect().right > cRect.right - 2);
-      if (nextClipped) {
-        const cardRect = nextClipped.getBoundingClientRect();
-        el.scrollTo({
-          left: el.scrollLeft + (cardRect.right - cRect.right) + edgePad,
-          behavior: prefersReducedMotion ? 'auto' : 'smooth',
-        });
-      }
-    } else {
-      const prevClipped = [...cards]
-        .reverse()
-        .find((card) => card.getBoundingClientRect().left < cRect.left + 2);
-      if (prevClipped) {
-        const cardRect = prevClipped.getBoundingClientRect();
-        el.scrollTo({
-          left: Math.max(0, el.scrollLeft + (cardRect.left - cRect.left) - edgePad),
-          behavior: prefersReducedMotion ? 'auto' : 'smooth',
-        });
-      }
+    if (carouselAnimRafRef.current !== null) {
+      window.cancelAnimationFrame(carouselAnimRafRef.current);
+      carouselAnimRafRef.current = null;
     }
+    const startLeft = el.scrollLeft;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const step = Math.max(160, Math.round(el.clientWidth * 0.65));
+    const targetLeft = Math.max(
+      0,
+      Math.min(maxScroll, startLeft + (direction === 'right' ? step : -step))
+    );
+    const delta = targetLeft - startLeft;
+    if (Math.abs(delta) < 1) return;
+
+    if (prefersReducedMotion) {
+      el.scrollLeft = targetLeft;
+      return;
+    }
+
+    const durationMs = 800;
+    const startTime = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      el.scrollLeft = startLeft + delta * eased;
+      if (progress < 1) {
+        carouselAnimRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        carouselAnimRafRef.current = null;
+      }
+    };
+    carouselAnimRafRef.current = window.requestAnimationFrame(tick);
   };
 
   const activeRotationItem = rotationItems[activeSectorIndex] || null;
@@ -585,10 +603,17 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
       {/* Foreground Content with unified darkened surface */}
       <div className="relative z-10 bg-[#06080c]/75 rounded p-3.5">
         {/* Section Title */}
-        <div className="border-b border-[#2a313c] pb-2.5 mb-3">
-          <h2 className="text-lg md:text-xl font-bold tracking-wider text-white uppercase drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)]">
-            DAILY MARKET SENTIMENT
-          </h2>
+        <div className="border-b border-[#2a313c] pb-2.5 mb-3 min-h-[38px] flex items-center">
+          {sectors.length === 0 && isLoading ? (
+            <div className="h-5 w-48 bg-zinc-800/70 rounded animate-pulse" aria-hidden="true" />
+          ) : (
+            <h2 className="text-lg md:text-xl font-bold tracking-wider uppercase drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] inline-flex flex-nowrap items-baseline gap-3">
+              <span className="text-white">{displayEntityName}</span>
+              <span className={getClassificationCls(composite.classification)}>
+                {composite.classification}
+              </span>
+            </h2>
+          )}
         </div>
 
         <div className="space-y-4">
@@ -600,40 +625,28 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
             >
               {/* Left 2/3: Sentiment Information */}
               <div className="md:col-span-8 space-y-2.5">
-                {/* 1. Sector/Ticker Name + Classification (stationary single-line header) */}
-                <div className="pl-4 min-h-[28px] flex items-center">
-                  {sectors.length === 0 && isLoading ? (
-                    <div className="h-4 w-40 bg-zinc-800/70 rounded animate-pulse" aria-hidden="true" />
-                  ) : (
-                    <div className="inline-flex flex-nowrap items-baseline gap-2.5 max-w-full whitespace-nowrap">
-                      <span className="text-sm md:text-base font-bold tracking-wider text-zinc-200 uppercase">
-                        {displayEntityName}
-                      </span>
-                      <span
-                        className={`text-sm md:text-base font-bold tracking-widest uppercase whitespace-nowrap shrink-0 ${getClassificationCls(
-                          composite.classification
-                        )}`}
-                      >
-                        {composite.classification}
-                      </span>
-                    </div>
-                  )}
-                </div>
 
                 {/* 2. Sentiment Visualization */}
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span
-                      className={`text-[10px] text-zinc-400 tracking-wider uppercase [writing-mode:vertical-rl] rotate-180 shrink-0 ${
-                        prefersReducedMotion ? '' : 'transition-opacity duration-300'
-                      } ${
-                        !isPrimaryChartPending && points.length > 0
-                          ? 'opacity-100'
-                          : 'opacity-0'
-                      }`}
-                    >
-                      SENTIMENT
+                <div className="pl-4">
+                  <div
+                    className={`flex items-baseline gap-2.5 mb-1.5 ${
+                      prefersReducedMotion ? '' : 'transition-opacity duration-300'
+                    } ${
+                      !isPrimaryChartPending && points.length > 0
+                        ? 'opacity-100'
+                        : 'opacity-0'
+                    }`}
+                  >
+                    <span className="text-[11px] font-bold text-zinc-400 tracking-wider uppercase">
+                      QUORIX SENTIMENT
                     </span>
+                    {composite.score !== null && (
+                      <span className={`text-xs font-bold tabular-nums ${getClassificationCls(composite.classification)}`}>
+                        {composite.score}/100
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center">
                     {isPrimaryChartPending ? (
                       <div className="w-full h-[100px] md:h-[110px]" aria-hidden="true" />
                     ) : points.length === 0 ? (
@@ -781,9 +794,16 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     <div className="text-[11px] text-zinc-400">LOADING TICKER DATA...</div>
                   ) : activeTickerScreen.performance ? (
                     <div className="flex flex-wrap items-center gap-4">
-                      <span className="text-[11px] font-bold text-zinc-300 uppercase">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigateGp?.(activeTickerScreen.ticker);
+                        }}
+                        className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                      >
                         {activeTickerScreen.ticker}
-                      </span>
+                      </button>
                       <div className="flex items-center gap-4 text-xs">
                         <div>
                           <span className="text-[10px] text-zinc-500 mr-1">1D</span>
@@ -803,24 +823,6 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                             {formatPct(activeTickerScreen.performance.return1M)}
                           </span>
                         </div>
-                        {composite.score !== null && (
-                          <TerminalTooltip
-                            title="SENTIMENT METHODOLOGY"
-                            content={methodologyTooltipContent}
-                            maxWidth={340}
-                            ariaText="Sentiment methodology and current calculation details"
-                          >
-                            <div
-                              tabIndex={0}
-                              className="cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
-                            >
-                              <span className="text-[10px] text-zinc-500 mr-1">DMS:</span>
-                              <span className="font-bold tabular-nums text-zinc-200">
-                                {composite.score}/100
-                              </span>
-                            </div>
-                          </TerminalTooltip>
-                        )}
                       </div>
                     </div>
                   ) : (
@@ -838,10 +840,33 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                   <div className="text-[11px] text-zinc-400">ETF DATA UNAVAILABLE.</div>
                 ) : activeEtfSignal ? (
                   <div className="flex flex-wrap items-center gap-4">
-                    <span className="text-[11px] font-bold text-zinc-300 uppercase">
-                      {activeEtfSignal.primaryEtf}
-                      {activeEtfSignal.secondaryEtf ? ` / ${activeEtfSignal.secondaryEtf}` : ''}
-                    </span>
+                    <div className="inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onNavigateGp?.(activeEtfSignal.primaryEtf);
+                        }}
+                        className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                      >
+                        {activeEtfSignal.primaryEtf}
+                      </button>
+                      {activeEtfSignal.secondaryEtf && (
+                        <>
+                          <span className="text-[11px] font-bold text-zinc-500 mx-1">/</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigateGp?.(activeEtfSignal.secondaryEtf!);
+                            }}
+                            className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                          >
+                            {activeEtfSignal.secondaryEtf}
+                          </button>
+                        </>
+                      )}
+                    </div>
                     <div className="flex items-center gap-4 text-xs">
                       <div>
                         <span className="text-[10px] text-zinc-500 mr-1">1D</span>
@@ -861,24 +886,6 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           {formatPct(activeEtfSignal.primary.return1M)}
                         </span>
                       </div>
-                      {composite.score !== null && (
-                        <TerminalTooltip
-                          title="SENTIMENT METHODOLOGY"
-                          content={methodologyTooltipContent}
-                          maxWidth={340}
-                          ariaText="Sentiment methodology and current calculation details"
-                        >
-                          <div
-                            tabIndex={0}
-                            className="cursor-help focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5"
-                          >
-                            <span className="text-[10px] text-zinc-500 mr-1">DMS:</span>
-                            <span className="font-bold tabular-nums text-zinc-200">
-                              {composite.score}/100
-                            </span>
-                          </div>
-                        </TerminalTooltip>
-                      )}
                     </div>
                   </div>
                 ) : (
@@ -901,7 +908,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                   )}
                   <div
                     key={`article-nav-${sectorNavCount}`}
-                    className="relative h-[140px] md:h-[156px] w-full flex items-center pl-4 pr-2.5 py-2"
+                    className="relative h-[146px] md:h-[162px] w-full flex items-center pl-4 pr-2.5 py-2"
                     style={
                       prefersReducedMotion || !pullQuote
                         ? undefined
@@ -998,7 +1005,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
                 <div
                   ref={carouselRef}
-                  className="flex flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth flex-1 min-w-0 no-scrollbar"
+                  className="flex flex-nowrap items-center gap-2 overflow-x-auto flex-1 min-w-0 no-scrollbar"
                   style={{ scrollbarWidth: 'none' }}
                 >
                   {sectors.map((sec, idx) => {
@@ -1015,7 +1022,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         type="button"
                         onClick={() => handleSelectSector(idx)}
                         aria-pressed={isSelected}
-                        className={`snap-start shrink-0 backdrop-blur-[2px] rounded px-3 py-1.5 flex items-center justify-between gap-3 cursor-pointer ${
+                        className={`shrink-0 backdrop-blur-[2px] rounded px-3 py-1.5 flex items-center justify-between gap-3 cursor-pointer ${
                           prefersReducedMotion ? '' : 'transition-all duration-300'
                         } ${
                           isSelected

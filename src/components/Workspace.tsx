@@ -2587,6 +2587,10 @@ export default function Workspace({
                           headlinesReady={headlinesReady}
                           lastRefreshed={lastRefreshed}
                           tickerScreens={tickerSentimentScreens}
+                          onNavigateGp={(sym) => {
+                            onSelectTicker?.(sym);
+                            onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+                          }}
                         />
                       )}
                     </div>
@@ -2793,6 +2797,10 @@ export default function Workspace({
                 headlinesReady={headlinesReady}
                 lastRefreshed={lastRefreshed}
                 tickerScreens={tickerSentimentScreens}
+                onNavigateGp={(sym) => {
+                  onSelectTicker?.(sym);
+                  onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+                }}
               />
             </div>
           </div>

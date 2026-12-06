@@ -151,7 +151,7 @@ const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   },
   {
     name: 'COMMODITIES',
-    pattern: /\b(gold|silver|platinum|palladium|bullion|copper|aluminum|aluminium|nickel|zinc|lithium|iron ore|steel|wheat|corn|soybeans|coffee|cocoa|sugar|cotton|crude oil|wti|brent|natural gas|lng|commodities|commodity|commodity futures|mining|metals)\b/i,
+    pattern: /\b(gold|silver|platinum|palladium|bullion|copper|aluminum|aluminium|nickel|zinc|lithium|iron ore|steel|wheat|corn|soybeans|soybean|coffee|cocoa|sugar|cotton|grain|crude oil|brent crude|wti|brent|opec|barrel|natural gas|lng|commodities|commodity|commodity futures|commodity prices|gold prices|silver prices|oil prices|precious metals|base metals|mining|metals)\b/i,
   },
   {
     name: 'HEALTHCARE',
@@ -167,7 +167,11 @@ const SECTOR_RULES: Array<{ name: string; pattern: RegExp }> = [
   },
   {
     name: 'CRYPTO & DIGITAL ASSETS',
-    pattern: /\b(bitcoin|btc|ethereum|eth|crypto|cryptocurrency|blockchain|solana|stablecoin|coinbase|xrp|ripple|digital asset|digital assets|crypto etf)\b/i,
+    pattern: /\b(bitcoin|btc|ethereum|eth|ether|crypto|cryptocurrency|blockchain|solana|stablecoin|coinbase|xrp|ripple|digital asset|digital assets|crypto etf|bitcoin etf|spot bitcoin|crypto selloff|crypto crash|liquidations|defi|microstrategy|binance|kraken)\b/i,
+  },
+  {
+    name: 'COMMUNICATION SERVICES',
+    pattern: /\b(meta|facebook|instagram|alphabet|google|youtube|netflix|disney|comcast|verizon|at&t|t-mobile|spotify|snap|pinterest|reddit|digital advertising|ad revenue|streaming|social media|telecom|telecommunications|wireless|broadband|media giant|box office)\b/i,
   },
   {
     name: 'UTILITIES',
@@ -278,6 +282,7 @@ const TICKER_SECTOR_MAP: ReadonlyMap<string, string[]> = new Map([
   ['PLD', ['REAL ESTATE']], ['AMT', ['REAL ESTATE']], ['EQIX', ['REAL ESTATE']], ['SPG', ['REAL ESTATE']], ['O', ['REAL ESTATE']], ['XLRE', ['REAL ESTATE']],
   ['LIN', ['MATERIALS']], ['APD', ['MATERIALS']], ['SHW', ['MATERIALS']], ['XLB', ['MATERIALS']],
   ['IBIT', ['CRYPTO & DIGITAL ASSETS']], ['FBTC', ['CRYPTO & DIGITAL ASSETS']], ['GBTC', ['CRYPTO & DIGITAL ASSETS']], ['ETHA', ['CRYPTO & DIGITAL ASSETS']], ['COIN', ['CRYPTO & DIGITAL ASSETS']], ['MSTR', ['CRYPTO & DIGITAL ASSETS']], ['VXUS', ['INTERNATIONAL MARKETS']], ['GOVT', ['MACRO & RATES']],
+  ['XLC', ['COMMUNICATION SERVICES']], ['META', ['COMMUNICATION SERVICES']], ['GOOGL', ['COMMUNICATION SERVICES']], ['GOOG', ['COMMUNICATION SERVICES']], ['NFLX', ['COMMUNICATION SERVICES']], ['DIS', ['COMMUNICATION SERVICES']], ['CMCSA', ['COMMUNICATION SERVICES']], ['VZ', ['COMMUNICATION SERVICES']], ['T', ['COMMUNICATION SERVICES']], ['TMUS', ['COMMUNICATION SERVICES']], ['SPOT', ['COMMUNICATION SERVICES']],
 ]);
 
 function detectSectors(text: string, title = '', relatedTickers?: string[]): string[] {
