@@ -2575,7 +2575,7 @@ export default function Workspace({
                           </button>
                         </span>
                       ))}
-                      <div className="inline-flex items-center gap-1">
+                      <div className="inline-flex items-center gap-2.5">
                         {displayedChannelName && (
                           <div ref={channelDropdownRef} className="relative">
                             <button
@@ -2589,14 +2589,13 @@ export default function Workspace({
                               aria-haspopup="listbox"
                               aria-expanded={channelDropdownOpen}
                               title={displayedChannelName}
-                              className={`h-6 px-2.5 inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[11px] font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
+                              className={`h-6 px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[11px] font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
                                 isFilteredMode || quorixTvBroadcasters.length === 0
                                   ? 'text-zinc-500 cursor-default'
                                   : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                               }`}
                             >
                               <span>{displayedChannelName}</span>
-                              {!isFilteredMode && <ChevronDown size={11} className="shrink-0 opacity-80" />}
                             </button>
                             {channelDropdownOpen && !isFilteredMode && quorixTvBroadcasters.length > 0 && (
                               <div
