@@ -378,7 +378,7 @@ export function getMarketStatusBadgeStyle(status: MarketStatus): { text: string;
     case 'INDEX TAPE':
       return {
         text: 'INDEX TAPE',
-        className: 'text-xs bg-[#ff9900] text-black px-1.5 py-0.5 font-extrabold uppercase rounded-sm',
+        className: 'text-xs bg-[#ffaa00] hover:bg-[#ffbb22] text-black px-1.5 py-0.5 font-extrabold uppercase rounded-sm transition-all',
       };
     case 'PRE-MARKET':
       return {
