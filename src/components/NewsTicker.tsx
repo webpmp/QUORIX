@@ -829,12 +829,12 @@ export default function NewsTicker() {
           >
             {/* First sequence */}
             <div ref={firstSequenceRef} className="marquee-sequence flex items-center gap-12 pr-12">
-              {renderSequenceItems(1)}
+              {!isPaused && renderSequenceItems(1)}
             </div>
 
             {/* Identical cloned second sequence for seamless loop */}
             <div className="marquee-sequence flex items-center gap-12 pr-12" aria-hidden="true">
-              {renderSequenceItems(2)}
+              {!isPaused && renderSequenceItems(2)}
             </div>
           </div>
         )}
