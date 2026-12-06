@@ -770,6 +770,8 @@ export default function Workspace({
   };
   const [quorixTvBroadcasters, setQuorixTvBroadcasters] = useState<QuorixTvBroadcasterSection[]>([]);
   const [quorixTvLoading, setQuorixTvLoading] = useState<boolean>(false);
+  const [quorixTvLastRefreshed, setQuorixTvLastRefreshed] = useState<number>(0);
+  const [quorixTvRefreshStatus, setQuorixTvRefreshStatus] = useState<'idle' | 'updated' | 'error'>('idle');
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
   const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
@@ -948,6 +950,9 @@ export default function Workspace({
     if (quorixTvLoading) return;
     setQuorixTvLoading(true);
     setQuorixTvError(null);
+    if (forceRefresh) {
+      setQuorixTvRefreshStatus('idle');
+    }
     try {
       const res = await fetch(`/api/quorix-tv/videos${forceRefresh ? '?refresh=1' : ''}`);
       if (!res.ok) {
@@ -958,10 +963,22 @@ export default function Workspace({
         throw new Error('Invalid response format');
       }
       setQuorixTvBroadcasters(data.broadcasters);
-      setSelectedChannelIndex(0);
+      setQuorixTvLastRefreshed(data.fetchedAt || Date.now());
+      if (!forceRefresh) {
+        setSelectedChannelIndex(0);
+      } else {
+        setQuorixTvRefreshStatus('updated');
+        window.setTimeout(() => {
+          setQuorixTvRefreshStatus((prev) => (prev === 'updated' ? 'idle' : prev));
+        }, 2500);
+      }
     } catch (err) {
       const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
-      setQuorixTvError(`Unable to load QUORIX TV broadcaster feeds${detail}.`);
+      if (forceRefresh) {
+        setQuorixTvRefreshStatus('error');
+      } else {
+        setQuorixTvError(`Unable to load QUORIX TV broadcaster feeds${detail}.`);
+      }
     } finally {
       setQuorixTvLoading(false);
     }
@@ -2316,15 +2333,36 @@ export default function Workspace({
             </span>
             <div className="flex items-center gap-3">
               <span className="text-xs text-zinc-300 font-mono">
-                LAST REFRESHED: {lastRefreshed > 0 ? new Date(lastRefreshed).toLocaleTimeString() : 'NEVER'}
+                {newsHubTab === 'TV' && quorixTvLoading ? (
+                  'REFRESHING . . .'
+                ) : newsHubTab === 'TV' && quorixTvRefreshStatus === 'error' ? (
+                  <span className="text-red-400">REFRESH FAILED</span>
+                ) : (
+                  <>
+                    LAST REFRESHED:{' '}
+                    {(newsHubTab === 'TV' ? quorixTvLastRefreshed : lastRefreshed) > 0
+                      ? new Date(newsHubTab === 'TV' ? quorixTvLastRefreshed : lastRefreshed).toLocaleTimeString([], {
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })
+                      : 'NEVER'}
+                  </>
+                )}
               </span>
               <button 
-                onClick={() => fetchAggregatedNews(activeNewsHubFilterTickers.join(','), true)} 
-                disabled={newsLoading}
+                onClick={() =>
+                  newsHubTab === 'TV'
+                    ? fetchQuorixTvVideos(true)
+                    : fetchAggregatedNews(activeNewsHubFilterTickers.join(','), true)
+                } 
+                disabled={newsHubTab === 'TV' ? quorixTvLoading : newsLoading}
                 className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
-                title="Refresh news"
+                title={newsHubTab === 'TV' ? 'Refresh QUORIX TV (live discovery cached 15m)' : 'Refresh news'}
               >
-                <RefreshCw size={12} className={newsLoading ? 'animate-spin' : ''} />
+                <RefreshCw
+                  size={12}
+                  className={(newsHubTab === 'TV' ? quorixTvLoading : newsLoading) ? 'animate-spin' : ''}
+                />
               </button>
             </div>
           </div>
