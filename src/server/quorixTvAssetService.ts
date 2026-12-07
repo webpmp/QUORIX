@@ -10,6 +10,26 @@ export interface IdentifiedAssetRaw {
   relevance: AssetRelevance;
 }
 
+export type RejectionReason =
+  | 'ordinary_word'
+  | 'person_name'
+  | 'unrelated_company_match'
+  | 'fund_or_etf_mismatch'
+  | 'ambiguous_ticker'
+  | 'insufficient_context'
+  | 'no_source_evidence'
+  | 'invalid_market_data';
+
+export interface CandidateDiagnostic {
+  candidate: string;
+  symbol?: string;
+  source: 'title' | 'description' | 'transcript';
+  method: 'explicit_ticker' | 'crypto_alias' | 'company_name';
+  excerpt: string;
+  qualified: boolean;
+  rejectionReason?: RejectionReason;
+}
+
 export interface QuorixTvAsset extends IdentifiedAssetRaw {
   price: number | null;
   change: number | null;
@@ -85,6 +105,11 @@ const STOP_WORDS = new Set([
   'subscribe', 'channel', 'follow', 'share', 'like', 'comment', 'headed', 'moving', 'shares',
   'slide', 'rally', 'surge', 'drop', 'fall', 'rise', 'gains', 'losses', 'report', 'reports',
   'earnings', 'quarter', 'q1', 'q2', 'q3', 'q4', '2024', '2025', '2026', '2027',
+  'china', 'chinese', 'america', 'american', 'europe', 'european', 'britain', 'british',
+  'japan', 'japanese', 'india', 'indian', 'russia', 'russian', 'ukraine', 'israel',
+  'taiwan', 'korea', 'korean', 'canada', 'canadian', 'mexico', 'mexican', 'germany',
+  'german', 'france', 'french', 'global', 'world', 'according', 'hugging', 'face',
+  'openai', 'anthropic', 'gemini', 'claude', 'chatgpt', 'frontier', 'nobody',
 ]);
 
 const CRYPTO_ALIASES: Record<string, { symbol: string; name: string }> = {
@@ -164,6 +189,19 @@ export async function fetchYouTubeVideoMetadata(
   }
 }
 
+const AMBIGUOUS_ORDINARY_WORDS = new Set([
+  'target', 'zoom', 'snap', 'block', 'unity', 'match', 'charge', 'meta', 'square',
+  'apple', 'amazon', 'oracle', 'ford', 'visa', 'shell', 'gap', 'best', 'coach',
+  'washington', 'pearl', 'harbor', 'focus', 'bigger', 'margins', 'challenging',
+]);
+
+const FINANCIAL_CONTEXT_RE =
+  /\b(stock|stocks|shares|earnings|revenue|ceo|market|markets|ipo|merger|nasdaq|nyse|inc|corp|rally|rallied|slide|surge|drop|gains|guidance|quarter|valuation|invest|investor|investors|dividend|etf|fund)\b/i;
+
+export function hasFinancialContext(text: string): boolean {
+  return FINANCIAL_CONTEXT_RE.test(text);
+}
+
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
   spacex: 'Space Exploration Technologies',
   lilly: 'Eli Lilly',
@@ -204,12 +242,15 @@ export function extractCandidatesWithProvenance(
     candidates.push({ candidate: cleaned, source, method, excerpt: excerpt.slice(0, 120) });
   };
 
-  // 1. Explicit $TICKER or (EXCHANGE: TICKER) / (TICKER)
-  const tickerRegex = /\$([A-Z]{1,5})\b|\((?:NASDAQ|NYSE|AMEX|CBOE)\s*:\s*([A-Z]{1,5})\)/g;
+  // 1. Explicit $TICKER, (EXCHANGE: TICKER), (TICKER) in editorial text, or bare uppercase ticker in title
+  const tickerRegex =
+    source === 'title'
+      ? /\$([A-Z]{1,5})\b|\((?:NASDAQ|NYSE|AMEX|CBOE)?\s*:?\s*([A-Z]{2,5})\)|\b([A-Z]{2,5})\b/g
+      : /\$([A-Z]{1,5})\b|\((?:NASDAQ|NYSE|AMEX|CBOE)?\s*:?\s*([A-Z]{2,5})\)/g;
   let m: RegExpExecArray | null;
   while ((m = tickerRegex.exec(text)) !== null) {
-    const sym = (m[1] || m[2] || '').toUpperCase();
-    if (sym && !FALSE_POSITIVE_SYMBOLS.has(sym)) {
+    const sym = (m[1] || m[2] || m[3] || '').toUpperCase();
+    if (sym && !FALSE_POSITIVE_SYMBOLS.has(sym) && !STOP_WORDS.has(sym.toLowerCase())) {
       add(sym, 'explicit_ticker', m[0]);
     }
   }
@@ -222,12 +263,16 @@ export function extractCandidatesWithProvenance(
     }
   }
 
-  // 3. Company name candidates ONLY from title (never from arbitrary capitalized words in description/transcript)
-  if (source === 'title') {
+  // 3. Company name candidates
+  if (source === 'title' || source === 'transcript') {
     const words = text.replace(/[^\w\s&.-]/g, ' ').split(/[\s\-\/–—]+/).filter(Boolean);
+    const contextOk = hasFinancialContext(text);
     for (let i = 0; i < words.length; i++) {
       const w1 = words[i];
-      if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w1) && !STOP_WORDS.has(w1.toLowerCase())) {
+      if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w1) && !STOP_WORDS.has(w1.toLowerCase()) && !FALSE_POSITIVE_SYMBOLS.has(w1.toUpperCase())) {
+        if (AMBIGUOUS_ORDINARY_WORDS.has(w1.toLowerCase()) && !contextOk) {
+          continue;
+        }
         add(w1, 'company_name', w1);
         if (i + 1 < words.length) {
           const w2 = words[i + 1];
@@ -295,6 +340,10 @@ export async function resolveEntityToInstrument(
       const rawSym = (q.symbol || '').toUpperCase().trim();
       const sym = rawSym.replace(/-USD$/, '');
       if (!sym || FALSE_POSITIVE_SYMBOLS.has(sym) || !/^[A-Z0-9-]{1,6}$/.test(sym)) {
+        continue;
+      }
+
+      if (qt === 'CRYPTOCURRENCY' && method === 'company_name' && !CRYPTO_ALIASES[lower]) {
         continue;
       }
 

@@ -62,7 +62,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | --- | --- | --- |
 | `ASK` | Ask QUORIX | AI financial and macro analyst with Search Grounding |
 | `NEWS` | News Hub | Multi-source real-time financial news stream |
-| `QTV` | QUORIX TV | Opens QUORIX TV, optionally filtering videos by ticker |
+| `QTV` | QUORIX TV | Financial video discovery and playback with ticker-linked market information, optionally filtered by ticker |
 | `GP` | Graph Price | Interactive OHLCV charts, technical studies, and insider ownership reports |
 | `CORR` | Correlation Analyzer | Cross-asset correlation matrix and overlapping exposure analysis |
 | `PRM` | Portfolio Risk Monitor | Portfolio exposure, concentration, and downside risk stress-testing |
@@ -107,7 +107,7 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 | `NEWS_API_KEY` | NewsAPI | Optional | News Hub (`NEWS`) global corporate news & news ticker crawl |
 | `NEWSDATA_API_KEY` | NewsData.io | Optional | News Hub (`NEWS`) real-time business news & news ticker crawl |
 | `ALPHA_VANTAGE_API_KEY` | Alpha Vantage | Optional | Secondary quote & intraday fallback for Graph Price (`GP`) |
-| `YOUTUBE_API_KEY` | YouTube Data API v3 (Google Cloud) | Required for QUORIX TV | QUORIX TV, live broadcast discovery, video metadata and broadcaster channel artwork |
+| `YOUTUBE_API_KEY` | YouTube Data API v3 (Google Cloud) | Required for QUORIX TV | QUORIX TV (`QTV`): live financial broadcast discovery, video metadata retrieval, and broadcaster channel artwork (transcripts and market quotes use separate non-Data-API endpoints) |
 
 *For account setup and registration instructions for each provider, see the [API Key Registration Guide](docs/api-keys.md).*
 
@@ -118,10 +118,17 @@ Enter any command into the top command prompt (`>`) and press **Enter** or click
 
 ### YouTube Data API v3 Configuration
 
-QUORIX TV uses the YouTube Data API v3 for:
+QUORIX TV (`QTV`) uses the YouTube Data API v3 for:
 - Discovering live financial broadcasts.
-- Retrieving video metadata.
+- Retrieving video metadata (titles, descriptions, tags, and channel context).
 - Displaying official broadcaster channel artwork.
+
+#### QUORIX TV Capabilities
+
+- **Video Discovery**: Channel-based video ingestion via RSS and YouTube Data API, live financial broadcast discovery, and periodic background channel refreshes.
+- **Video Playback**: Integrated QUORIX TV player with pre-roll intro, automatic main-video playback, pause/resume, video switching, and playback-state preservation when navigating to `GP` and returning.
+- **Transcript-Based Ticker Discovery**: Identifies financial instruments (stocks, ETFs, funds, and cryptocurrencies) from video titles, editorial descriptions, and available YouTube captions/transcripts using deterministic entity extraction and market-instrument validation (not every word or description mention qualifies).
+- **Playback-Synchronized Market Information**: Metadata-derived tickers appear after the player's initial settling transition, while transcript-derived tickers are revealed in synchronization with the actual YouTube playback position, deduplicated against metadata assets, and validated for complete market data (current price, percentage change, and sparkline history). Sidebar visibility respects both the user's ON/OFF preference and the availability of qualifying assets.
 
 1. Open Google Cloud Console: https://console.cloud.google.com/
 2. Create or select a Google Cloud project.
@@ -143,9 +150,11 @@ Google's YouTube Data API v3 provides a default allocation of **10,000 quota uni
 
 | Operation | Quota Cost | Cache Duration |
 |---|---:|---|
-| Channel video lists (RSS) | 0 units | 5 minutes |
+| Channel video lists (RSS, non-Data-API) | 0 units | 5 minutes |
+| Transcript / caption retrieval (timedtext, non-Data-API) | 0 units | 6 hours |
 | Live broadcast discovery (`search.list`) | 100 units per call | 15 minutes |
-| Video metadata (`videos.list`) | 1 unit per batch | 3 minutes |
+| Video metadata (`videos.list` — feed/live status) | 1 unit per batch | 3 minutes |
+| Video metadata (`videos.list` — asset identification) | 1 unit per call | 6 hours |
 | Channel artwork (`channels.list`) | 1 unit per batch | 24 hours |
 
 For details, see Google's [YouTube Data API Quota Cost](https://developers.google.com/youtube/v3/determine_quota_cost) documentation.

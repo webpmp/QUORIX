@@ -115,6 +115,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const [blackHoldActive, setBlackHoldActive] = useState<boolean>(false);
   const [youtubeReady, setYoutubeReady] = useState<boolean>(false);
   const [youtubeError, setYoutubeError] = useState<boolean>(false);
+  const [hasStartedPlayingOnce, setHasStartedPlayingOnce] = useState<boolean>(false);
   const fadeOutTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
 
@@ -316,6 +317,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     setBlackHoldActive(false);
     setYoutubeReady(false);
     setYoutubeError(false);
+    setHasStartedPlayingOnce(false);
     setLayoutSettled(false);
     remainingSettlingMsRef.current = 15_000;
     settlingStartedAtRef.current = null;
@@ -405,6 +407,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
                 pendingAutoplayRef.current = false;
                 isPlayingRef.current = true;
                 setIsPlayerPlaying(true);
+                setHasStartedPlayingOnce(true);
                 onVideoPlayingRef.current?.(video.videoId);
                 const t = ytPlayerRef.current?.getCurrentTime?.() ?? 0;
                 onPlaybackStateChangeRef.current?.(video.videoId, t, true);
@@ -460,18 +463,16 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           const eligible = pendingTranscriptAssetsRef.current.filter(
             (a) => a.timestampSeconds <= currentTime
           );
-          if (eligible.length > 0) {
-            pendingTranscriptAssetsRef.current = pendingTranscriptAssetsRef.current.filter(
-              (a) => a.timestampSeconds > currentTime
-            );
-            setAssets((prev) => {
-              const existing = new Set(prev.map((p) => p.symbol));
-              const additions = eligible.filter((e) => !existing.has(e.symbol));
-              if (additions.length === 0) return prev;
-              return [...prev, ...additions];
-            });
-            setAssetStatus('ok');
-          }
+          const eligibleSymbols = new Set(eligible.map((e) => e.symbol));
+          const allTranscriptSymbols = new Set(pendingTranscriptAssetsRef.current.map((t) => t.symbol));
+          setAssets((prev) => {
+            const base = prev.filter((p) => !allTranscriptSymbols.has(p.symbol) || eligibleSymbols.has(p.symbol));
+            const existing = new Set(base.map((p) => p.symbol));
+            const additions = eligible.filter((e) => !existing.has(e.symbol));
+            if (additions.length === 0 && base.length === prev.length) return prev;
+            return [...base, ...additions];
+          });
+          if (eligible.length > 0) setAssetStatus('ok');
         }
       }
       if (
@@ -510,7 +511,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     }, 300);
   };
 
-  const showBlackCurtain = !introActive && !youtubeError && (!youtubeReady || blackHoldActive);
+  const showBlackCurtain = !youtubeError && (introActive || !youtubeReady || blackHoldActive || !hasStartedPlayingOnce);
 
   const [isPlayerPlaying, setIsPlayerPlaying] = useState<boolean>(initialPlaying);
   const [layoutSettled, setLayoutSettled] = useState<boolean>(false);
@@ -578,8 +579,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   }, [layoutSettled, introActive, youtubeReady, youtubeError, isPlayerPlaying, video.videoId]);
 
   const showSidebarToggle = !introActive && youtubeReady && !youtubeError;
-
-  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen;
+  const hasQualifyingAssets = assetStatus === 'ok' && assets.length > 0;
+  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && hasQualifyingAssets;
 
   return (
     <div
@@ -647,11 +648,11 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           <div ref={playerContainerRef} className="absolute inset-0 z-0 w-full h-full" />
         )}
 
-        {/* Solid black curtain that fades out over 400ms once the stream is ready */}
-        {!introActive && !youtubeError && (
+        {/* Solid black curtain (z-10, between z-0 YouTube and z-20 pre-roll) that fades out over 400ms once playback starts */}
+        {!youtubeError && (
           <div
             aria-hidden="true"
-            className={`absolute inset-0 bg-black pointer-events-none transition-opacity duration-[400ms] ${
+            className={`absolute inset-0 z-10 bg-black pointer-events-none transition-opacity duration-[400ms] ${
               showBlackCurtain ? 'opacity-100' : 'opacity-0'
             }`}
           />
