@@ -324,6 +324,15 @@ export interface EquitySearchResolution {
  * Fetches quote + security metadata for a searched ticker and validates whether
  * it represents a legitimate, identifiable security before updating tracked state.
  */
+export function pickExactTickerMatch<T extends { symbol?: string }>(
+  results: T[],
+  query: string
+): T | undefined {
+  const q = normalizeTickerSymbol(query);
+  if (!q || !Array.isArray(results)) return undefined;
+  return results.find((r) => normalizeTickerSymbol(r?.symbol || '') === q);
+}
+
 export async function resolveEquitySearch(
   rawSymbol: string,
   fetchFn?: typeof fetch,

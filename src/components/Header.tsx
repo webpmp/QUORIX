@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
 import { extractRecognizedCommandPrefix, formatCommandInput, getCommandFocusSpacingUpdate, findExactTickerSuggestionIndex, COMMAND_DEFINITIONS } from '../utils/commandParser';
+import { RESERVED_COMMAND_TOKENS, TERMINAL_INPUT_PLACEHOLDER } from '../utils/terminalCommands';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
 
 interface HeaderProps {
@@ -506,7 +507,7 @@ export default function Header({
                     }
                   }
                 }}
-                placeholder="Enter command code (e.g., GP AAPL, CRNC, WEAT, or describe stock/query...)"
+                placeholder={TERMINAL_INPUT_PLACEHOLDER}
                 className={`w-full bg-transparent font-mono text-sm uppercase placeholder:normal-case outline-none placeholder-zinc-700 caret-[#00ff00] relative z-10 selection:bg-[#3498db]/40 selection:text-white ${
                   extractRecognizedCommandPrefix(currentCommand) ? 'text-transparent' : 'text-[#00ff00]'
                 }`}
@@ -564,7 +565,11 @@ export default function Header({
                       <span className="text-[#3498db] font-bold shrink-0">{opt.symbol}</span>
                       <span className="text-zinc-300 truncate">{opt.name}</span>
                     </div>
-                    <span className="text-xs text-zinc-300 shrink-0 uppercase">{opt.instrumentType}</span>
+                    <span className="text-xs text-zinc-300 shrink-0 uppercase">
+                      {RESERVED_COMMAND_TOKENS.has(opt.symbol)
+                        ? `Use $${opt.symbol} for ${opt.name} (ticker)`
+                        : opt.instrumentType}
+                    </span>
                   </button>
                 );
               })}

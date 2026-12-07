@@ -8,7 +8,9 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit",
+    "test": "tsx scripts/verify-terminal-commands.ts",
+    "prebuild": "npm test",
+    "lint": "npm test && tsc --noEmit",
     "check:typography": "node scripts/check-typography.mjs"
   },
   "dependencies": {

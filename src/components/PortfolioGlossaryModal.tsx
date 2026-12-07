@@ -978,6 +978,51 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                     <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">
                       {entry.definition}
                     </dd>
+                    {entry.id === 'hp-earnings-date' && (
+                      <div className="mt-2.5 space-y-1.5">
+                        <svg
+                          viewBox="0 0 640 72"
+                          className="w-full h-auto block rounded border border-[#2a2a2a] bg-black font-mono"
+                          role="img"
+                          aria-label="Example of an HP earnings announcement row"
+                        >
+                          <rect width="640" height="72" fill="#000000" />
+                          {/* Header row */}
+                          <rect x="0" y="0" width="640" height="26" fill="#0b0b0b" />
+                          <line x1="0" y1="26" x2="640" y2="26" stroke="#262626" strokeWidth="1" />
+                          <text x="16" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700">DATE</text>
+                          <text x="155" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">OPEN</text>
+                          <text x="235" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">HIGH</text>
+                          <text x="315" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">LOW</text>
+                          <text x="395" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">CLOSE</text>
+                          <text x="520" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">VOLUME</text>
+                          <text x="624" y="17" fill="#a1a1aa" fontSize="10" fontWeight="700" textAnchor="end">CHANGE</text>
+
+                          {/* Earnings data row */}
+                          <rect x="0" y="27" width="640" height="45" fill="#ff9900" fillOpacity="0.08" />
+                          <rect x="0" y="27" width="4" height="45" fill="#ff9900" />
+                          {/* Right-facing chevron */}
+                          <path
+                            d="M14 44 L19 49 L14 54"
+                            fill="none"
+                            stroke="#ff9900"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <text x="27" y="53" fill="#3498db" fontSize="12" fontWeight="700">11/24</text>
+                          <text x="155" y="53" fill="#e4e4e7" fontSize="12" textAnchor="end">$28.50</text>
+                          <text x="235" y="53" fill="#e4e4e7" fontSize="12" textAnchor="end">$28.88</text>
+                          <text x="315" y="53" fill="#e4e4e7" fontSize="12" textAnchor="end">$27.70</text>
+                          <text x="395" y="53" fill="#e4e4e7" fontSize="12" textAnchor="end">$27.93</text>
+                          <text x="520" y="53" fill="#a1a1aa" fontSize="12" textAnchor="end">19,649,184</text>
+                          <text x="624" y="53" fill="#ff4444" fontSize="12" fontWeight="700" textAnchor="end">-3.41%</text>
+                        </svg>
+                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                          Example of an earnings announcement row. The orange indicator identifies an earnings date on the historical price chart. Expand the row to view the associated historical trading data.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -1,68 +1,23 @@
 import { normalizeCurrencyCode } from './fxAnalytics';
 import { normalizeEcoCategory } from './ecoReleaseFilter';
+import {
+  TERMINAL_COMMANDS,
+  COMMAND_ALIAS_MAP,
+  RESERVED_COMMAND_TOKENS,
+  normalizeCommandLookupKey,
+  type TerminalCommandEntry,
+} from './terminalCommands';
 
-export interface CommandDefinition {
-  code: string;
-  name: string;
+export interface CommandDefinition extends Omit<TerminalCommandEntry, 'description'> {
   desc: string;
-  category: 'Tools' | 'Information' | 'Equities' | 'Macro';
-  aliases?: string[];
-  hideInSidebar?: boolean;
 }
 
-export const COMMAND_DEFINITIONS: CommandDefinition[] = [
-  { code: 'ASK', name: 'ASK QUORIX', desc: 'Consult AI analyst', category: 'Tools', aliases: ['BWRITE', 'AI', 'QI'] },
-  { code: 'NEWS', name: 'NEWS HUB', desc: 'Real-time grounding', category: 'Information', aliases: ['NEWS'] },
-  { code: 'QTV', name: 'QUORIX TV', desc: 'Live market video feeds', category: 'Information', hideInSidebar: true },
-  { code: 'GP', name: 'GRAPH PRICE', desc: 'Candlestick / Vol Chart', category: 'Equities', aliases: ['GRAPH', 'CHART'] },
-  { code: 'CORR', name: 'CORRELATION ANALYZER', desc: 'Correlation & portfolio analysis', category: 'Equities', aliases: ['CORRELATION'] },
-  { code: 'PRM', name: 'PORTFOLIO RISK MONITOR', desc: 'Exposure, risk & stress tests', category: 'Equities', aliases: ['RISK'] },
-  { code: 'HP', name: 'HISTORICAL PRICING', desc: 'Price Archive table', category: 'Equities', aliases: ['HISTORICAL', 'PRICING'] },
-  { code: 'DES', name: 'SECURITY ANALYTICS', desc: 'Core Info & Bio', category: 'Equities', aliases: ['ANALYTICS', 'SECURITY'] },
-  { code: 'ANR', name: 'ANALYST RECS', desc: 'Consensus estimates', category: 'Equities', aliases: ['ANALYST', 'RECS', 'RECOMMENDATIONS'] },
-  { code: 'UA', name: 'UNUSUAL ACTIVITY', desc: 'Market momentum & vol scanner', category: 'Equities', aliases: ['UNUSUAL ACTIVITY', 'UNUSUAL', 'ACTIVITY SCANNER', 'SCANNER'] },
-  { code: 'INST', name: 'INSTITUTIONAL ACTIVITY', desc: '13F Holdings & Accumulation', category: 'Equities', aliases: ['13F', 'INSTITUTIONAL', 'ACTIVITY'] },
-  { code: 'CON', name: 'CONGRESSIONAL TRADING', desc: 'House member trades filter', category: 'Equities', hideInSidebar: true },
-  { code: 'FND', name: 'FUNDAMENTALS', desc: 'DES Financial Health & Cash Flow', category: 'Equities', hideInSidebar: true, aliases: ['FUNDAMENTALS'] },
-  { code: 'SCR', name: 'STOCK SCREENER', desc: 'Quality Growth stock screener rankings', category: 'Equities', aliases: ['SCREENER'] },
-  { code: 'CRNC', name: 'CURRENCIES (FX)', desc: 'Foreign Exchange Rates', category: 'Macro', aliases: ['CURRENCIES', 'FX', 'FOREX'] },
-  { code: 'ECO', name: 'ECONOMIC INDICATOR', desc: 'FRED Macro & Calendar', category: 'Macro', aliases: ['ECONOMIC', 'INDICATOR', 'MACRO', 'FRED'] },
-  { code: 'POLY', name: 'POLYMARKET SCREENER', desc: 'Predictive market arbitrage', category: 'Macro', aliases: ['POLYMARKET', 'PREDICTIONS', 'PREDICTION'] },
-  { code: 'SETT', name: 'SYSTEM SETTINGS', desc: 'Configure API Keys', category: 'Tools', aliases: ['SETTINGS', 'CONFIG', 'KEYS'] },
-  { code: 'HELP', name: 'USER MANUAL', desc: 'Syntax reference guide', category: 'Tools', aliases: ['HLP', 'MANUAL'] }
-];
+export const COMMAND_DEFINITIONS: CommandDefinition[] = TERMINAL_COMMANDS.map((c) => ({
+  ...c,
+  desc: c.description,
+}));
 
-export function normalizeCommandLookupKey(str: string): string {
-  return str
-    .toUpperCase()
-    .replace(/[()]/g, ' ')
-    .replace(/[^A-Z0-9\s]/g, '')
-    .trim()
-    .replace(/\s+/g, ' ');
-}
-
-// Map of normalized phrase -> screen code (e.g. "GRAPH PRICE" -> "GP")
-export const COMMAND_ALIAS_MAP: Record<string, string> = (() => {
-  const map: Record<string, string> = {};
-  for (const cmd of COMMAND_DEFINITIONS) {
-    const code = cmd.code;
-    map[normalizeCommandLookupKey(code)] = code;
-    map[normalizeCommandLookupKey(cmd.name)] = code;
-
-    // Also strip parentheses from name if any (e.g. "CURRENCIES (FX)" -> "CURRENCIES FX" and "CURRENCIES")
-    const cleanName = cmd.name.replace(/\(.*?\)/g, '').trim();
-    if (cleanName) {
-      map[normalizeCommandLookupKey(cleanName)] = code;
-    }
-
-    if (cmd.aliases) {
-      for (const alias of cmd.aliases) {
-        map[normalizeCommandLookupKey(alias)] = code;
-      }
-    }
-  }
-  return map;
-})();
+export { COMMAND_ALIAS_MAP, RESERVED_COMMAND_TOKENS, normalizeCommandLookupKey };
 
 export const SORTED_ALIAS_KEYS: string[] = Object.keys(COMMAND_ALIAS_MAP).sort(
   (a, b) => b.length - a.length
@@ -166,6 +121,15 @@ export function parseCommandLineInput(rawInput: string): ParsedCommandResult {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     return { type: 'SCREEN', screen: 'GP' };
+  }
+
+  // 0. Forced ticker syntax: "$TICKER" (e.g. "$AAPL", "$UA")
+  if (/^\$[A-Z0-9.-]{1,10}$/i.test(trimmed)) {
+    return {
+      type: 'TICKER_SCREEN',
+      ticker: trimmed.slice(1).toUpperCase(),
+      screen: 'GP',
+    };
   }
 
   // Global command: CON [politician name]

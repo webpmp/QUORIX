@@ -523,8 +523,20 @@ export default function App() {
             setFocusAskQuorixSignal((n) => n + 1);
           }
         } else {
-          // Validation failed: stay on current screen and selected ticker, show visible feedback
-          setCommandError(`${ticker}: ticker not found`);
+          // Validation failed: stay on current screen and selected ticker, show visible feedback with up to 3 close matches
+          const candidates = Array.from(
+            new Set([
+              ...Object.keys(stocks),
+              ...trackedTickers,
+              ...TAPE_SYMBOLS,
+            ])
+          ).filter((s) => s !== ticker);
+          const closeMatches = candidates
+            .filter((s) => s.includes(ticker) || ticker.includes(s) || s.startsWith(ticker.slice(0, 2)))
+            .slice(0, 3);
+          const suggestionSuffix =
+            closeMatches.length > 0 ? ` (Did you mean: ${closeMatches.join(', ')}?)` : '';
+          setCommandError(`No command or symbol found for ${ticker}${suggestionSuffix}`);
         }
       });
       return;
