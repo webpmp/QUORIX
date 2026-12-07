@@ -61,6 +61,11 @@ import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
 import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
 import type { QuorixTvBroadcasterSection, QuorixTvFeedResponse, QuorixTvVideo } from './quorixTvTypes';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
+import { isInsiderTradingEligible } from '../utils/insiderTrading';
+import {
+  fetchSecurityDailyHistory,
+  getCachedSecurityDailyHistory,
+} from '../utils/dailyHistoryClient';
 import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
 import FundamentalsPanel from './FundamentalsPanel';
@@ -444,6 +449,10 @@ export default function Workspace({
   const [etfUnderlying, setEtfUnderlying] = useState<{
     symbol: string;
     name: string | null;
+  } | null>(null);
+  const [gpInstrumentMeta, setGpInstrumentMeta] = useState<{
+    symbol: string;
+    instrumentType: string | null;
   } | null>(null);
   const etfUnderlyingCacheRef = useRef<Map<string, { symbol: string; name: string | null } | null>>(new Map());
   const [, setPaywallSyncVersion] = useState<number>(0);
@@ -1213,6 +1222,39 @@ export default function Workspace({
       active = false;
     };
   }, [selectedTicker]);
+
+  useEffect(() => {
+    if (activeScreen !== 'GP') return;
+    const sym = (selectedTicker || '').trim().toUpperCase();
+    if (!sym || !isCompanyEquitySymbol(sym)) {
+      setGpInstrumentMeta(sym ? { symbol: sym, instrumentType: 'INDEX' } : null);
+      return;
+    }
+
+    const cached = getCachedSecurityDailyHistory(sym);
+    if (cached) {
+      setGpInstrumentMeta({ symbol: sym, instrumentType: cached.instrumentType || 'UNKNOWN' });
+      return;
+    }
+
+    let active = true;
+    setGpInstrumentMeta({ symbol: sym, instrumentType: null });
+    fetchSecurityDailyHistory(sym)
+      .then((series) => {
+        if (active) {
+          setGpInstrumentMeta({ symbol: sym, instrumentType: series.instrumentType || 'UNKNOWN' });
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setGpInstrumentMeta({ symbol: sym, instrumentType: 'UNKNOWN' });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeScreen, selectedTicker]);
 
   // Fetch or simulate server-side description on ticker search, and fetch initial/ticker news
   useEffect(() => {
@@ -2196,7 +2238,14 @@ export default function Workspace({
           </div>
 
           {/* Insider Trading (3spread SEC Form 3/4/5) */}
-          <InsiderTradingPanel ticker={selectedTicker} underlyingInfo={etfUnderlying} />
+          {isInsiderTradingEligible(
+            selectedTicker,
+            gpInstrumentMeta?.symbol === (selectedTicker || '').trim().toUpperCase()
+              ? gpInstrumentMeta.instrumentType
+              : null
+          ) && (
+            <InsiderTradingPanel ticker={selectedTicker} underlyingInfo={etfUnderlying} />
+          )}
         </div>
       )}
 

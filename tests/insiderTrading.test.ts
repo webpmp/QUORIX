@@ -9,6 +9,7 @@ import {
   formatInsiderValue,
   mergeInsiderTransactionsWithFilings,
   sanitizeSecSourceUrl,
+  isInsiderTradingEligible,
 } from '../src/utils/insiderTrading';
 import { InsiderTradingPanel } from '../src/components/InsiderTradingPanel';
 import type { InsiderTradingResponse } from '../src/types';
@@ -713,5 +714,39 @@ describe('InsiderTradingPanel SSR States', () => {
       globalThis.fetch = originalFetch;
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('isInsiderTradingEligible', () => {
+  it('marks individual publicly traded company stocks as eligible', () => {
+    assert.equal(isInsiderTradingEligible('AAPL', 'EQUITY'), true);
+    assert.equal(isInsiderTradingEligible('BRK.B', 'EQUITY'), true);
+  });
+
+  it('marks market indices as ineligible', () => {
+    assert.equal(isInsiderTradingEligible('IXIC', 'INDEX'), false);
+    assert.equal(isInsiderTradingEligible('SPX', 'INDEX'), false);
+    assert.equal(isInsiderTradingEligible('DJI', 'INDEX'), false);
+    assert.equal(isInsiderTradingEligible('IXIC', null), false);
+    assert.equal(isInsiderTradingEligible('SPX', 'UNKNOWN'), false);
+    assert.equal(isInsiderTradingEligible('^GSPC', null), false);
+  });
+
+  it('marks ETFs and mutual funds as ineligible', () => {
+    assert.equal(isInsiderTradingEligible('SPY', 'ETF'), false);
+    assert.equal(isInsiderTradingEligible('QQQ', 'ETF'), false);
+    assert.equal(isInsiderTradingEligible('VFIAX', 'MUTUALFUND'), false);
+    assert.equal(isInsiderTradingEligible('FXAIX', 'MUTUALFUND'), false);
+  });
+
+  it('does not flash section into view while metadata is pending (null/undefined)', () => {
+    assert.equal(isInsiderTradingEligible('SPY', null), false);
+    assert.equal(isInsiderTradingEligible('AAPL', null), false);
+    assert.equal(isInsiderTradingEligible('AAPL', undefined), false);
+  });
+
+  it('keeps eligible stocks eligible when metadata API fails (UNKNOWN)', () => {
+    assert.equal(isInsiderTradingEligible('AAPL', 'UNKNOWN'), true);
+    assert.equal(isInsiderTradingEligible('IXIC', 'UNKNOWN'), false);
   });
 });

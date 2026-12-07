@@ -1,4 +1,5 @@
 import type { InsiderTradingRecord, InsiderTransactionCategory } from '../types';
+import { isCompanyEquitySymbol } from '../components/CompanyLogo';
 
 /**
  * Documented 3spread `/v1/insiders` filing-summary shape (`InsiderFilingSummary`).
@@ -350,4 +351,26 @@ export function formatInsiderValue(value: number | null): string {
   return `${sign}$${abs.toLocaleString('en-US', {
     maximumFractionDigits: 0,
   })}`;
+}
+
+/**
+ * Determines whether corporate insider trading disclosures (SEC Form 3/4/5)
+ * are applicable to the given instrument.
+ *
+ * - Rejects known non-corporate symbols (indices, futures, forex, crypto) via `isCompanyEquitySymbol`.
+ * - When `instrumentType` is pending (`null` / `undefined` / `''`), returns `false` so
+ *   ineligible instruments (ETFs, mutual funds) do not flash into view while loading.
+ * - When `instrumentType` is `'UNKNOWN'` (e.g., metadata API failure), returns `true` so
+ *   an otherwise eligible stock is not classified as ineligible on API failure.
+ * - Otherwise, only `'EQUITY'` is eligible (`'ETF'`, `'MUTUALFUND'`, `'INDEX'`, etc. are ineligible).
+ */
+export function isInsiderTradingEligible(
+  symbol: string,
+  instrumentType?: string | null
+): boolean {
+  if (!isCompanyEquitySymbol(symbol)) return false;
+  const normalizedType = typeof instrumentType === 'string' ? instrumentType.trim().toUpperCase() : '';
+  if (!normalizedType) return false;
+  if (normalizedType === 'UNKNOWN') return true;
+  return normalizedType === 'EQUITY';
 }
