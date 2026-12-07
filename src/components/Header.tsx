@@ -56,7 +56,6 @@ export default function Header({
   errorMessage,
   onOpenGlossary,
 }: HeaderProps) {
-  const [time, setTime] = useState(new Date());
   const [searchHistory, setSearchHistory] = useState<string[]>(loadSearchHistory);
   const [isHistoryOpen, setIsHistoryOpen] = useState<boolean>(false);
   const [historySubmitTick, setHistorySubmitTick] = useState<number>(0);
@@ -183,11 +182,6 @@ export default function Header({
       }
     }
   }, [currentCommand]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setTime(new Date()), 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     if (!pendingHistorySubmitRef.current) return;
@@ -322,59 +316,24 @@ export default function Header({
     });
   };
 
-  const formatZoneTime = (timeZone: string) => {
-    return time.toLocaleTimeString('en-GB', {
-      timeZone,
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  };
-
-  const formatLocalTimeWithZone = () => {
-    let tzAbbr = 'LOC';
-    try {
-      const parts = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(time);
-      const found = parts.find((p) => p.type === 'timeZoneName')?.value;
-      if (found) tzAbbr = found;
-    } catch {
-      // fallback to LOC if formatting fails
-    }
-    const timeStr = time.toLocaleTimeString('en-GB', {
-      hour12: false,
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-    return `${tzAbbr} ${timeStr}`;
-  };
-
   return (
-    <header className="relative z-40 bg-[#1a1a1a] border-b border-[#333] select-none text-[#d4d4d4] font-mono text-xs">
-      {/* City clks */}
-      <div className="flex flex-wrap items-center justify-between px-3 py-1 bg-black border-b border-[#3a3a3a] text-xs text-zinc-400">
-        <div className="flex items-center space-x-4">
-          <span className="tabular-nums text-white font-black">
-            {formatLocalTimeWithZone()}
-          </span>
-          <span className="hidden sm:inline">GMT {formatZoneTime('UTC')}</span>
-          <span className="hidden md:inline"><span className="text-[#ff9900]">NY</span> {formatZoneTime('America/New_York')}</span>
-          <span className="hidden md:inline"><span className="text-[#ff9900]">LDN</span> {formatZoneTime('Europe/London')}</span>
-          <span className="hidden lg:inline"><span className="text-[#ff9900]">TYO</span> {formatZoneTime('Asia/Tokyo')}</span>
-        </div>
-      </div>
-
-      {/* Primary Input Commad Bar */}
-      <div className="p-2.5 bg-[#0a0a0a] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
-        {/* Terminal Indicator */}
-        <div className="flex items-center space-x-2 text-[#ff9900] font-extrabold pr-2 shrink-0">
-          <span className="text-2xl leading-none tracking-wider uppercase">QUORIX</span>
-          <span className="text-zinc-300 text-xs font-normal">v1.0</span>
+    <header className="relative z-40 w-full bg-[#1a1a1a] border-b border-[#333] select-none text-[#d4d4d4] font-mono text-xs">
+      {/* Primary Input Command Bar */}
+      <div className="w-full p-2.5 bg-[#0a0a0a] flex flex-col gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center sm:gap-4">
+        {/* LEFT: Branding */}
+        <div className="flex items-center justify-between sm:justify-start min-w-0">
+          <div className="flex items-center space-x-2 text-[#ff9900] font-extrabold shrink-0">
+            <span className="text-2xl leading-none tracking-wider uppercase">QUORIX</span>
+            <span className="text-zinc-300 text-xs font-normal">v1.0</span>
+          </div>
+          <div className="sm:hidden">
+            <TerminalGlossaryButton onClick={() => onOpenGlossary?.(activeScreen)} />
+          </div>
         </div>
 
-        {/* Input area */}
-        <div ref={historyContainerRef} className="relative w-full sm:w-[47rem] max-w-full min-w-0 shrink">
+        {/* CENTER: Global Search (mathematically centered) */}
+        <div className="w-full sm:w-[400px] max-w-full min-w-0 sm:justify-self-center">
+          <div ref={historyContainerRef} className="relative w-full min-w-0">
           <form
             ref={formRef}
             onSubmit={handleFormSubmit}
@@ -631,10 +590,11 @@ export default function Header({
               )}
             </div>
           )}
+          </div>
         </div>
 
-        {/* Global Glossary button */}
-        <div className="flex items-center self-end sm:self-auto shrink-0 mr-[11px]">
+        {/* RIGHT: Global Glossary button */}
+        <div className="hidden sm:flex items-center justify-end sm:justify-self-end sm:pr-3 shrink-0">
           <TerminalGlossaryButton onClick={() => onOpenGlossary?.(activeScreen)} />
         </div>
       </div>
