@@ -35,7 +35,7 @@ test('Top Status Bar: Header renders live local clock with dynamic timezone abbr
     })
   );
 
-  assert.ok(html.includes('CONNECTED'), 'Header must display CONNECTED status');
+  assert.ok(!html.includes('CONNECTED'), 'Header must not display decorative CONNECTED status');
   // Check for GMT, NY, LDN, TYO clocks
   assert.ok(html.includes('GMT '), 'Header must display GMT clock');
   assert.ok(html.includes('NY</span> '), 'Header must display NY clock');

@@ -2,9 +2,33 @@ import { useEffect, useState } from 'react';
 import { StockData } from '../types';
 import { getMarketTimeDetails, getMarketStatusBadgeStyle } from '../utils/marketHours';
 
+export type TapeDisplayMode = 'INDEX_TAPE' | 'WORLD_CLOCKS';
+
 interface TickerTapeProps {
   stocks: Record<string, StockData>;
   onSelectTicker?: (ticker: string) => void;
+  mode?: TapeDisplayMode;
+  onToggleMode?: () => void;
+}
+
+const WORLD_CLOCKS = [
+  { label: 'NYC', timeZone: 'America/New_York' },
+  { label: 'LON', timeZone: 'Europe/London' },
+  { label: 'TYO', timeZone: 'Asia/Tokyo' },
+  { label: 'HKG', timeZone: 'Asia/Hong_Kong' },
+  { label: 'FRA', timeZone: 'Europe/Berlin' },
+  { label: 'CHI', timeZone: 'America/Chicago' },
+  { label: 'SHA', timeZone: 'Asia/Shanghai' },
+  { label: 'SYD', timeZone: 'Australia/Sydney' },
+] as const;
+
+function formatClockTime(date: Date, timeZone: string): string {
+  return date.toLocaleTimeString('en-GB', {
+    timeZone,
+    hour12: false,
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 const TAPE_ITEMS = [
@@ -29,9 +53,15 @@ export const getTickerSymbol = (name: string): string => {
   return name;
 };
 
-export default function TickerTape({ stocks, onSelectTicker }: TickerTapeProps) {
+export default function TickerTape({
+  stocks,
+  onSelectTicker,
+  mode = 'INDEX_TAPE',
+  onToggleMode,
+}: TickerTapeProps) {
   const [marketDetails, setMarketDetails] = useState(() => getMarketTimeDetails());
   const [, setTimerValue] = useState<number>(Date.now());
+  const [clockNow, setClockNow] = useState<Date>(() => new Date());
 
   // Force re-renders periodically to clear expired tick flash animations precisely
   useEffect(() => {
@@ -51,17 +81,63 @@ export default function TickerTape({ stocks, onSelectTicker }: TickerTapeProps) 
     };
   }, []);
 
+  // Keep world clocks synchronized and updated once per minute
+  useEffect(() => {
+    setClockNow(new Date());
+    let intervalId: ReturnType<typeof setInterval> | undefined;
+    const now = new Date();
+    const msUntilNextMinute = (60 - now.getSeconds()) * 1000 - now.getMilliseconds();
+
+    const timeoutId = setTimeout(() => {
+      setClockNow(new Date());
+      intervalId = setInterval(() => setClockNow(new Date()), 60_000);
+    }, Math.max(0, msUntilNextMinute));
+
+    return () => {
+      clearTimeout(timeoutId);
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [mode]);
+
   const badgeStyle = getMarketStatusBadgeStyle(marketDetails.status);
+  const isWorldClocks = mode === 'WORLD_CLOCKS';
 
   return (
     <div className="bg-[#1a1a1a] border-b border-[#333] select-none text-xs font-mono py-1 px-3 whitespace-nowrap overflow-hidden flex items-center gap-6 text-[#d4d4d4] shadow-inner">
       <div className="flex items-center space-x-2 shrink-0 bg-[#1a1a1a]">
-        <span className={badgeStyle.className}>
-          {badgeStyle.text}
-        </span>
+        <button
+          type="button"
+          onClick={onToggleMode}
+          aria-pressed={isWorldClocks}
+          aria-label={
+            isWorldClocks
+              ? 'Switch to INDEX TAPE view'
+              : 'Switch to WORLD CLOCKS view'
+          }
+          title={
+            isWorldClocks
+              ? 'Click to switch to INDEX TAPE'
+              : 'Click to switch to WORLD CLOCKS'
+          }
+          className={`${badgeStyle.className} cursor-pointer hover:brightness-110 transition-all focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white`}
+        >
+          {isWorldClocks ? 'WORLD CLOCKS' : badgeStyle.text}
+        </button>
       </div>
       <div className="flex space-x-6 items-center flex-1 min-w-0 overflow-x-auto overflow-y-hidden scrollbar-none">
-        {TAPE_ITEMS.map((item) => {
+        {isWorldClocks
+          ? WORLD_CLOCKS.map((clock) => (
+              <div
+                key={clock.label}
+                className="flex items-center space-x-1.5 px-2 py-0.5 rounded shrink-0"
+              >
+                <span className="text-zinc-400 font-semibold">{clock.label}</span>
+                <span className="text-white font-bold tabular-nums">
+                  {formatClockTime(clockNow, clock.timeZone)}
+                </span>
+              </div>
+            ))
+          : TAPE_ITEMS.map((item) => {
           const stock = stocks[item.symbol];
           if (!stock) return null;
 

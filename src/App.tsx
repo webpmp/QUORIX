@@ -1,7 +1,18 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
 import TerminalGlossaryModal, { resolveGlossaryCode, type TerminalGlossaryCode } from './components/PortfolioGlossaryModal';
-import TickerTape from './components/TickerTape';
+import TickerTape, { TapeDisplayMode } from './components/TickerTape';
+
+const TAPE_MODE_STORAGE_KEY = 'quorix_tape_display_mode_v1';
+
+function loadTapeDisplayMode(): TapeDisplayMode {
+  try {
+    const saved = localStorage.getItem(TAPE_MODE_STORAGE_KEY);
+    return saved === 'WORLD_CLOCKS' ? 'WORLD_CLOCKS' : 'INDEX_TAPE';
+  } catch {
+    return 'INDEX_TAPE';
+  }
+}
 import CommandPanel from './components/CommandPanel';
 import Workspace from './components/Workspace';
 import NewsTicker from './components/NewsTicker';
@@ -635,6 +646,20 @@ export default function App() {
     }
   }, [activeScreen, selectedTicker, selectedCurrency, selectedEcoCategory, newsHubFilterTickers, activeInstTab, activeDesTab, activeNewsTab]);
 
+  const [tapeDisplayMode, setTapeDisplayMode] = useState<TapeDisplayMode>(loadTapeDisplayMode);
+
+  const handleToggleTapeMode = () => {
+    setTapeDisplayMode((prev) => {
+      const next: TapeDisplayMode = prev === 'INDEX_TAPE' ? 'WORLD_CLOCKS' : 'INDEX_TAPE';
+      try {
+        localStorage.setItem(TAPE_MODE_STORAGE_KEY, next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const handleSelectTicker = (ticker: string) => {
     const sym = normalizeTickerSymbol(ticker);
     if (!sym) return;
@@ -652,15 +677,6 @@ export default function App() {
 
   return (
     <div className="terminal-crt h-screen max-h-screen overflow-hidden bg-[#010101] text-zinc-200 font-mono flex flex-col antialiased">
-      {/* Dynamic index tape scrolling */}
-      <TickerTape
-        stocks={stocks}
-        onSelectTicker={(ticker) => {
-          handleSelectTicker(ticker);
-          setActiveScreen('GP');
-        }}
-      />
-
       {/* Retro Header bar with dynamic input bar */}
       <Header
         currentCommand={currentCommand}
@@ -688,6 +704,17 @@ export default function App() {
         activeScreen={activeScreen}
         tickTime={tickTime}
         errorMessage={commandError}
+      />
+
+      {/* Dynamic index tape scrolling */}
+      <TickerTape
+        stocks={stocks}
+        mode={tapeDisplayMode}
+        onToggleMode={handleToggleTapeMode}
+        onSelectTicker={(ticker) => {
+          handleSelectTicker(ticker);
+          setActiveScreen('GP');
+        }}
       />
 
       {/* Main dashboard space structure */}
