@@ -518,7 +518,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const settlingTimerRef = useRef<number | null>(null);
   const remainingSettlingMsRef = useRef<number>(15_000);
   const settlingStartedAtRef = useRef<number | null>(null);
-  const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(false);
   const controlsTimerRef = useRef<number | null>(null);
 
   const bumpControlsVisibility = () => {
@@ -531,7 +531,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       controlsTimerRef.current = window.setTimeout(() => {
         controlsTimerRef.current = null;
         setControlsVisible(false);
-      }, 5000);
+      }, 4000);
     }
   };
 
@@ -607,7 +607,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
             aria-label={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
             aria-expanded={isPanelOpen}
             title={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
-            className={`absolute top-[6px] right-[174px] z-[100] bg-transparent border-0 p-[6px] cursor-pointer inline-flex items-center justify-center hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-[0.85] hover:scale-[1.06] active:scale-[0.96] transition-[opacity,transform] duration-150 ease-out [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.75))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
+            className={`absolute top-[6px] right-[174px] z-[100] bg-transparent border-0 p-[6px] cursor-pointer inline-flex items-center justify-center hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-[0.85] hover:scale-[1.06] active:scale-[0.96] transition-[opacity,transform] duration-[600ms] ease-in-out [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.75))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
               controlsVisible ? 'opacity-[0.85]' : 'opacity-0'
             }`}
           >
