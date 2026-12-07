@@ -335,10 +335,6 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
           </div>
         </div>
 
-        {/* Right: Glossary */}
-        <div className="flex items-center gap-2">
-          <TerminalGlossaryButton onClick={() => setGlossaryOpen(true)} />
-        </div>
       </div>
 
       {/* ======================================================== */}

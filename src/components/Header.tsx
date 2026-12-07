@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef, useLayoutEffect, useMemo } from 'react';
 import { extractRecognizedCommandPrefix, formatCommandInput, getCommandFocusSpacingUpdate, findExactTickerSuggestionIndex, COMMAND_DEFINITIONS } from '../utils/commandParser';
+import TerminalGlossaryButton from './TerminalGlossaryButton';
 
 interface HeaderProps {
   currentCommand: string;
   onCommandChange: (val: string) => void;
   onCommandSubmit: (e: React.FormEvent) => void;
   activeScreen: string;
+  onOpenGlossary?: (screen: string) => void;
   tickTime?: string;
   errorMessage?: string | null;
 }
@@ -50,7 +52,8 @@ export default function Header({
   onCommandSubmit,
   activeScreen,
   tickTime,
-  errorMessage
+  errorMessage,
+  onOpenGlossary,
 }: HeaderProps) {
   const [time, setTime] = useState(new Date());
   const [searchHistory, setSearchHistory] = useState<string[]>(loadSearchHistory);
@@ -604,12 +607,9 @@ export default function Header({
           )}
         </div>
 
-        {/* Active command display */}
-        <div className="flex items-center space-x-2 text-xs self-end sm:self-auto shrink-0">
-          <span className="text-zinc-300">ACTIVE SCREEN:</span>
-          <span className="bg-black border border-[#333] px-2 py-0.5 text-[#ff9900] font-bold rounded uppercase tracking-wider min-w-[42px] text-center">
-            {activeScreen || 'GP COMMAND'}
-          </span>
+        {/* Global Glossary button */}
+        <div className="flex items-center self-end sm:self-auto shrink-0 mr-[11px]">
+          <TerminalGlossaryButton onClick={() => onOpenGlossary?.(activeScreen)} />
         </div>
       </div>
     </header>

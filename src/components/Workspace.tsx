@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
   StockData,
   EconomicIndicator,
@@ -763,6 +764,18 @@ export default function Workspace({
 
   // QUORIX TV state (session-scoped to NEWS HUB)
   const [localNewsHubTab, setLocalNewsHubTab] = useState<'LATEST' | 'TV'>('LATEST');
+  const [isNewsGlossaryOpen, setIsNewsGlossaryOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleOpenGlossary = (e: Event) => {
+      const custom = e as CustomEvent<{ screen?: string }>;
+      if (custom.detail?.screen === 'NEWS') {
+        setIsNewsGlossaryOpen(true);
+      }
+    };
+    window.addEventListener('quorix:open-glossary', handleOpenGlossary);
+    return () => window.removeEventListener('quorix:open-glossary', handleOpenGlossary);
+  }, []);
   const newsHubTab = activeNewsTab ?? localNewsHubTab;
   const setNewsHubTab = (tab: 'LATEST' | 'TV') => {
     setLocalNewsHubTab(tab);
@@ -2431,6 +2444,11 @@ export default function Workspace({
         <div
           className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl flex flex-col h-full min-h-0 overflow-hidden"
         >
+          <TerminalGlossaryModal
+            isOpen={isNewsGlossaryOpen}
+            onClose={() => setIsNewsGlossaryOpen(false)}
+            initialCode="NEWS"
+          />
           <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2 shrink-0">
             <span className="text-white text-md font-bold uppercase tracking-wider">
               NEWS HUB

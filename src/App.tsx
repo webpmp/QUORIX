@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
+import TerminalGlossaryModal, { resolveGlossaryCode, type TerminalGlossaryCode } from './components/PortfolioGlossaryModal';
 import TickerTape from './components/TickerTape';
 import CommandPanel from './components/CommandPanel';
 import Workspace from './components/Workspace';
@@ -78,6 +79,8 @@ export default function App() {
   const [selectedEcoCategory, setSelectedEcoCategory] = useState<string | null>(null);
   const [newsHubFilterTickers, setNewsHubFilterTickers] = useState<string[]>([]);
   const [activeNewsTab, setActiveNewsTab] = useState<'LATEST' | 'TV'>('LATEST');
+  const [globalGlossaryOpen, setGlobalGlossaryOpen] = useState<boolean>(false);
+  const [globalGlossaryCode, setGlobalGlossaryCode] = useState<TerminalGlossaryCode>('GP');
   const [activeScreen, setActiveScreen] = useState<string>('GP');
 
   const [fredEconomicsStatus, setFredEconomicsStatus] = useState<FredFeedStatus>({
@@ -650,6 +653,10 @@ export default function App() {
       {/* Retro Header bar with dynamic input bar */}
       <Header
         currentCommand={currentCommand}
+        onOpenGlossary={(screen) => {
+          setGlobalGlossaryCode(resolveGlossaryCode(screen));
+          setGlobalGlossaryOpen(true);
+        }}
         onCommandChange={(val) => {
           lastPrefilledCommandRef.current = null;
           setCurrentCommand(val);
@@ -798,6 +805,11 @@ export default function App() {
           Feedback
         </a>
       </footer>
+      <TerminalGlossaryModal
+        isOpen={globalGlossaryOpen}
+        onClose={() => setGlobalGlossaryOpen(false)}
+        initialCode={globalGlossaryCode}
+      />
     </div>
   );
 }

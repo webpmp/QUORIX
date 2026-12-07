@@ -833,7 +833,6 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 )}
               </div>
 
-              <TerminalGlossaryButton onClick={() => openGlossary('risk-assessment')} />
               <button
                 type="button"
                 onClick={() => void refreshPortfolioMarketData(true)}

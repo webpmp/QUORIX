@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Search, X } from 'lucide-react';
-import { GP_GLOSSARY_TERMS } from '../utils/patternGlossary';
+import { GP_GLOSSARY_TERMS, NEWS_GLOSSARY_TERMS } from '../utils/patternGlossary';
 import { GlossaryPatternIllustration } from './GlossaryPatternIllustration';
 
 export type TerminalGlossaryTermId =
@@ -101,8 +101,8 @@ export interface TerminalGlossaryEntry {
   id: TerminalGlossaryTermId;
   term: string;
   definition: string;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT';
-  screen?: 'PRM' | 'DES' | 'SCR' | 'GP';
+  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
+  screen?: 'PRM' | 'DES' | 'SCR' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
 }
 
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
@@ -135,6 +135,92 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     ...t,
     screen: 'GP' as const,
   })),
+  // --- NEWS HUB (NEWS) TERMS ---
+  ...NEWS_GLOSSARY_TERMS.map((t) => ({
+    ...t,
+    category: 'NEWS' as const,
+    screen: 'NEWS' as const,
+  })),
+  // --- CORRELATION (CORR) TERMS ---
+  {
+    id: 'corr-matrix',
+    term: 'Correlation Matrix',
+    definition: 'Measures pairwise return correlation (-1.00 to +1.00) across selected equities, ETFs, or benchmarks over the chosen lookback window.',
+    category: 'CORR',
+    screen: 'CORR',
+  },
+  // --- HISTORICAL PRICES (HP) TERMS ---
+  {
+    id: 'hp-ohlcv',
+    term: 'Historical OHLCV',
+    definition: 'Daily Open, High, Low, Close, and Volume price history for the active ticker.',
+    category: 'HP',
+    screen: 'HP',
+  },
+  // --- ANALYST RATINGS (ANR) TERMS ---
+  {
+    id: 'anr-consensus',
+    term: 'Analyst Consensus & Price Targets',
+    definition: 'Aggregated Buy/Hold/Sell ratings and analyst price targets (Low, Mean, High) relative to the current share price.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  // --- UNUSUAL ACTIVITY (UA) TERMS ---
+  {
+    id: 'ua-signals',
+    term: 'Unusual Activity',
+    definition: 'Highlights abnormal volume spikes, price moves, or notable options/flow activity relative to recent baselines.',
+    category: 'UA',
+    screen: 'UA',
+  },
+  // --- INSTITUTIONAL (INST) TERMS ---
+  {
+    id: 'inst-holdings',
+    term: 'Institutional Ownership & 13F',
+    definition: 'Tracks top institutional holders, quarterly 13F position changes, and congressional/insider disclosures.',
+    category: 'INST',
+    screen: 'INST',
+  },
+  // --- CURRENCIES (CRNC) TERMS ---
+  {
+    id: 'crnc-fx',
+    term: 'FX Cross Rates',
+    definition: 'Live and historical foreign exchange spot rates across major global currency pairs.',
+    category: 'CRNC',
+    screen: 'CRNC',
+  },
+  // --- ECONOMIC CALENDAR (ECO) TERMS ---
+  {
+    id: 'eco-releases',
+    term: 'Macro Economic Releases',
+    definition: 'Scheduled macroeconomic indicators (CPI, PPI, NFP, FOMC, GDP) with Actual, Consensus, and Prior values.',
+    category: 'ECO',
+    screen: 'ECO',
+  },
+  // --- PREDICTION MARKETS (POLY) TERMS ---
+  {
+    id: 'poly-markets',
+    term: 'Prediction Market Probabilities',
+    definition: 'Implied event probabilities derived from Polymarket contract prices across macro, policy, and market-moving events.',
+    category: 'POLY',
+    screen: 'POLY',
+  },
+  // --- SETTINGS (SETT) TERMS ---
+  {
+    id: 'sett-preferences',
+    term: 'Terminal Settings',
+    definition: 'Configures workspace preferences, display options, and data source behavior.',
+    category: 'SETT',
+    screen: 'SETT',
+  },
+  // --- HELP (HELP) TERMS ---
+  {
+    id: 'help-commands',
+    term: 'Terminal Commands',
+    definition: 'Reference for QUORIX command-bar navigation (e.g., GP AAPL, NEWS, CORR, PRM, DES, SCR).',
+    category: 'HELP',
+    screen: 'HELP',
+  },
   // --- SCREENER TERMS ---
   {
     id: 'scr-quality-growth-score',
@@ -508,19 +594,74 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
 
 export const PRM_GLOSSARY_TERMS = TERMINAL_GLOSSARY_TERMS;
 
-export type TerminalGlossaryCode = 'PRM' | 'DES' | 'SCR' | 'GP';
+export type TerminalGlossaryCode =
+  | 'GP'
+  | 'NEWS'
+  | 'CORR'
+  | 'PRM'
+  | 'HP'
+  | 'DES'
+  | 'ANR'
+  | 'UA'
+  | 'INST'
+  | 'SCR'
+  | 'CRNC'
+  | 'ECO'
+  | 'POLY'
+  | 'SETT'
+  | 'HELP';
 
 export interface TerminalGlossaryTabConfig {
   code: TerminalGlossaryCode;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'GP';
+  category?: TerminalGlossaryEntry['category'];
 }
 
 export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = [
-  { code: 'PRM', category: 'PORTFOLIO' },
-  { code: 'DES', category: 'FUNDAMENTALS' },
-  { code: 'SCR', category: 'SCREENER' },
   { code: 'GP', category: 'GP' },
+  { code: 'NEWS', category: 'NEWS' },
+  { code: 'CORR', category: 'CORR' },
+  { code: 'PRM', category: 'PORTFOLIO' },
+  { code: 'HP', category: 'HP' },
+  { code: 'DES', category: 'FUNDAMENTALS' },
+  { code: 'ANR', category: 'ANR' },
+  { code: 'UA', category: 'UA' },
+  { code: 'INST', category: 'INST' },
+  { code: 'SCR', category: 'SCREENER' },
+  { code: 'CRNC', category: 'CRNC' },
+  { code: 'ECO', category: 'ECO' },
+  { code: 'POLY', category: 'POLY' },
+  { code: 'SETT', category: 'SETT' },
+  { code: 'HELP', category: 'HELP' },
 ];
+
+const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
+  GP: 'GP',
+  NEWS: 'NEWS',
+  'NEWS HUB': 'NEWS',
+  QTV: 'NEWS',
+  CORR: 'CORR',
+  PRM: 'PRM',
+  PORTFOLIO: 'PRM',
+  HP: 'HP',
+  DES: 'DES',
+  FND: 'DES',
+  FUNDAMENTALS: 'DES',
+  ANR: 'ANR',
+  UA: 'UA',
+  INST: 'INST',
+  SCR: 'SCR',
+  SCREENER: 'SCR',
+  CRNC: 'CRNC',
+  ECO: 'ECO',
+  POLY: 'POLY',
+  SETT: 'SETT',
+  HELP: 'HELP',
+};
+
+export function resolveGlossaryCode(screen?: string): TerminalGlossaryCode {
+  const key = (screen || '').trim().toUpperCase();
+  return SCREEN_TO_GLOSSARY_MAP[key] || 'GP';
+}
 
 export interface TerminalGlossaryModalProps {
   isOpen: boolean;

@@ -193,6 +193,17 @@ export default function ChartWidget({
     savePatternSettings(patternSettings);
   }, [patternSettings]);
   const [isGlossaryModalOpen, setIsGlossaryModalOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleOpenGlossary = (e: Event) => {
+      const custom = e as CustomEvent<{ screen?: string }>;
+      if (!custom.detail?.screen || custom.detail.screen === 'GP') {
+        setIsGlossaryModalOpen(true);
+      }
+    };
+    window.addEventListener('quorix:open-glossary', handleOpenGlossary);
+    return () => window.removeEventListener('quorix:open-glossary', handleOpenGlossary);
+  }, []);
   const [interval, setInterval] = useState<IntervalType>(() =>
     initialInterval ?? loadSavedChartInterval('1h')
   );
@@ -2591,11 +2602,6 @@ export default function ChartWidget({
             >
               STUDIES ({activeStudies.length})
             </button>
-
-            <TerminalGlossaryButton
-              onClick={() => setIsGlossaryModalOpen(true)}
-              className="shrink-0"
-            />
           </div>
         </div>
 
