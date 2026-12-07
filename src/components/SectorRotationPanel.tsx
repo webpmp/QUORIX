@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Skeleton } from './Skeleton';
 import {
   AlertCircle,
   ArrowLeft,
@@ -556,12 +557,28 @@ export default function SectorRotationPanel({
 
   if (loading && !data) {
     return (
-      <div className="flex-1 min-h-0 flex items-center justify-center bg-black border border-[#3a3a3a] rounded p-8">
-        <div className="flex flex-col items-center gap-2 text-zinc-300">
-          <RefreshCw size={18} className="animate-spin text-[#ff9900]" />
-          <span className="text-xs uppercase tracking-wider font-bold">
-            LOADING SECTOR ROTATION (SPDR ETFS, FORM 13F COHORT &amp; FORM 4 INSIDERS)...
-          </span>
+      <div className="flex-1 min-h-0 bg-black border border-[#3a3a3a] rounded p-4 space-y-4 overflow-hidden" aria-busy="true" aria-label="Loading sector rotation">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 8 }).map((_, idx) => (
+            <div key={idx} className="bg-[#050505] border border-zinc-800 rounded p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <Skeleton className="h-3.5 w-16 bg-zinc-800/70" />
+                <Skeleton className="h-3.5 w-12" />
+              </div>
+              <Skeleton className="h-3 w-28 bg-zinc-800/50" />
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2 pt-2 border-t border-zinc-800/80">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="grid grid-cols-5 gap-3 py-1.5">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-3 w-16 ml-auto" />
+            </div>
+          ))}
         </div>
       </div>
     );

@@ -704,9 +704,8 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
           </div>
           <div className="flex items-center gap-3 text-xs text-zinc-300">
             <span className="tabular-nums">
-              {syncedTimeLabel ? `SYNCED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
+              {syncedTimeLabel ? `UPDATED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
             </span>
-            <span className="text-zinc-700">·</span>
             <button
               type="button"
               onClick={handleRefreshAll}

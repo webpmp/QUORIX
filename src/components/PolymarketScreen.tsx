@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Skeleton } from './Skeleton';
 import {
   RefreshCw,
   Database,
@@ -696,9 +697,19 @@ export default function PolymarketScreen({
           </div>
 
           {loading ? (
-            <div className="flex-1 flex flex-col items-center justify-center space-y-2 text-zinc-300 text-xs py-10 font-mono">
-              <RefreshCw className="animate-spin text-[#3498db]" size={18} />
-              <span>LOADING STOCK PREDICTION MARKETS...</span>
+            <div className="flex-1 p-3 space-y-2.5 overflow-hidden" aria-busy="true" aria-label="Loading prediction markets">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="bg-[#050505] border border-zinc-800 rounded p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-3.5 w-3/4" />
+                    <Skeleton className="h-3.5 w-14 bg-zinc-800/70" />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="h-2.5 w-20 bg-zinc-800/50" />
+                    <Skeleton className="h-2.5 w-24 bg-zinc-800/50" />
+                  </div>
+                </div>
+              ))}
             </div>
           ) : resultStatus === 'unrecognized_ticker' ? (
             <div className="flex-1 flex flex-col items-center justify-center p-6 text-[#ff9900] text-center text-xs py-10 gap-2 font-mono">

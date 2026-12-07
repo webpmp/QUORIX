@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { RefreshTimestamp } from './RefreshTimestamp';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
   StockData,
@@ -30,6 +31,10 @@ import {
   isClosingPriceSnapshotBar,
   matchEarningsDatesToBars,
   selectBestHistoricalBars,
+  groupHistoricalBarsByDay,
+  isMarketOpen,
+  getEasternDateParts,
+  getMsUntilSessionClose,
   type HistoricalPriceBar,
 } from '../utils/historicalPricing';
 import NewsPaywallBadge from './NewsPaywallBadge';
@@ -60,6 +65,7 @@ import CompanyIdentityBar from './CompanyIdentityBar';
 import { StructuredDesReport, StructuredAnrReport } from '../utils/reportFormatting';
 import FundamentalsPanel from './FundamentalsPanel';
 import StockScreenerScreen from './StockScreenerScreen';
+import { DesOverviewSkeleton, Skeleton } from './Skeleton';
 
 interface WorkspaceProps {
   activeScreen: string;
@@ -457,6 +463,99 @@ export default function Workspace({
   const [hpSymbolData, setHpSymbolData] = useState<HpCacheEntry | null>(null);
   const [hpLoading, setHpLoading] = useState<boolean>(false);
   const [hpError, setHpError] = useState<string | null>(null);
+  const [hpDayIntent, setHpDayIntent] = useState<Record<string, 'expanded' | 'collapsed'>>({});
+  const [marketSession, setMarketSession] = useState<{ isOpen: boolean; etDate: string }>(() => ({
+    isOpen: isMarketOpen(),
+    etDate: getEasternDateParts().isoDate,
+  }));
+
+  const refreshMarketSession = React.useCallback(() => {
+    const now = new Date();
+    setMarketSession({
+      isOpen: isMarketOpen(now),
+      etDate: getEasternDateParts(now).isoDate,
+    });
+  }, []);
+
+  useEffect(() => {
+    setHpDayIntent({});
+    refreshMarketSession();
+  }, [selectedTicker, refreshMarketSession]);
+
+  useEffect(() => {
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        refreshMarketSession();
+      }
+    };
+    window.addEventListener('focus', refreshMarketSession);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', refreshMarketSession);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [refreshMarketSession]);
+
+  useEffect(() => {
+    if (!marketSession.isOpen) return;
+    const msUntilClose = getMsUntilSessionClose(new Date());
+    if (msUntilClose === null) return;
+    const timer = window.setTimeout(() => {
+      refreshMarketSession();
+    }, msUntilClose + 50);
+    return () => window.clearTimeout(timer);
+  }, [marketSession.isOpen, marketSession.etDate, selectedTicker, refreshMarketSession]);
+
+  const activeHpSym = (stocks[selectedTicker]?.symbol || selectedTicker || '').toUpperCase();
+  const hpDisplayBars = useMemo(() => {
+    const expandedBars =
+      hpSymbolData && hpSymbolData.symbol === activeHpSym ? hpSymbolData.bars : [];
+    const stockHistory = stocks[selectedTicker]?.history;
+    const fallbackBars: HistoricalPriceBar[] = Array.isArray(stockHistory)
+      ? stockHistory
+      : [];
+    return expandedBars.length > 0
+      ? expandedBars
+      : deduplicateAndSortHistoricalBars(fallbackBars);
+  }, [hpSymbolData, activeHpSym, stocks, selectedTicker]);
+
+  const hpDayGroups = useMemo(
+    () => groupHistoricalBarsByDay(hpDisplayBars),
+    [hpDisplayBars]
+  );
+
+  useEffect(() => {
+    refreshMarketSession();
+  }, [hpDisplayBars, refreshMarketSession]);
+
+  const isHpDayExpanded = React.useCallback(
+    (dateKey: string) => {
+      const intent = hpDayIntent[dateKey];
+      if (intent === 'expanded') return true;
+      if (intent === 'collapsed') return false;
+      return marketSession.isOpen && dateKey === marketSession.etDate;
+    },
+    [hpDayIntent, marketSession.isOpen, marketSession.etDate]
+  );
+
+  const toggleHpDay = React.useCallback(
+    (dateKey: string) => {
+      setHpDayIntent((prev) => {
+        const currentIntent = prev[dateKey];
+        const currentlyExpanded =
+          currentIntent === 'expanded'
+            ? true
+            : currentIntent === 'collapsed'
+            ? false
+            : marketSession.isOpen && dateKey === marketSession.etDate;
+        return {
+          ...prev,
+          [dateKey]: currentlyExpanded ? 'collapsed' : 'expanded',
+        };
+      });
+    },
+    [marketSession.isOpen, marketSession.etDate]
+  );
 
   interface HpEarningsCacheEntry {
     symbol: string;
@@ -2130,20 +2229,23 @@ export default function Workspace({
 
       {/* 2. HP: HISTORICAL PRICING TABLE */}
       {activeScreen === 'HP' && (() => {
-        const activeHpSym = (currentStock.symbol || selectedTicker || '').toUpperCase();
         const expandedBars =
           hpSymbolData && hpSymbolData.symbol === activeHpSym ? hpSymbolData.bars : [];
-        const fallbackBars: HistoricalPriceBar[] = Array.isArray(currentStock.history)
-          ? currentStock.history
-          : [];
-        const displayBars =
-          expandedBars.length > 0
-            ? expandedBars
-            : deduplicateAndSortHistoricalBars(fallbackBars);
+        const displayBars = hpDisplayBars;
         const tradingDaysCount =
           hpSymbolData && hpSymbolData.symbol === activeHpSym && expandedBars.length > 0
             ? hpSymbolData.tradingDays
-            : countDistinctTradingDays(displayBars);
+            : hpDayGroups.length;
+        const allDaysExpanded =
+          hpDayGroups.length > 0 && hpDayGroups.every((g) => isHpDayExpanded(g.dateKey));
+        const handleToggleAllHpDays = () => {
+          const nextIntent: 'expanded' | 'collapsed' = allDaysExpanded ? 'collapsed' : 'expanded';
+          const updated: Record<string, 'expanded' | 'collapsed'> = {};
+          for (const g of hpDayGroups) {
+            updated[g.dateKey] = nextIntent;
+          }
+          setHpDayIntent(updated);
+        };
         const hpWarningMsg =
           hpSymbolData && hpSymbolData.symbol === activeHpSym ? hpSymbolData.warning : null;
         const symbolEarningsDates =
@@ -2153,6 +2255,19 @@ export default function Workspace({
             ? initialHpEarningsDates[activeHpSym]
             : [];
         const matchedEarningsDates = matchEarningsDatesToBars(symbolEarningsDates, displayBars);
+
+        const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
 
         return (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-lg">
@@ -2186,36 +2301,42 @@ export default function Workspace({
             )}
 
             {displayBars.length > 0 && (
-              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 mb-2 select-none">
-                {matchedEarningsDates.size > 0 && (
-                  <div className="inline-flex items-center gap-1.5 text-xs text-zinc-300 font-mono uppercase">
-                    <span
-                      className="inline-block w-3 h-3 rounded-xs bg-[#ff9900]/15 border border-[#ff9900]/50 border-l-2 border-l-[#ff9900]"
-                      aria-hidden="true"
-                    />
-                    <span>EARNINGS DATE</span>
-                  </div>
-                )}
-                <span className="text-xs text-zinc-300 font-mono uppercase tabular-nums ml-auto">
+              <div className="shrink-0 flex flex-wrap items-center justify-end gap-2.5 mb-2 select-none">
+                <span className="text-xs text-zinc-300 font-mono uppercase tabular-nums">
                   {tradingDaysCount} {tradingDaysCount === 1 ? 'DAY' : 'TRADING DAYS'} • 60M
                 </span>
+                <button
+                  type="button"
+                  onClick={handleToggleAllHpDays}
+                  className="px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase tracking-wider border border-[#3a3a3a] bg-black text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]"
+                >
+                  {allDaysExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
+                </button>
               </div>
             )}
 
-            <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-              <table className={`w-full text-left ${activeBwriteFont.body} text-[#d4d4d4] border-collapse`}>
-                <thead className="sticky top-0 z-10 bg-[#050505]">
-                  <tr className={`border-b border-[#333] text-zinc-300 ${activeBwriteFont.heading} uppercase font-bold`}>
-                    <th className="py-2.5 pl-2 pr-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">TIME</th>
-                    <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">OPEN VALUE</th>
-                    <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">HIGH VALUE</th>
-                    <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">LOW VALUE</th>
-                    <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">CLOSE VALUE</th>
-                    <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">INTERVAL VOLUME</th>
-                    <th className="text-right pl-3 pr-2 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">DIFFERENTIAL</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <div className="flex-1 min-h-0 overflow-x-auto flex flex-col">
+              <div className="min-w-[990px] flex-1 min-h-0 flex flex-col">
+                <div className="shrink-0 overflow-y-auto [scrollbar-gutter:stable]">
+                  <table className={`w-full table-fixed text-left ${activeBwriteFont.body} text-[#d4d4d4] border-collapse`}>
+                    {hpColGroup}
+                    <thead className="bg-[#050505]">
+                      <tr className={`border-b border-[#333] text-zinc-300 ${activeBwriteFont.heading} uppercase font-bold`}>
+                        <th className="py-2.5 pl-2 pr-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">DATE</th>
+                        <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">OPEN VALUE</th>
+                        <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">HIGH VALUE</th>
+                        <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">LOW VALUE</th>
+                        <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">CLOSE VALUE</th>
+                        <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">INTERVAL VOLUME</th>
+                        <th className={`text-right ${hpDiffPaddingClass} whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]`}>DIFFERENTIAL</th>
+                      </tr>
+                    </thead>
+                  </table>
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
+                  <table className={`w-full table-fixed text-left ${activeBwriteFont.body} text-[#d4d4d4] border-collapse`}>
+                    {hpColGroup}
+                    <tbody>
                   {displayBars.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-zinc-300 font-mono uppercase tracking-wider">
@@ -2225,46 +2346,142 @@ export default function Workspace({
                       </td>
                     </tr>
                   ) : (
-                    displayBars.map((h, i) => {
-                      const isUp = h.close >= h.open;
-                      const diffRatio = h.open > 0 ? (((h.close - h.open) / h.open) * 100) : 0;
-                      const isCloseSnapshot =
-                        h.isMarketCloseSnapshot ?? isClosingPriceSnapshotBar(h);
-                      const barIsoDate = getHistoricalBarEasternIsoDate(h);
-                      const isEarningsDate = Boolean(
-                        barIsoDate && matchedEarningsDates.has(barIsoDate)
+                    hpDayGroups.map((dayGroup) => {
+                      const isExpanded = isHpDayExpanded(dayGroup.dateKey);
+                      const isLiveToday =
+                        marketSession.isOpen && dayGroup.dateKey === marketSession.etDate;
+                      const isDayEarningsDate = Boolean(
+                        dayGroup.bars.some((b) => {
+                          const iso = getHistoricalBarEasternIsoDate(b);
+                          return Boolean(iso && matchedEarningsDates.has(iso));
+                        })
                       );
-                      return (
-                        <tr
-                          key={`${h.timestamp || h.date}-${i}`}
-                          data-earnings-date={isEarningsDate ? barIsoDate ?? undefined : undefined}
-                          className={`border-b border-[#3a3a3a] ${
-                            isEarningsDate
-                              ? 'bg-[#ff9900]/12 hover:bg-[#ff9900]/18'
-                              : 'hover:bg-[#111]'
-                          } ${activeBwriteFont.body} font-mono`}
-                        >
-                          <td
-                            className={`py-2.5 pl-2 pr-3 text-[#3498db] font-bold font-mono whitespace-nowrap${
-                              isEarningsDate ? ' shadow-[inset_2px_0_0_0_#ff9900]' : ''
-                            }`}
+                      const dayEarningsAttr = isDayEarningsDate ? dayGroup.dateKey : undefined;
+
+                      const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
+                        <React.Fragment key={dayGroup.dateKey}>
+                          <tr
+                            tabIndex={0}
+                            aria-expanded={isExpanded}
+                            data-earnings-date={dayEarningsAttr}
+                            onClick={() => toggleHpDay(dayGroup.dateKey)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                toggleHpDay(dayGroup.dateKey);
+                              }
+                            }}
+                            className={`border-b border-[#3a3a3a] cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#ff9900] ${
+                              isDayEarningsDate
+                                ? 'bg-[#ff9900]/12 hover:bg-[#ff9900]/18'
+                                : 'hover:bg-[#111]'
+                            } ${activeBwriteFont.body} font-mono`}
                           >
-                            {h.date} {isCloseSnapshot ? '(Market Close)' : '(Intraday)'}
-                          </td>
-                          <td className="text-right px-3 font-mono whitespace-nowrap">${h.open.toFixed(2)}</td>
-                          <td className="text-right px-3 font-mono text-[#00ff00] whitespace-nowrap">${h.high.toFixed(2)}</td>
-                          <td className="text-right px-3 font-mono text-[#ff4444] whitespace-nowrap">${h.low.toFixed(2)}</td>
-                          <td className="text-right px-3 font-mono text-zinc-150 font-bold whitespace-nowrap">${h.close.toFixed(2)}</td>
-                          <td className="text-right px-3 text-zinc-300 font-mono whitespace-nowrap">{h.volume.toLocaleString()}</td>
-                          <td className={`text-right pl-3 pr-2 font-bold font-mono whitespace-nowrap ${isUp ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
-                            {isUp ? '+' : ''}{diffRatio.toFixed(2)}%
-                          </td>
-                        </tr>
+                            <td
+                              className={`py-2.5 pl-2 pr-3 text-[#3498db] font-bold font-mono whitespace-nowrap${
+                                isDayEarningsDate ? ' shadow-[inset_2px_0_0_0_#ff9900]' : ''
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1.5">
+                                {isExpanded ? (
+                                  <ChevronDown size={13} className="shrink-0" />
+                                ) : (
+                                  <ChevronRight size={13} className="shrink-0" />
+                                )}
+                                {isLiveToday && (
+                                  <span
+                                    className="inline-block w-1.5 h-1.5 rounded-full bg-[#00ff00] animate-pulse motion-reduce:animate-none shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span>{dayGroup.displayDate}</span>
+                              </span>
+                            </td>
+                            <td className="text-right px-3 font-mono whitespace-nowrap">${dayGroup.open.toFixed(2)}</td>
+                            <td className="text-right px-3 font-mono text-[#00ff00] whitespace-nowrap">${dayGroup.high.toFixed(2)}</td>
+                            <td className="text-right px-3 font-mono text-[#ff4444] whitespace-nowrap">${dayGroup.low.toFixed(2)}</td>
+                            <td className="text-right px-3 font-mono text-zinc-150 font-bold whitespace-nowrap">${dayGroup.close.toFixed(2)}</td>
+                            <td className="text-right px-3 text-zinc-300 font-mono whitespace-nowrap">{dayGroup.volume.toLocaleString()}</td>
+                            <td className={`text-right ${hpDiffPaddingClass} font-bold font-mono whitespace-nowrap ${dayGroup.isUp ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
+                              {dayGroup.isUp ? '+' : ''}{dayGroup.differentialPct.toFixed(2)}%
+                            </td>
+                          </tr>
+                          {isExpanded &&
+                            dayGroup.bars.map((h, i) => {
+                              const isUp = h.close >= h.open;
+                              const diffRatio = h.open > 0 ? ((h.close - h.open) / h.open) * 100 : 0;
+                              const barTimeMatch =
+                                typeof h.date === 'string'
+                                  ? h.date.trim().match(/(\d{1,2}:\d{2})$/)
+                                  : null;
+                              const barTimeLabel = barTimeMatch ? barTimeMatch[1] : h.date;
+                              const barIsoDate = getHistoricalBarEasternIsoDate(h);
+                              const isEarningsDate = Boolean(
+                                (barIsoDate && matchedEarningsDates.has(barIsoDate)) || isDayEarningsDate
+                              );
+                              const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
+                                <tr
+                                  key={`${h.timestamp || h.date}-${i}`}
+                                  data-earnings-date={isEarningsDate ? (barIsoDate ?? dayGroup.dateKey) : undefined}
+                                  className={`border-b border-[#2a2a2a] ${
+                                    isEarningsDate
+                                      ? 'bg-[#ff9900]/12 hover:bg-[#ff9900]/18'
+                                      : 'bg-[#020202] hover:bg-[#111]'
+                                  } ${activeBwriteFont.body} font-mono`}
+                                >
+                                  <td
+                                    title={h.date}
+                                    className={`py-2.5 pl-7 pr-3 text-[#3498db] font-bold font-mono whitespace-nowrap${
+                                      isEarningsDate ? ' shadow-[inset_2px_0_0_0_#ff9900]' : ''
+                                    }`}
+                                  >
+                                    {barTimeLabel}
+                                  </td>
+                                  <td className="text-right px-3 font-mono whitespace-nowrap">${h.open.toFixed(2)}</td>
+                                  <td className="text-right px-3 font-mono text-[#00ff00] whitespace-nowrap">${h.high.toFixed(2)}</td>
+                                  <td className="text-right px-3 font-mono text-[#ff4444] whitespace-nowrap">${h.low.toFixed(2)}</td>
+                                  <td className="text-right px-3 font-mono text-zinc-150 font-bold whitespace-nowrap">${h.close.toFixed(2)}</td>
+                                  <td className="text-right px-3 text-zinc-300 font-mono whitespace-nowrap">{h.volume.toLocaleString()}</td>
+                                  <td className={`text-right ${hpDiffPaddingClass} font-bold font-mono whitespace-nowrap ${isUp ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
+                                    {isUp ? '+' : ''}{diffRatio.toFixed(2)}%
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                        </React.Fragment>
                       );
                     })
                   )}
-                </tbody>
-              </table>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         );
@@ -2326,14 +2543,7 @@ export default function Workspace({
           {activeDesTab === 'FUNDAMENTALS' ? (
             <FundamentalsPanel symbol={currentStock.symbol} />
           ) : desLoading ? (
-            <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs">
-              <RefreshCw className="animate-spin text-[#3498db]" size={20} />
-              <span>
-                {currentStock.symbol?.trim()
-                  ? `LOADING OVERVIEW FOR ${currentStock.symbol.trim().toUpperCase()}...`
-                  : 'LOADING SECURITY OVERVIEW...'}
-              </span>
-            </div>
+            <DesOverviewSkeleton />
           ) : (() => {
             const { title, body } = splitReportTitleAndBody(desData);
             const showLogoHeader = Boolean(title && isCompanyEquitySymbol(currentStock.symbol));
@@ -2369,7 +2579,20 @@ export default function Workspace({
               </div>
             );
 
-            return (
+            const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
               <div className="flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
                   <StructuredDesReport rawText={showLogoHeader ? body : desData} onSelectTicker={onSelectTicker} quoteStrip={quoteStripElement} headlines={desHeadlines} />
@@ -2383,6 +2606,19 @@ export default function Workspace({
       {/* 4. ANR: RECOMMENDATIONS CONSENSUS REPORT VIEW */}
       {activeScreen === 'ANR' && (() => {
         const anrConsensus = getAnrConsensusRating(anrData);
+        const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
         return (
         <div
           className={`bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl ${
@@ -2414,7 +2650,20 @@ export default function Workspace({
           ) : (() => {
             const { title, body } = splitReportTitleAndBody(anrData);
 
-            return (
+            const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
               <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
                   <StructuredAnrReport
@@ -2439,6 +2688,19 @@ export default function Workspace({
             : activeNewsHubFilterTickers.length === 0
               ? generalNewsArticles
               : newsArticles;
+
+        const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
 
         return (
         <div
@@ -2606,7 +2868,20 @@ export default function Workspace({
               browsedChannelOverrideRef.current = true;
             };
 
-            return (
+            const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
               <>
                 <div className="shrink-0 bg-[#050505] border-b border-[#222] pb-2 mb-3">
                   <div
@@ -2736,7 +3011,20 @@ export default function Workspace({
                               >
                                 {eligibleTvBroadcasters.map((b, idx) => {
                                   const isActive = idx === safeChannelIndex;
-                                  return (
+                                  const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                                     <button
                                       key={b.id}
                                       type="button"
@@ -2843,7 +3131,20 @@ export default function Workspace({
             const safePage = Math.min(newsPage, totalPages - 1);
             const pagedArticles = displayedNewsArticles.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
             let newStaggerIdx = 0;
-            return (
+            const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
               <>
           <div className="shrink-0 bg-[#050505] border-b border-[#222] pb-2 mb-3">
           <div
@@ -2978,7 +3279,20 @@ export default function Workspace({
                           const isNew = !seenNewsKeysRef.current.has(itemKey);
                           const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
 
-                          return (
+                          const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                             <div
                               key={itemKey}
                               style={
@@ -3057,11 +3371,11 @@ export default function Workspace({
                 Global Economic Calendar (FRED)
               </span>
               <div className="flex items-center gap-3">
-                <span className="text-xs text-zinc-300 font-mono">
-                  {fredEconomicsStatus?.fetchedAt
-                    ? `SYNCED ${new Date(fredEconomicsStatus.fetchedAt).toLocaleTimeString()}`
-                    : 'ST. LOUIS FED FRED API'}
-                </span>
+                {fredEconomicsStatus?.fetchedAt ? (
+                  <RefreshTimestamp timestampMs={new Date(fredEconomicsStatus.fetchedAt).getTime()} />
+                ) : (
+                  <span className="text-xs text-zinc-300 font-mono">ST. LOUIS FED FRED API</span>
+                )}
                 {onRefreshEconomics && (
                   <button
                     onClick={onRefreshEconomics}
@@ -3183,14 +3497,40 @@ export default function Workspace({
                       const lowerName = rel.releaseName.toLowerCase();
                       if (meta.terms.some((term) => lowerName.includes(term))) return true;
                     }
-                    return (
+                    const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                       rel.releaseName.toLowerCase().includes(normalizedQuery) ||
                       rel.date.includes(normalizedQuery) ||
                       String(rel.releaseId).includes(normalizedQuery)
                     );
                   });
 
-                  return (
+                  const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                     <div className="flex-1 min-h-0 flex flex-col">
                       <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 mb-2">
                         <div className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
@@ -3251,7 +3591,20 @@ export default function Workspace({
                                 const fredUrl = rel.fredUrl || `https://fred.stlouisfed.org/release?rid=${rel.releaseId}`;
                                 const primaryUrl = rel.sourceUrl || fredUrl;
 
-                                return (
+                                const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                                   <tr key={`${rel.releaseId}-${rel.date}-${idx}`} className="border-b border-[#3a3a3a]/60 hover:bg-[#111] text-xs">
                                     <td className="py-2 px-3 text-[#00ff00] font-bold whitespace-nowrap">{rel.date}</td>
                                     <td className="py-2 px-3 text-zinc-300 whitespace-nowrap">#{rel.releaseId}</td>
@@ -3473,7 +3826,20 @@ export default function Workspace({
 
               return entries.map((entry, idx) => {
                 if (entry.type === 'standalone-terminal') {
-                  return (
+                  const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                     <div
                       key={idx}
                       className={`w-full rounded border border-[#333] bg-black text-zinc-300 p-3 ${activeBwriteFont.body} font-mono shadow-sm text-left`}
@@ -3507,7 +3873,20 @@ export default function Workspace({
                   );
                 }
 
-                return (
+                const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                   <div
                     key={idx}
                     className={`w-full rounded border border-[#333] overflow-hidden ${activeBwriteFont.body} font-mono shadow-sm text-left`}
@@ -3614,6 +3993,7 @@ export default function Workspace({
       {/* 9.6 INST: INSTITUTIONAL ACTIVITY MONITOR (3SPREAD 13F) */}
       {activeScreen === 'INST' && (
         <InstitutionalActivityScreen
+          onExecuteCommand={onExecuteCommand}
           selectedTicker={selectedTicker}
           stocks={stocks}
           onSelectTicker={onSelectTicker}
@@ -3906,7 +4286,20 @@ export default function Workspace({
                 const categoryPipelines = DIAGNOSTIC_PIPELINES.filter((p) => p.category === categoryName);
                 if (categoryPipelines.length === 0) return null;
 
-                return (
+                const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                   <div key={categoryName} className="space-y-2">
                     <span className="text-zinc-400 text-[10px] font-bold uppercase tracking-wider block border-b border-[#222] pb-1">
                       {categoryName}
@@ -3924,7 +4317,20 @@ export default function Workspace({
                             ? 'text-[#ff9900] border-[#ff9900]/40 bg-[#ff9900]/10'
                             : 'text-zinc-300 border-zinc-800 bg-zinc-950';
 
-                        return (
+                        const hpColGroup = (
+          <colgroup>
+            <col className="w-[100px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[140px]" />
+            <col className="w-[150px]" />
+          </colgroup>
+        );
+        const hpDiffPaddingClass = 'pl-3 pr-6';
+
+        return (
                           <div key={pipeline.id} className="bg-black p-3.5 border border-[#3a3a3a] rounded">
                             <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                               <div className="flex-1 min-w-0">

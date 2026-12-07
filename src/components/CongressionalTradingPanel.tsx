@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef, useImperativeHandle, forwardRef } from 'react';
+import { Skeleton } from './Skeleton';
 import {
   Search,
   ExternalLink,
@@ -749,14 +750,15 @@ const CongressionalTradingPanel = forwardRef<CongressionalTradingPanelRef, Congr
           </thead>
           <tbody className="divide-y divide-[#2e2e2e]">
             {loading ? (
-              <tr>
-                <td colSpan={10} className="py-12 text-center text-zinc-300 text-xs">
-                  <div className="inline-flex items-center gap-2">
-                    <RefreshCw size={14} className="animate-spin text-[#ff9900]" />
-                    <span>LOADING CONGRESSIONAL TRADES...</span>
-                  </div>
-                </td>
-              </tr>
+              Array.from({ length: 10 }).map((_, idx) => (
+                <tr key={idx}>
+                  {Array.from({ length: 10 }).map((__, colIdx) => (
+                    <td key={colIdx} className="px-2 py-2.5">
+                      <Skeleton className={`h-3 ${colIdx === 1 ? 'w-28' : 'w-14'}`} />
+                    </td>
+                  ))}
+                </tr>
+              ))
             ) : error ? (
               <tr>
                 <td colSpan={10} className="py-12 text-center text-[#ff4444] text-xs">

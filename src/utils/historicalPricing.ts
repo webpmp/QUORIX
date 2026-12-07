@@ -111,6 +111,86 @@ export function deduplicateAndSortHistoricalBars(
 /**
  * Counts distinct US Eastern trading dates represented in a historical bar list.
  */
+export interface HistoricalDayGroup {
+  dateKey: string;
+  displayDate: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  differentialPct: number;
+  isUp: boolean;
+  bars: HistoricalPriceBar[];
+}
+
+/**
+ * Groups newest-first intraday/close HistoricalPriceBar records by US Eastern
+ * trading date (YYYY-MM-DD), preserving newest-first order for both days and
+ * their constituent bars.
+ */
+export function groupHistoricalBarsByDay(bars: HistoricalPriceBar[]): HistoricalDayGroup[] {
+  if (!Array.isArray(bars) || bars.length === 0) return [];
+
+  const dayMap = new Map<string, HistoricalPriceBar[]>();
+  for (const bar of bars) {
+    const isoDate = getHistoricalBarEasternIsoDate(bar);
+    const key = isoDate ?? (typeof bar.date === 'string' ? bar.date.split(' ')[0] : 'unknown');
+    const existing = dayMap.get(key);
+    if (existing) {
+      existing.push(bar);
+    } else {
+      dayMap.set(key, [bar]);
+    }
+  }
+
+  const entries = Array.from(dayMap.entries());
+  return entries.map(([dateKey, dayBars], idx) => {
+    // dayBars are newest-first: index 0 is chronologically last, last index is chronologically first
+    const lastBar = dayBars[0];
+    const firstBar = dayBars[dayBars.length - 1];
+
+    let high = -Infinity;
+    let low = Infinity;
+    let volume = 0;
+    for (const b of dayBars) {
+      if (b.high > high) high = b.high;
+      if (b.low < low) low = b.low;
+      volume += b.volume;
+    }
+
+    const open = firstBar.open;
+    const close = lastBar.close;
+
+    // Differential: day close vs previous trading day's close; oldest day uses open-to-close
+    const prevDayEntry = entries[idx + 1];
+    const basePrice = prevDayEntry ? prevDayEntry[1][0].close : open;
+    const differentialPct = basePrice > 0 ? ((close - basePrice) / basePrice) * 100 : 0;
+    const isUp = close >= basePrice;
+
+    let displayDate = dateKey;
+    const isoMatch = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (isoMatch) {
+      displayDate = `${Number(isoMatch[2])}/${Number(isoMatch[3])}`;
+    } else if (typeof lastBar.date === 'string' && lastBar.date.trim()) {
+      displayDate = lastBar.date.trim().split(' ')[0];
+    }
+
+    return {
+      dateKey,
+      displayDate,
+      open,
+      high: Number.isFinite(high) ? high : close,
+      low: Number.isFinite(low) ? low : close,
+      close,
+      volume,
+      differentialPct,
+      isUp,
+      bars: dayBars,
+    };
+  });
+}
+
 export function countDistinctTradingDays(bars: HistoricalPriceBar[]): number {
   if (!Array.isArray(bars) || bars.length === 0) return 0;
   const days = new Set<string>();
@@ -664,6 +744,180 @@ export function isUsMarketEarlyCloseDate(isoDate: string): boolean {
   if (m === 7 && d === 3) return true;
 
   return false;
+}
+
+function getEasterSundayUtc(year: number): { month: number; day: number } {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return { month, day };
+}
+
+function isObservedFixedHoliday(year: number, month: number, day: number, targetMonth: number, targetDay: number): boolean {
+  const dt = new Date(Date.UTC(year, targetMonth - 1, targetDay));
+  const dow = dt.getUTCDay();
+  let obsMonth = targetMonth;
+  let obsDay = targetDay;
+  if (dow === 6) {
+    // Saturday -> Friday
+    const fri = new Date(Date.UTC(year, targetMonth - 1, targetDay - 1));
+    obsMonth = fri.getUTCMonth() + 1;
+    obsDay = fri.getUTCDate();
+  } else if (dow === 0) {
+    // Sunday -> Monday
+    const mon = new Date(Date.UTC(year, targetMonth - 1, targetDay + 1));
+    obsMonth = mon.getUTCMonth() + 1;
+    obsDay = mon.getUTCDate();
+  }
+  return month === obsMonth && day === obsDay;
+}
+
+/**
+ * Checks whether a given YYYY-MM-DD date is a US equity market holiday (NYSE/NASDAQ).
+ */
+export function isUsMarketHoliday(isoDate: string): boolean {
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  const d = parseInt(dStr, 10);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return false;
+
+  // Fixed / observed holidays
+  if (
+    isObservedFixedHoliday(y, m, d, 1, 1) ||   // New Year's Day
+    isObservedFixedHoliday(y, m, d, 6, 19) ||  // Juneteenth
+    isObservedFixedHoliday(y, m, d, 7, 4) ||   // Independence Day
+    isObservedFixedHoliday(y, m, d, 12, 25)    // Christmas Day
+  ) {
+    return true;
+  }
+
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dow = dt.getUTCDay(); // 0=Sun..6=Sat
+
+  // Floating Monday holidays
+  if (dow === 1) {
+    // MLK Jr. Day: 3rd Monday in Jan
+    if (m === 1 && d >= 15 && d <= 21) return true;
+    // Presidents' Day: 3rd Monday in Feb
+    if (m === 2 && d >= 15 && d <= 21) return true;
+    // Memorial Day: Last Monday in May
+    if (m === 5 && d >= 25) return true;
+    // Labor Day: 1st Monday in Sep
+    if (m === 9 && d <= 7) return true;
+  }
+
+  // Thanksgiving Day: 4th Thursday in Nov
+  if (m === 11 && dow === 4 && d >= 22 && d <= 28) return true;
+
+  // Good Friday: Friday before Easter Sunday
+  if (dow === 5) {
+    const easter = getEasterSundayUtc(y);
+    const goodFriday = new Date(Date.UTC(y, easter.month - 1, easter.day - 2));
+    if (goodFriday.getUTCMonth() + 1 === m && goodFriday.getUTCDate() === d) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export interface EasternDateParts {
+  isoDate: string;
+  weekday: string;
+  isWeekend: boolean;
+  hour: number;
+  minute: number;
+  second: number;
+  minutesFromMidnight: number;
+}
+
+export function getEasternDateParts(now: Date = new Date()): EasternDateParts {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  const year = get('year');
+  const month = get('month');
+  const day = get('day');
+  const weekday = get('weekday');
+  const hour = parseInt(get('hour'), 10) % 24;
+  const minute = parseInt(get('minute'), 10);
+  const second = parseInt(get('second'), 10);
+
+  return {
+    isoDate: `${year}-${month}-${day}`,
+    weekday,
+    isWeekend: weekday === 'Sat' || weekday === 'Sun',
+    hour,
+    minute,
+    second,
+    minutesFromMidnight: hour * 60 + minute,
+  };
+}
+
+/**
+ * Returns the regular-session close time in America/New_York for the given YYYY-MM-DD date,
+ * or null if the market is closed all day (weekend or holiday).
+ */
+export function getSessionCloseTime(
+  isoDate: string
+): { hour: number; minute: number; minutesFromMidnight: number } | null {
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const dt = new Date(Date.UTC(parseInt(yStr, 10), parseInt(mStr, 10) - 1, parseInt(dStr, 10)));
+  const dow = dt.getUTCDay();
+  if (dow === 0 || dow === 6) return null;
+  if (isUsMarketHoliday(isoDate)) return null;
+
+  if (isUsMarketEarlyCloseDate(isoDate)) {
+    return { hour: 13, minute: 0, minutesFromMidnight: 13 * 60 };
+  }
+  return { hour: 16, minute: 0, minutesFromMidnight: 16 * 60 };
+}
+
+/**
+ * Returns true if the US equity regular session (09:30 ET to close) is currently open.
+ */
+export function isMarketOpen(now: Date = new Date()): boolean {
+  const et = getEasternDateParts(now);
+  const closeTime = getSessionCloseTime(et.isoDate);
+  if (!closeTime) return false;
+  return et.minutesFromMidnight >= 9 * 60 + 30 && et.minutesFromMidnight < closeTime.minutesFromMidnight;
+}
+
+/**
+ * Returns milliseconds remaining until the current regular session closes, or null if closed.
+ */
+export function getMsUntilSessionClose(now: Date = new Date()): number | null {
+  const et = getEasternDateParts(now);
+  const closeTime = getSessionCloseTime(et.isoDate);
+  if (!closeTime) return null;
+  if (et.minutesFromMidnight < 9 * 60 + 30 || et.minutesFromMidnight >= closeTime.minutesFromMidnight) {
+    return null;
+  }
+  const nowSeconds = et.hour * 3600 + et.minute * 60 + et.second;
+  const closeSeconds = closeTime.minutesFromMidnight * 60;
+  return Math.max(0, (closeSeconds - nowSeconds) * 1000 - now.getMilliseconds());
 }
 
 /**

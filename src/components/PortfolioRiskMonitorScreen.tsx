@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshTimestamp } from './RefreshTimestamp';
 import {
   AlertCircle,
   BookOpen,
@@ -53,6 +54,11 @@ import {
   type EnrichedPortfolioPosition,
 } from '../utils/portfolioRiskEngine';
 import { PortfolioManagerPanel, type PortfolioManagerTab } from './PortfolioManagerPanel';
+import {
+  AddHoldingButton,
+  InlineHoldingPanel,
+  type InlineHoldingPanelMode,
+} from './InlineHoldingPanel';
 import TerminalSelect from './TerminalSelect';
 import PortfolioGlossaryModal, { type PrmGlossaryTermId } from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
@@ -213,6 +219,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
     () => initialHistoryMap || {}
   );
   const [spySeries, setSpySeries] = useState<SecurityHistorySeries | null>(initialSpySeries);
+  const [lastRefreshedMs, setLastRefreshedMs] = useState<number>(0);
   const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -316,6 +323,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           }
           return next;
         });
+        setLastRefreshedMs(Date.now());
       } catch (err: any) {
         setLoadError(err?.message || 'Unable to refresh portfolio market data.');
       } finally {
@@ -572,6 +580,70 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
     );
   };
 
+  // Inline Add / Edit Holding panel state
+  const [inlinePanelOpen, setInlinePanelOpen] = useState(false);
+  const [inlinePanelMode, setInlinePanelMode] = useState<InlineHoldingPanelMode>('add');
+  const [inlineInitialTicker, setInlineInitialTicker] = useState('');
+  const [inlineInitialShares, setInlineInitialShares] = useState('');
+  const [inlineInitialCostBasis, setInlineInitialCostBasis] = useState('');
+  const [inlineInitialCashBalance, setInlineInitialCashBalance] = useState('');
+  const [highlightedTicker, setHighlightedTicker] = useState<string | null>(null);
+  const inlinePanelDirtyRef = useRef(false);
+  const inlineTriggerRef = useRef<HTMLElement | null>(null);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+
+  const confirmDiscardIfDirty = useCallback(() => {
+    if (!inlinePanelOpen || !inlinePanelDirtyRef.current) return true;
+    return window.confirm('Discard unsaved changes in the holding form?');
+  }, [inlinePanelOpen]);
+
+  const openInlineAdd = useCallback(
+    (triggerEl: HTMLElement | null) => {
+      if (!confirmDiscardIfDirty()) return;
+      inlineTriggerRef.current = triggerEl;
+      setInlinePanelMode('add');
+      setInlineInitialTicker('');
+      setInlineInitialShares('');
+      setInlineInitialCostBasis('');
+      setInlinePanelOpen(true);
+    },
+    [confirmDiscardIfDirty]
+  );
+
+  const openInlineEdit = useCallback(
+    (
+      pos: { ticker: string; shares: number; avgCostBasis: number | null },
+      triggerEl: HTMLElement | null
+    ) => {
+      if (!confirmDiscardIfDirty()) return;
+      inlineTriggerRef.current = triggerEl;
+      setInlinePanelMode('edit');
+      setInlineInitialTicker(pos.ticker);
+      setInlineInitialShares(String(pos.shares));
+      setInlineInitialCostBasis(pos.avgCostBasis !== null ? String(pos.avgCostBasis) : '');
+      setInlinePanelOpen(true);
+    },
+    [confirmDiscardIfDirty]
+  );
+
+  const openInlineCash = useCallback(
+    (triggerEl: HTMLElement | null) => {
+      if (!confirmDiscardIfDirty()) return;
+      inlineTriggerRef.current = triggerEl;
+      setInlinePanelMode('cash');
+      setInlineInitialCashBalance(String(activePortfolio?.cashBalance ?? 0));
+      setInlinePanelOpen(true);
+    },
+    [confirmDiscardIfDirty, activePortfolio?.cashBalance]
+  );
+
+  const closeInlinePanel = useCallback(() => {
+    setInlinePanelOpen(false);
+    window.requestAnimationFrame(() => {
+      inlineTriggerRef.current?.focus();
+    });
+  }, []);
+
   const openManager = (tab: PortfolioManagerTab) => {
     setManagerTab(tab);
     setManagerOpen(true);
@@ -684,14 +756,98 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
             )}
 
             <div className="flex flex-wrap items-center gap-1.5">
+              <RefreshTimestamp timestampMs={lastRefreshedMs} />
               <button
                 type="button"
-                onClick={() => openManager('manual')}
-                className="min-h-7 px-2.5 py-1 rounded bg-[#ff9900] hover:bg-amber-500 text-black font-extrabold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer"
+                onClick={() => void refreshPortfolioMarketData(true)}
+                disabled={isLoadingData || holdingTickers.length === 0}
+                aria-label="Refresh portfolio market prices and history"
+                title="Refresh market prices & historical returns"
+                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#00ff00] text-zinc-300 hover:text-[#00ff00] disabled:opacity-40 inline-flex items-center justify-center leading-none transition-colors cursor-pointer"
               >
-                <Plus size={11} />
-                <span>ADD HOLDING</span>
+                <RefreshCw size={11} className={isLoadingData ? 'animate-spin' : ''} />
               </button>
+            </div>
+          </div>
+
+          {/* Lookback Selector + Section Anchors */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs text-zinc-300 uppercase font-bold mr-1">RISK LOOKBACK:</span>
+              {LOOKBACK_PERIODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setLookback(p.id)}
+                  className={`min-h-7 px-2 py-0.5 rounded text-xs font-bold uppercase border transition-colors cursor-pointer inline-flex items-center justify-center leading-none ${
+                    lookback === p.id
+                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                      : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-zinc-200 hover:border-[#444]'
+                  }`}
+                >
+                  {p.shortLabel}
+                </button>
+              ))}
+              {isLoadingData && (
+                <span className="text-xs text-[#ff9900] ml-2 inline-flex items-center gap-1">
+                  <RefreshCw size={10} className="animate-spin" />
+                  SYNCING MARKET DATA...
+                </span>
+              )}
+            </div>
+
+            {!isEmptyPortfolio && (
+              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative" ref={analysisMenuRef}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={analysisMenuOpen}
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    setAnalysisMenuOpen((prev) => !prev);
+                  }}
+                  className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
+                    analysisMenuOpen
+                      ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
+                      : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
+                  }`}
+                >
+                  <span className="text-zinc-400">ANALYSIS:</span>
+                  <span className="text-[#ff9900]">{activeSectionLabel}</span>
+                  <ChevronDown size={11} className={`transition-transform ${analysisMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {analysisMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Analysis sections"
+                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
+                  >
+                    {PRM_SECTIONS.map((sec) => {
+                      const isActive = sec.id === activeSectionId;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setActiveSectionId(sec.id);
+                            setAnalysisMenuOpen(false);
+                            jumpToSection(sec.id);
+                          }}
+                          className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
+                            isActive ? 'text-[#ff9900] bg-[#ff9900]/10' : 'text-zinc-200'
+                          }`}
+                        >
+                          <span>{sec.label}</span>
+                          {isActive && <Check size={11} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               <div className="relative" ref={actionsMenuRef}>
                 <button
@@ -833,95 +989,6 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => void refreshPortfolioMarketData(true)}
-                disabled={isLoadingData || holdingTickers.length === 0}
-                aria-label="Refresh portfolio market prices and history"
-                title="Refresh market prices & historical returns"
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#00ff00] text-zinc-300 hover:text-[#00ff00] disabled:opacity-40 inline-flex items-center justify-center leading-none transition-colors cursor-pointer"
-              >
-                <RefreshCw size={11} className={isLoadingData ? 'animate-spin' : ''} />
-              </button>
-            </div>
-          </div>
-
-          {/* Lookback Selector + Section Anchors */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-zinc-300 uppercase font-bold mr-1">RISK LOOKBACK:</span>
-              {LOOKBACK_PERIODS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setLookback(p.id)}
-                  className={`min-h-7 px-2 py-0.5 rounded text-xs font-bold uppercase border transition-colors cursor-pointer inline-flex items-center justify-center leading-none ${
-                    lookback === p.id
-                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                      : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-zinc-200 hover:border-[#444]'
-                  }`}
-                >
-                  {p.shortLabel}
-                </button>
-              ))}
-              {isLoadingData && (
-                <span className="text-xs text-[#ff9900] ml-2 inline-flex items-center gap-1">
-                  <RefreshCw size={10} className="animate-spin" />
-                  SYNCING MARKET DATA...
-                </span>
-              )}
-            </div>
-
-            {!isEmptyPortfolio && (
-              <div className="relative" ref={analysisMenuRef}>
-                <button
-                  type="button"
-                  aria-haspopup="menu"
-                  aria-expanded={analysisMenuOpen}
-                  onClick={() => {
-                    setActionsMenuOpen(false);
-                    setAnalysisMenuOpen((prev) => !prev);
-                  }}
-                  className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
-                    analysisMenuOpen
-                      ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
-                      : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
-                  }`}
-                >
-                  <span className="text-zinc-400">ANALYSIS:</span>
-                  <span className="text-[#ff9900]">{activeSectionLabel}</span>
-                  <ChevronDown size={11} className={`transition-transform ${analysisMenuOpen ? 'rotate-180' : ''}`} />
-                </button>
-
-                {analysisMenuOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Analysis sections"
-                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
-                  >
-                    {PRM_SECTIONS.map((sec) => {
-                      const isActive = sec.id === activeSectionId;
-                      return (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setActiveSectionId(sec.id);
-                            setAnalysisMenuOpen(false);
-                            jumpToSection(sec.id);
-                          }}
-                          className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
-                            isActive ? 'text-[#ff9900] bg-[#ff9900]/10' : 'text-zinc-200'
-                          }`}
-                        >
-                          <span>{sec.label}</span>
-                          {isActive && <Check size={11} />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1708,15 +1775,68 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
                 POSITION SIZING &amp; ALLOCATION ({analysis.holdingCount})
               </h2>
-              <div className="flex items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
                 <span className="text-[#ff4444]">
                   OVERSIZED (&gt;{thresholds.maxSinglePositionPct}%): {analysis.concentration.oversizedPositions.length}
                 </span>
                 <span className="text-zinc-300">
                   UNDERALLOCATED (&lt;{thresholds.minPositionPct}%): {analysis.concentration.underallocatedPositions.length}
                 </span>
+                <AddHoldingButton variant="primary" onClick={openInlineAdd} />
               </div>
             </div>
+
+            <InlineHoldingPanel
+              isOpen={inlinePanelOpen}
+              mode={inlinePanelMode}
+              initialTicker={inlineInitialTicker}
+              initialShares={inlineInitialShares}
+              initialCostBasis={inlineInitialCostBasis}
+              initialCashBalance={inlineInitialCashBalance}
+              existingTickers={(activePortfolio?.holdings ?? []).map((h) => h.ticker.toUpperCase())}
+              stocks={stocks}
+              totalPortfolioValue={analysis.totalPortfolioValue}
+              onVerifySymbol={(sym) => fetchBatchMetadata([sym], false)}
+              onSaveHolding={(input) => {
+                handleUpsertHolding(
+                  {
+                    ticker: input.ticker,
+                    shares: input.shares,
+                    avgCostBasis: input.avgCostBasis,
+                    source: 'manual',
+                  },
+                  'replace'
+                );
+                setInlinePanelOpen(false);
+                setHighlightedTicker(input.ticker);
+                window.setTimeout(() => {
+                  rowRefs.current[input.ticker]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                }, 50);
+                window.setTimeout(() => {
+                  setHighlightedTicker((prev) => (prev === input.ticker ? null : prev));
+                }, 1500);
+              }}
+              onSaveCash={(cashBalance) => {
+                handleUpdateCash(cashBalance);
+                setInlinePanelOpen(false);
+              }}
+              onSwitchToEdit={(ticker) => {
+                const existing = activePortfolio?.holdings.find(
+                  (h) => h.ticker.toUpperCase() === ticker.toUpperCase()
+                );
+                if (!existing) return;
+                setInlinePanelMode('edit');
+                setInlineInitialTicker(existing.ticker);
+                setInlineInitialShares(String(existing.shares));
+                setInlineInitialCostBasis(
+                  existing.avgCostBasis !== null ? String(existing.avgCostBasis) : ''
+                );
+              }}
+              onClose={closeInlinePanel}
+              onDirtyChange={(dirty) => {
+                inlinePanelDirtyRef.current = dirty;
+              }}
+            />
 
             <div className="overflow-x-auto bg-black border border-[#3a3a3a] rounded">
               <table className="w-full text-left text-[13px] border-collapse">
@@ -1765,7 +1885,15 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   {sortedPositions.map((pos) => {
                     const isEditing = editingId === pos.id;
                     return (
-                      <tr key={pos.id} className="hover:bg-[#101010] transition-colors">
+                      <tr
+                        key={pos.id}
+                        ref={(el) => {
+                          rowRefs.current[pos.ticker] = el;
+                        }}
+                        className={`hover:bg-[#101010] transition-colors duration-1000 ${
+                          highlightedTicker === pos.ticker ? 'bg-[#ff9900]/10' : ''
+                        }`}
+                      >
                         <td className="py-2 px-2.5 text-zinc-300 tabular-nums">
                           {pos.positionRank ?? '—'}
                         </td>
@@ -1897,13 +2025,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setEditingId(pos.id);
-                                  setEditSharesDraft(String(pos.shares));
-                                  setEditCostDraft(
-                                    pos.avgCostBasis !== null ? String(pos.avgCostBasis) : ''
-                                  );
-                                }}
+                                onClick={(e) => openInlineEdit(pos, e.currentTarget)}
                                 title={`Edit ${pos.ticker}`}
                                 aria-label={`Edit ${pos.ticker}`}
                                 className="p-1 rounded border border-[#3a3a3a] text-zinc-300 hover:text-[#ff9900] hover:border-[#ff9900] cursor-pointer"
@@ -1950,7 +2072,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                       <td className="py-2 px-2.5 text-right">
                         <button
                           type="button"
-                          onClick={() => openManager('manual')}
+                          onClick={(e) => openInlineCash(e.currentTarget)}
                           className="text-xs text-[#3498db] hover:text-[#ff9900] uppercase font-bold cursor-pointer"
                         >
                           EDIT
@@ -1958,6 +2080,11 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                       </td>
                     </tr>
                   )}
+                  <tr>
+                    <td colSpan={10} className="p-2">
+                      <AddHoldingButton variant="ghost" onClick={openInlineAdd} />
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>

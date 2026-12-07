@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef, useLayoutEffect } from 'react';
+import { Skeleton } from './Skeleton';
 import { BookOpen, RefreshCw, AlertCircle } from 'lucide-react';
 import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
 import ExpandableChartCard from './ExpandableChartCard';
@@ -261,18 +262,27 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
             QUARTERLY
           </button>
         </div>
-
-        {/* Right Tools: Glossary */}
-        <div className="flex items-center gap-2">
-          <TerminalGlossaryButton onClick={() => setGlossaryOpen(true)} />
-        </div>
       </div>
 
       {/* Main Content Area */}
       {loading && !data ? (
-        <div className="flex-1 flex flex-col items-center justify-center py-24 space-y-3 text-zinc-400 text-xs">
-          <RefreshCw className="animate-spin text-[#3498db]" size={24} />
-          <span className="tracking-wider">AGGREGATING 3SPREAD STANDARDIZED FINANCIALS...</span>
+        <div className="flex-1 p-4 space-y-3 overflow-hidden" aria-busy="true" aria-label="Loading financials">
+          <div className="grid grid-cols-5 gap-3 pb-2 border-b border-zinc-800">
+            <Skeleton className="h-3.5 w-32 bg-zinc-800/70" />
+            <Skeleton className="h-3.5 w-16 ml-auto bg-zinc-800/70" />
+            <Skeleton className="h-3.5 w-16 ml-auto bg-zinc-800/70" />
+            <Skeleton className="h-3.5 w-16 ml-auto bg-zinc-800/70" />
+            <Skeleton className="h-3.5 w-16 ml-auto bg-zinc-800/70" />
+          </div>
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <div key={idx} className="grid grid-cols-5 gap-3 py-1.5 border-b border-zinc-900">
+              <Skeleton className="h-3 w-40" />
+              <Skeleton className="h-3 w-14 ml-auto" />
+              <Skeleton className="h-3 w-14 ml-auto" />
+              <Skeleton className="h-3 w-14 ml-auto" />
+              <Skeleton className="h-3 w-14 ml-auto" />
+            </div>
+          ))}
         </div>
       ) : error && periods.length === 0 ? (
         <div className="flex-1 flex flex-col items-center justify-center py-24 px-4 text-center">

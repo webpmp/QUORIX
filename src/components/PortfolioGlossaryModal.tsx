@@ -157,6 +157,13 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     category: 'HP',
     screen: 'HP',
   },
+  {
+    id: 'hp-earnings-date',
+    term: 'EARNINGS DATE',
+    definition: "Indicates the date of a company's earnings announcement on the historical price chart.",
+    category: 'HP',
+    screen: 'HP',
+  },
   // --- ANALYST RATINGS (ANR) TERMS ---
   {
     id: 'anr-consensus',
@@ -950,7 +957,15 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                     }`}
                   >
                     <dt className="text-xs font-bold text-[#ff9900] flex items-center justify-between">
-                      <span>{entry.term}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        {entry.id === 'hp-earnings-date' && (
+                          <span
+                            className="inline-block w-3 h-3 rounded-xs bg-[#ff9900]/15 border border-[#ff9900]/50 border-l-2 border-l-[#ff9900] shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {entry.term}
+                      </span>
                       {entry.category && (
                         <span className="text-xs uppercase font-mono text-zinc-400 border border-zinc-800 px-1.5 py-0.5 rounded">
                           {entry.category}

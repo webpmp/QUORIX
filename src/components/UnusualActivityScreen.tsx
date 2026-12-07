@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { RefreshTimestamp } from './RefreshTimestamp';
+import { Skeleton } from './Skeleton';
 import {
   RefreshCw,
   Search,
@@ -689,11 +691,7 @@ export default function UnusualActivityScreen({
             UNUSUAL ACTIVITY
           </span>
           <div className="flex items-center gap-3">
-            {scanData?.timestamp && (
-              <span className="text-xs text-zinc-300 font-mono">
-                UPDATED: {new Date(scanData.timestamp).toLocaleTimeString()}
-              </span>
-            )}
+            <RefreshTimestamp timestampMs={scanData?.timestamp ? new Date(scanData.timestamp).getTime() : 0} />
             {(activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)) && (
               <button
                 type="button"
@@ -778,9 +776,17 @@ export default function UnusualActivityScreen({
       {/* Main Table Area */}
       <div className="flex-1 overflow-auto min-h-0 border border-[#222] rounded bg-black mt-1">
         {isLoading && !scanData ? (
-          <div className="flex flex-col items-center justify-center h-64 gap-2 text-zinc-300 font-mono">
-            <RefreshCw className="w-5 h-5 animate-spin text-[#ff9900]" />
-            <span>LOADING DATA...</span>
+          <div className="p-3 space-y-2.5" aria-busy="true" aria-label="Loading unusual activity">
+            {Array.from({ length: 10 }).map((_, idx) => (
+              <div key={idx} className="grid grid-cols-6 gap-3 py-2 border-b border-zinc-900">
+                <Skeleton className="h-3.5 w-14 bg-zinc-800/70" />
+                <Skeleton className="h-3.5 w-24" />
+                <Skeleton className="h-3.5 w-16" />
+                <Skeleton className="h-3.5 w-16" />
+                <Skeleton className="h-3.5 w-20" />
+                <Skeleton className="h-3.5 w-16 ml-auto" />
+              </div>
+            ))}
           </div>
         ) : errorMessage && (!scanData?.signals || filteredCandidates.length === 0) ? (
           <div className="flex flex-col items-center justify-center h-64 gap-2 text-zinc-300 font-mono p-4 text-center">

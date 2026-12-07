@@ -104,16 +104,18 @@ export default function Header({
 
     const q = commandTickerInfo.tickerQuery;
     let cancelled = false;
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       if (cancelled || !isUserTypingRef.current) return;
       try {
-        const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`);
+        const res = await fetch(`/api/market/search?q=${encodeURIComponent(q)}`, {
+          signal: controller.signal,
+        });
         const data = await res.json();
         if (cancelled || !isUserTypingRef.current) return;
         if (data?.success && Array.isArray(data.results)) {
-          const filtered = data.results
+          const mapped: TickerSuggestion[] = data.results
             .filter((r: any) => r?.supported !== false)
-            .slice(0, 6)
             .map((r: any) => ({
               symbol: String(r.symbol || '').toUpperCase(),
               name: String(r.name || r.symbol || ''),
@@ -121,13 +123,34 @@ export default function Header({
               exchange: String(r.exchange || ''),
             }));
 
-          setSuggestions(filtered);
-          setIsSuggestionsOpen(filtered.length > 0);
-          if (!hasExplicitSelectionRef.current) {
-            setHighlightedSuggestionIndex(
-              findExactTickerSuggestionIndex(filtered, q)
-            );
-          }
+          const qUpper = q.trim().toUpperCase();
+          const getMatchTier = (item: TickerSuggestion): number => {
+            const sym = item.symbol;
+            const name = item.name.toUpperCase();
+            if (sym === qUpper) return 0;
+            if (sym.startsWith(qUpper)) return 1;
+            if (name.startsWith(qUpper)) return 2;
+            if (sym.includes(qUpper)) return 3;
+            if (name.includes(qUpper)) return 4;
+            return 5;
+          };
+          const getTypePriority = (instrumentType: string): number => {
+            const t = instrumentType.toUpperCase();
+            if (t === 'EQUITY') return 0;
+            if (t === 'FUTURE') return 2;
+            return 1;
+          };
+          const ranked = [...mapped]
+            .sort((a, b) => {
+              const tierDiff = getMatchTier(a) - getMatchTier(b);
+              if (tierDiff !== 0) return tierDiff;
+              return getTypePriority(a.instrumentType) - getTypePriority(b.instrumentType);
+            })
+            .slice(0, 6);
+
+          setSuggestions(ranked);
+          setIsSuggestionsOpen(ranked.length > 0);
+          setHighlightedSuggestionIndex(ranked.length > 0 ? 0 : -1);
         } else {
           setSuggestions([]);
           setIsSuggestionsOpen(false);
@@ -144,6 +167,7 @@ export default function Header({
 
     return () => {
       cancelled = true;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [commandTickerInfo]);
@@ -519,7 +543,8 @@ export default function Header({
               className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0a0a0a] border border-[#444] rounded shadow-2xl shadow-black/95 max-h-56 overflow-y-auto"
             >
               {suggestions.map((opt, idx) => {
-                const isHighlighted = idx === highlightedSuggestionIndex;
+                const clampedIndex = Math.min(highlightedSuggestionIndex, suggestions.length - 1);
+                const isHighlighted = idx === clampedIndex;
                 return (
                   <button
                     key={`${opt.symbol}-${idx}`}
@@ -527,7 +552,7 @@ export default function Header({
                     role="option"
                     aria-selected={isHighlighted}
                     onClick={() => handleSelectSuggestion(opt)}
-                    onMouseEnter={() => {
+                    onMouseMove={() => {
                       hasExplicitSelectionRef.current = true;
                       setHighlightedSuggestionIndex(idx);
                     }}

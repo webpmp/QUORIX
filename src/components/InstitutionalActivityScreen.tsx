@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Skeleton } from './Skeleton';
+import { useRefreshTimestampVisible } from './RefreshTimestamp';
 import {
   Search,
   RefreshCw,
@@ -41,6 +43,7 @@ interface InstitutionalActivityScreenProps {
   selectedTicker: string;
   stocks: Record<string, StockData>;
   onSelectTicker?: (ticker: string) => void;
+  onExecuteCommand?: (cmd: string) => void;
   initialTab?: InstitutionalTab;
   initialPoliticianSearch?: string;
   congressSubmissionSignal?: { id: number; politician: string } | null;
@@ -116,6 +119,7 @@ export default function InstitutionalActivityScreen({
   selectedTicker,
   stocks,
   onSelectTicker,
+  onExecuteCommand,
   initialTab,
   initialPoliticianSearch,
   congressSubmissionSignal,
@@ -146,6 +150,11 @@ export default function InstitutionalActivityScreen({
   const [availablePeriods, setAvailablePeriods] = useState<string[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<string>('');
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string>('');
+  const [lastRefreshedAtMs, setLastRefreshedAtMs] = useState<number | null>(null);
+  useEffect(() => {
+    if (lastRefreshedAt) setLastRefreshedAtMs(Date.now());
+  }, [lastRefreshedAt]);
+  const instUpdatedVisible = useRefreshTimestampVisible(lastRefreshedAtMs);
 
   // Congress tab status & refresh integration
   const congressPanelRef = useRef<CongressionalTradingPanelRef | null>(null);
@@ -181,7 +190,7 @@ export default function InstitutionalActivityScreen({
     ticker?: string;
     cusip?: string;
     issuer?: string;
-  }>({ ticker: selectedTicker || 'AAPL' });
+  }>(selectedTicker ? { ticker: selectedTicker } : {});
   const [holdingsManagerFilter, setHoldingsManagerFilter] = useState<string>('');
   const [holdingsStatusFilter, setHoldingsStatusFilter] = useState<string>('ALL');
   const [holdingsSortBy, setHoldingsSortBy] = useState<string>('valueUsd');
@@ -273,6 +282,9 @@ export default function InstitutionalActivityScreen({
   useEffect(() => {
     if (selectedTicker && !EXCLUDED_QUICK_TICKERS.has(selectedTicker)) {
       setActiveHoldingsQuery({ ticker: selectedTicker });
+      setHoldingsPage(1);
+    } else if (!selectedTicker) {
+      setActiveHoldingsQuery({});
       setHoldingsPage(1);
     }
   }, [selectedTicker]);
@@ -752,7 +764,11 @@ export default function InstitutionalActivityScreen({
             {activeTab === 'CONGRESS' ? (
               <>
                 {congressTimestampDisplay && (
-                  <span className="tabular-nums text-zinc-300">
+                  <span
+                    className={`tabular-nums transition-opacity duration-[450ms] motion-reduce:transition-none ${
+                      instUpdatedVisible ? 'text-zinc-400 opacity-100' : 'text-zinc-400 opacity-0 pointer-events-none'
+                    }`}
+                  >
                     UPDATED {congressTimestampDisplay}
                   </span>
                 )}
@@ -764,7 +780,13 @@ export default function InstitutionalActivityScreen({
               </>
             ) : (
               lastRefreshedAt && (
-                <span className="tabular-nums text-zinc-300">SYNC: {lastRefreshedAt}</span>
+                <span
+                  className={`tabular-nums transition-opacity duration-[450ms] motion-reduce:transition-none ${
+                    instUpdatedVisible ? 'text-zinc-400 opacity-100' : 'text-zinc-400 opacity-0 pointer-events-none'
+                  }`}
+                >
+                  UPDATED {lastRefreshedAt}
+                </span>
               )
             )}
             <button
@@ -1099,9 +1121,37 @@ export default function InstitutionalActivityScreen({
                 </div>
 
                 {holdingsLoading ? (
-                  <div className="flex-1 flex flex-col items-center justify-center py-12 text-zinc-300 gap-2">
-                    <RefreshCw size={18} className="animate-spin text-[#3498db]" />
-                    <span>QUERYING 3SPREAD FORM 13F HOLDINGS...</span>
+                  <div className="flex-1 min-h-0 overflow-hidden" aria-busy="true" aria-label="Loading institutional holdings">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-[#0d0d0d] border-b border-[#333]">
+                        <tr>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-28 bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-16 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-16 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-12 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-16 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-14 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-12 ml-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-14 mx-auto bg-zinc-800/70" /></th>
+                          <th className="py-2 px-2.5"><Skeleton className="h-3 w-20 ml-auto bg-zinc-800/70" /></th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Array.from({ length: 10 }).map((_, idx) => (
+                          <tr key={idx} className="border-b border-zinc-900">
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-40" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-16 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-16 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-10 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-16 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-14 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-12 ml-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3.5 w-14 mx-auto" /></td>
+                            <td className="py-2.5 px-2.5"><Skeleton className="h-3 w-20 ml-auto" /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 ) : holdingsError ? (
                   <div className="flex-1 flex flex-col items-center justify-center p-6 text-[#ff4444] text-center gap-2">
@@ -1109,8 +1159,20 @@ export default function InstitutionalActivityScreen({
                     <span>{holdingsError}</span>
                   </div>
                 ) : holdingsRows.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center p-6 text-zinc-300 text-center">
-                    No Form 13F institutional holdings matched the current security, period, and filter criteria.
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-1.5">
+                    <div className="text-zinc-200 font-bold text-xs uppercase tracking-wider">
+                      NO INSTITUTIONAL HOLDINGS FOUND
+                    </div>
+                    <div className="text-zinc-400 text-xs">
+                      Enter a ticker in the global search to view institutional holdings. Example:{' '}
+                      <button
+                        type="button"
+                        onClick={() => onExecuteCommand?.('INST NVDA')}
+                        className="text-[#ff9900] font-bold hover:text-amber-300 hover:underline focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded px-0.5 cursor-pointer transition-colors"
+                      >
+                        INST NVDA
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex-1 min-h-0 overflow-auto">

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { RefreshTimestamp } from './RefreshTimestamp';
+import { Skeleton } from './Skeleton';
 import {
   BookOpen,
   Search,
@@ -235,11 +237,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
           STOCK SCREENER
         </h1>
         <div className="flex items-center gap-3">
-          {formattedUpdatedTime && (
-            <span className="text-xs text-zinc-300 font-mono">
-              UPDATED: {formattedUpdatedTime}
-            </span>
-          )}
+          <RefreshTimestamp timestampMs={data?.fetchedAt ? new Date(data.fetchedAt).getTime() : 0} />
           <button
             type="button"
             onClick={handleRefreshClick}
@@ -533,16 +531,16 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
 
             {/* Table Body - Explicit border-b on every row */}
             <tbody>
-              {loading && !data && (
-                <tr className="border-b border-[#2e2e2e]">
-                  <td colSpan={12} className="py-12 text-center text-xs text-zinc-400">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <RefreshCw size={18} className="animate-spin text-[#ff9900]" />
-                      <span>LOADING QUALITY GROWTH SCREENER RANKINGS...</span>
-                    </div>
-                  </td>
-                </tr>
-              )}
+              {loading && !data &&
+                Array.from({ length: 10 }).map((_, idx) => (
+                  <tr key={idx} className="border-b border-[#2e2e2e]">
+                    {Array.from({ length: 12 }).map((__, colIdx) => (
+                      <td key={colIdx} className="px-2 py-2.5">
+                        <Skeleton className={`h-3 ${colIdx === 1 ? 'w-28' : 'w-12'} ${colIdx > 1 ? 'ml-auto' : ''}`} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
 
               {!loading && sortedRows.length === 0 && (
                 <tr className="border-b border-[#2e2e2e]">

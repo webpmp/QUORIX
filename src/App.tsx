@@ -402,11 +402,10 @@ export default function App() {
         setCurrentCommand('');
         setFocusAskQuorixSignal((n) => n + 1);
       } else if (parsed.screen === 'INST') {
-        // If entering INST screen explicitly, reset activeInstTab if coming from another screen
-        const sym = (selectedTicker || '').trim().toUpperCase();
-        const cmd = sym ? `INST ${sym}` : 'INST';
-        lastPrefilledCommandRef.current = cmd;
-        setCurrentCommand(cmd);
+        // User explicitly submitted bare INST without a ticker: clear selectedTicker so it is not restored
+        setSelectedTicker('');
+        lastPrefilledCommandRef.current = 'INST';
+        setCurrentCommand('INST');
       } else if (
         parsed.screen === 'GP' ||
         parsed.screen === 'HP' ||
@@ -420,11 +419,11 @@ export default function App() {
         } else if (parsed.screen === 'DES' && !parsed.subTab) {
           // If plain DES entered, retain current subtab or default to OVERVIEW
         }
-        const sym = (selectedTicker || '').trim().toUpperCase();
+        // User explicitly submitted bare screen command without a ticker: clear selectedTicker
+        setSelectedTicker('');
         const prefix = parsed.screen === 'DES' && (parsed.subTab === 'FUNDAMENTALS' || (parsed.screen === 'DES' && activeDesTab === 'FUNDAMENTALS' && parsed.subTab !== 'OVERVIEW')) ? 'FND' : parsed.screen;
-        const cmd = sym ? `${prefix} ${sym}` : prefix;
-        lastPrefilledCommandRef.current = cmd;
-        setCurrentCommand(cmd);
+        lastPrefilledCommandRef.current = prefix;
+        setCurrentCommand(prefix);
       } else if (parsed.screen === 'NEWS') {
         setActiveNewsTab('LATEST');
         const tickersStr = newsHubFilterTickers.join(' ').trim();
