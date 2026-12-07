@@ -597,7 +597,7 @@ export default function App() {
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
     } else if (activeScreen === 'UA') {
-      const cmd = 'UA';
+      const cmd = 'UA ';
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
     } else if (activeScreen === 'INST') {
