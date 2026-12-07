@@ -896,7 +896,39 @@ export default function Workspace({
   const [refreshTimestampVisible, setRefreshTimestampVisible] = useState<boolean>(false);
   const refreshFadeTimerRef = useRef<number | null>(null);
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
-  const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(null);
+  const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('quorix_tv_playback_state');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { video?: QuorixTvVideo };
+      return parsed?.video ?? null;
+    } catch {
+      return null;
+    }
+  });
+  const [tvPlaybackState, setTvPlaybackState] = useState<{
+    videoId: string;
+    timeSeconds: number;
+    isPlaying: boolean;
+  } | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('quorix_tv_playback_state');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        video?: QuorixTvVideo;
+        timeSeconds?: number;
+        isPlaying?: boolean;
+      };
+      if (!parsed?.video?.videoId) return null;
+      return {
+        videoId: parsed.video.videoId,
+        timeSeconds: typeof parsed.timeSeconds === 'number' ? parsed.timeSeconds : 0,
+        isPlaying: typeof parsed.isPlaying === 'boolean' ? parsed.isPlaying : true,
+      };
+    } catch {
+      return null;
+    }
+  });
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
   const [watchedTvVideoIds, setWatchedTvVideoIds] = useState<Set<string>>(() => {
     try {
@@ -1173,6 +1205,22 @@ export default function Workspace({
       void fetchQuorixTvVideos(false);
     }
   }, [activeScreen, newsHubTab, quorixTvBroadcasters.length, quorixTvLoading]);
+
+  // Refresh channel videos whenever the user accesses or switches a channel on the TV tab
+  useEffect(() => {
+    if (activeScreen === 'NEWS' && newsHubTab === 'TV' && quorixTvBroadcasters.length > 0 && !quorixTvLoading) {
+      void fetchQuorixTvVideos(true);
+    }
+  }, [activeScreen, newsHubTab, selectedChannelIndex]);
+
+  // Periodically check all configured channels for new uploads independently of thumbnail clicks
+  useEffect(() => {
+    if (activeScreen !== 'NEWS' || newsHubTab !== 'TV') return;
+    const interval = window.setInterval(() => {
+      void fetchQuorixTvVideos(true);
+    }, 180_000);
+    return () => window.clearInterval(interval);
+  }, [activeScreen, newsHubTab]);
 
   // Resolve underlying stock for leveraged ETFs (e.g. SNXX -> SNDK)
   useEffect(() => {
@@ -2965,8 +3013,35 @@ export default function Workspace({
                     <div ref={heroContentRef} className="flow-root">
                       {selectedTvVideo ? (
                         <QuorixTvHeroPlayer
+                          key={selectedTvVideo.videoId}
                           video={selectedTvVideo}
                           playIntro={playIntroOnSelect}
+                          initialTimeSeconds={
+                            tvPlaybackState?.videoId === selectedTvVideo.videoId
+                              ? tvPlaybackState.timeSeconds
+                              : undefined
+                          }
+                          initialPlaying={
+                            tvPlaybackState?.videoId === selectedTvVideo.videoId
+                              ? tvPlaybackState.isPlaying
+                              : true
+                          }
+                          onPlaybackStateChange={(videoId, timeSeconds, isPlaying) => {
+                            const next = { videoId, timeSeconds, isPlaying };
+                            setTvPlaybackState(next);
+                            try {
+                              sessionStorage.setItem(
+                                'quorix_tv_playback_state',
+                                JSON.stringify({ video: selectedTvVideo, timeSeconds, isPlaying })
+                              );
+                            } catch {
+                              // ignore storage errors
+                            }
+                          }}
+                          onNavigateGp={(sym) => {
+                            onSelectTicker?.(sym);
+                            onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+                          }}
                           onVideoPlaying={(videoId) => {
                             if (selectedTvVideo?.videoId === videoId) {
                               setPlayingTvVideoId(videoId);

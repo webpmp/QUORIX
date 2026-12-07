@@ -1,0 +1,751 @@
+import type { GoogleGenAI } from '@google/genai';
+
+export type AssetCategory = 'STOCK' | 'ETF' | 'FUND' | 'CRYPTO';
+export type AssetRelevance = 'PRIMARY' | 'SECONDARY' | 'MENTIONED';
+
+export interface IdentifiedAssetRaw {
+  symbol: string;
+  name: string;
+  category: AssetCategory;
+  relevance: AssetRelevance;
+}
+
+export interface QuorixTvAsset extends IdentifiedAssetRaw {
+  price: number | null;
+  change: number | null;
+  changePercent: number | null;
+  sparkline: number[];
+}
+
+export interface ProgressiveTranscriptAsset extends QuorixTvAsset {
+  timestampSeconds: number;
+}
+
+export interface TranscriptSegment {
+  text: string;
+  startSeconds: number;
+}
+
+export interface QuorixTvAssetsResult {
+  videoId: string;
+  status: 'ok' | 'unavailable' | 'error';
+  assets: QuorixTvAsset[];
+  message?: string;
+}
+
+export interface YouTubeVideoMetadata {
+  videoId: string;
+  title: string;
+  description: string;
+  tags: string[];
+  channelTitle: string;
+  categoryId?: string;
+  publishedAt?: string;
+}
+
+const METADATA_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const RESOLUTION_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const IDENTIFICATION_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const QUOTE_CACHE_TTL_MS = 60 * 1000; // 60 seconds
+
+const metadataCache = new Map<string, { data: YouTubeVideoMetadata; timestamp: number }>();
+const transcriptSegmentsCache = new Map<string, { segments: TranscriptSegment[]; timestamp: number }>();
+const resolutionCache = new Map<string, { asset: IdentifiedAssetRaw | null; timestamp: number }>();
+const identificationCache = new Map<
+  string,
+  { status: 'ok' | 'unavailable' | 'error'; assets: IdentifiedAssetRaw[]; message?: string; timestamp: number }
+>();
+const quoteCache = new Map<
+  string,
+  { price: number; change: number; changePercent: number; sparkline: number[]; timestamp: number }
+>();
+
+const FALSE_POSITIVE_SYMBOLS = new Set([
+  'A', 'I', 'IT', 'ON', 'AT', 'IN', 'IS', 'TO', 'OF', 'OR', 'AS', 'BY', 'BE', 'DO', 'GO',
+  'HE', 'IF', 'ME', 'MY', 'NO', 'SO', 'UP', 'US', 'WE', 'ALL', 'AND', 'ARE', 'BIG', 'BUT',
+  'CAN', 'CEO', 'CFO', 'CPI', 'DAY', 'DOW', 'ETF', 'FED', 'FOR', 'GDP', 'GET', 'HAS', 'HER',
+  'HIM', 'HIS', 'HOW', 'IPO', 'ITS', 'LET', 'LOW', 'MAN', 'MAY', 'NEW', 'NOT', 'NOW', 'OFF',
+  'OLD', 'ONE', 'OUR', 'OUT', 'OWN', 'PUT', 'RAN', 'RED', 'RUN', 'SAW', 'SAY', 'SEC', 'SEE',
+  'SET', 'SHE', 'THE', 'TOO', 'TOP', 'TWO', 'USE', 'WAR', 'WAS', 'WAY', 'WHO', 'WHY', 'WIN',
+  'YES', 'YET', 'YOU', 'AI', 'UK', 'EU', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'TV', 'LIVE',
+  'SP', 'NYSE', 'NASDAQ',
+]);
+
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'why', 'how', 'what', 'when', 'where', 'who', 'which',
+  'are', 'is', 'was', 'were', 'will', 'would', 'could', 'should', 'can', 'may', 'might',
+  'call', 'calls', 'off', 'talks', 'talk', 'merger', 'deal', 'blockbuster', 'stock', 'stocks',
+  'market', 'markets', 'leading', 'higher', 'lower', 'outlook', 'preview', 'watch', 'live',
+  'breaking', 'update', 'today', 'news', 'amid', 'after', 'before', 'over', 'under', 'into',
+  'from', 'about', 'more', 'most', 'some', 'many', 'such', 'than', 'then', 'this', 'that',
+  'these', 'those', 'their', 'there', 'here', 'just', 'only', 'also', 'even', 'back', 'says',
+  'say', 'said', 'new', 'big', 'top', 'best', 'worst', 'first', 'last', 'next', 'week',
+  'month', 'year', 'years', 'day', 'days', 'time', 'semiconductor', 'tech', 'energy',
+  'financial', 'finance', 'bloomberg', 'cnbc', 'reuters', 'yahoo', 'television', 'video',
+  'subscribe', 'channel', 'follow', 'share', 'like', 'comment', 'headed', 'moving', 'shares',
+  'slide', 'rally', 'surge', 'drop', 'fall', 'rise', 'gains', 'losses', 'report', 'reports',
+  'earnings', 'quarter', 'q1', 'q2', 'q3', 'q4', '2024', '2025', '2026', '2027',
+]);
+
+const CRYPTO_ALIASES: Record<string, { symbol: string; name: string }> = {
+  bitcoin: { symbol: 'BTC', name: 'Bitcoin' },
+  btc: { symbol: 'BTC', name: 'Bitcoin' },
+  ethereum: { symbol: 'ETH', name: 'Ethereum' },
+  eth: { symbol: 'ETH', name: 'Ethereum' },
+  solana: { symbol: 'SOL', name: 'Solana' },
+  sol: { symbol: 'SOL', name: 'Solana' },
+  dogecoin: { symbol: 'DOGE', name: 'Dogecoin' },
+  doge: { symbol: 'DOGE', name: 'Dogecoin' },
+  xrp: { symbol: 'XRP', name: 'XRP' },
+  ripple: { symbol: 'XRP', name: 'XRP' },
+};
+
+export async function fetchYouTubeVideoMetadata(
+  videoId: string,
+  fallbackTitle = ''
+): Promise<YouTubeVideoMetadata> {
+  const now = Date.now();
+  const cached = metadataCache.get(videoId);
+  if (cached && now - cached.timestamp < METADATA_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const fallback: YouTubeVideoMetadata = {
+    videoId,
+    title: fallbackTitle,
+    description: '',
+    tags: [],
+    channelTitle: '',
+  };
+
+  const apiKey = (process.env.YOUTUBE_API_KEY || '').trim();
+  if (!apiKey || !videoId) {
+    return fallback;
+  }
+
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${encodeURIComponent(
+      videoId
+    )}&fields=items(id,snippet(title,description,tags,channelTitle,categoryId,publishedAt))&key=${encodeURIComponent(
+      apiKey
+    )}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
+    if (!res.ok) return fallback;
+
+    const json = (await res.json()) as {
+      items?: Array<{
+        snippet?: {
+          title?: string;
+          description?: string;
+          tags?: string[];
+          channelTitle?: string;
+          categoryId?: string;
+          publishedAt?: string;
+        };
+      }>;
+    };
+
+    const snippet = json?.items?.[0]?.snippet;
+    if (!snippet) return fallback;
+
+    const data: YouTubeVideoMetadata = {
+      videoId,
+      title: snippet.title || fallbackTitle,
+      description: snippet.description || '',
+      tags: Array.isArray(snippet.tags) ? snippet.tags : [],
+      channelTitle: snippet.channelTitle || '',
+      categoryId: snippet.categoryId,
+      publishedAt: snippet.publishedAt,
+    };
+    metadataCache.set(videoId, { data, timestamp: now });
+    return data;
+  } catch {
+    return fallback;
+  }
+}
+
+const COMPANY_SEARCH_ALIASES: Record<string, string> = {
+  spacex: 'Space Exploration Technologies',
+  lilly: 'Eli Lilly',
+};
+
+export interface CandidateWithProvenance {
+  candidate: string;
+  source: 'title' | 'description' | 'transcript';
+  method: 'explicit_ticker' | 'crypto_alias' | 'company_name';
+  excerpt: string;
+}
+
+export function extractCandidateEntities(
+  text: string,
+  source: 'title' | 'description' | 'transcript' = 'title'
+): string[] {
+  return extractCandidatesWithProvenance(text, source).map((c) => c.candidate);
+}
+
+export function extractCandidatesWithProvenance(
+  text: string,
+  source: 'title' | 'description' | 'transcript' = 'title'
+): CandidateWithProvenance[] {
+  if (!text || !text.trim()) return [];
+  const candidates: CandidateWithProvenance[] = [];
+  const seen = new Set<string>();
+
+  const add = (
+    val: string,
+    method: CandidateWithProvenance['method'],
+    excerpt: string
+  ) => {
+    const cleaned = val.trim();
+    if (!cleaned || cleaned.length < 2) return;
+    const key = cleaned.toLowerCase();
+    if (STOP_WORDS.has(key) || seen.has(key)) return;
+    seen.add(key);
+    candidates.push({ candidate: cleaned, source, method, excerpt: excerpt.slice(0, 120) });
+  };
+
+  // 1. Explicit $TICKER or (EXCHANGE: TICKER) / (TICKER)
+  const tickerRegex = /\$([A-Z]{1,5})\b|\((?:NASDAQ|NYSE|AMEX|CBOE)\s*:\s*([A-Z]{1,5})\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = tickerRegex.exec(text)) !== null) {
+    const sym = (m[1] || m[2] || '').toUpperCase();
+    if (sym && !FALSE_POSITIVE_SYMBOLS.has(sym)) {
+      add(sym, 'explicit_ticker', m[0]);
+    }
+  }
+
+  // 2. Crypto keywords
+  const lower = text.toLowerCase();
+  for (const key of Object.keys(CRYPTO_ALIASES)) {
+    if (new RegExp(`\\b${key}\\b`, 'i').test(lower)) {
+      add(key, 'crypto_alias', key);
+    }
+  }
+
+  // 3. Company name candidates ONLY from title (never from arbitrary capitalized words in description/transcript)
+  if (source === 'title') {
+    const words = text.replace(/[^\w\s&.-]/g, ' ').split(/[\s\-\/–—]+/).filter(Boolean);
+    for (let i = 0; i < words.length; i++) {
+      const w1 = words[i];
+      if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w1) && !STOP_WORDS.has(w1.toLowerCase())) {
+        add(w1, 'company_name', w1);
+        if (i + 1 < words.length) {
+          const w2 = words[i + 1];
+          if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w2) && !STOP_WORDS.has(w2.toLowerCase())) {
+            add(`${w1} ${w2}`, 'company_name', `${w1} ${w2}`);
+          }
+        }
+      }
+    }
+  }
+
+  return candidates.slice(0, 15);
+}
+
+export async function resolveEntityToInstrument(
+  candidate: string,
+  relevance: AssetRelevance,
+  method: CandidateWithProvenance['method'] = 'company_name'
+): Promise<IdentifiedAssetRaw | null> {
+  const trimmed = candidate.trim();
+  if (!trimmed) return null;
+
+  const lower = trimmed.toLowerCase();
+  if (CRYPTO_ALIASES[lower]) {
+    const c = CRYPTO_ALIASES[lower];
+    return { symbol: c.symbol, name: c.name, category: 'CRYPTO', relevance };
+  }
+
+  const cacheKey = lower;
+  const now = Date.now();
+  const cached = resolutionCache.get(cacheKey);
+  if (cached && now - cached.timestamp < RESOLUTION_CACHE_TTL_MS) {
+    return cached.asset ? { ...cached.asset, relevance } : null;
+  }
+
+  try {
+    const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
+      trimmed
+    )}&quotesCount=5&newsCount=0`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      quotes?: Array<{
+        symbol?: string;
+        shortname?: string;
+        longname?: string;
+        quoteType?: string;
+      }>;
+    };
+
+    const quotes = (data?.quotes ?? []).sort((a, b) => {
+      const rank = (qt?: string) => (qt === 'EQUITY' ? 0 : qt === 'CRYPTOCURRENCY' ? 1 : qt === 'ETF' ? 2 : 3);
+      return rank(a.quoteType?.toUpperCase()) - rank(b.quoteType?.toUpperCase());
+    });
+    for (const q of quotes) {
+      const qt = (q.quoteType || '').toUpperCase();
+      if (qt !== 'EQUITY' && qt !== 'ETF' && qt !== 'MUTUALFUND' && qt !== 'CRYPTOCURRENCY') {
+        continue;
+      }
+
+      const rawSym = (q.symbol || '').toUpperCase().trim();
+      const sym = rawSym.replace(/-USD$/, '');
+      if (!sym || FALSE_POSITIVE_SYMBOLS.has(sym) || !/^[A-Z0-9-]{1,6}$/.test(sym)) {
+        continue;
+      }
+
+      const isFundOrEtf = qt === 'ETF' || qt === 'MUTUALFUND';
+      const candidateIndicatesFund = /\b(etf|fund|trust|index|ishares|spdr|vanguard|invesco|ark)\b/i.test(
+        trimmed
+      );
+      if (isFundOrEtf && method === 'company_name' && !candidateIndicatesFund) {
+        continue;
+      }
+
+      const shortLower = (q.shortname || '').toLowerCase();
+      const longLower = (q.longname || '').toLowerCase();
+      const exactSym = method === 'explicit_ticker' && sym === trimmed.toUpperCase();
+      const searchTarget = (COMPANY_SEARCH_ALIASES[lower] || lower).toLowerCase();
+      const startsWithWordRe = new RegExp(`^${searchTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+      const startsWithCompany =
+        startsWithWordRe.test(shortLower) || startsWithWordRe.test(longLower);
+      const nameMatch =
+        searchTarget.length >= 4 &&
+        (startsWithCompany || Boolean(COMPANY_SEARCH_ALIASES[lower]));
+
+      if (!exactSym && !nameMatch) {
+        continue;
+      }
+
+      const category: AssetCategory =
+        qt === 'ETF'
+          ? 'ETF'
+          : qt === 'MUTUALFUND'
+          ? 'FUND'
+          : qt === 'CRYPTOCURRENCY'
+          ? 'CRYPTO'
+          : 'STOCK';
+
+      const asset: IdentifiedAssetRaw = {
+        symbol: sym,
+        name: q.longname || q.shortname || sym,
+        category,
+        relevance,
+      };
+      resolutionCache.set(cacheKey, { asset, timestamp: now });
+      return asset;
+    }
+
+    resolutionCache.set(cacheKey, { asset: null, timestamp: now });
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCandidates(
+  candidates: string[],
+  relevance: AssetRelevance
+): Promise<IdentifiedAssetRaw[]> {
+  const resolved = await Promise.all(candidates.map((c) => resolveEntityToInstrument(c, relevance)));
+  const seen = new Set<string>();
+  const out: IdentifiedAssetRaw[] = [];
+  for (const item of resolved) {
+    if (item && !seen.has(item.symbol)) {
+      seen.add(item.symbol);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+export async function identifyAssetsFromMetadata(
+  meta: YouTubeVideoMetadata
+): Promise<IdentifiedAssetRaw[]> {
+  const merged = new Map<string, IdentifiedAssetRaw>();
+
+  // 1. Title (highest priority)
+  const titleCandidates = extractCandidateEntities(meta.title);
+  const titleAssets = await resolveCandidates(titleCandidates, 'PRIMARY');
+  for (const a of titleAssets) merged.set(a.symbol, a);
+
+  // 2. Description (secondary — strip promotional/URL boilerplate)
+  if (meta.description) {
+    const cleanDesc = meta.description
+      .split('\n')
+      .filter((line) => !/https?:\/\/|subscribe|follow us|podcast|newsletter|@/i.test(line))
+      .slice(0, 6)
+      .join(' ');
+    const descCandidates = extractCandidateEntities(cleanDesc.slice(0, 800)).filter(
+      (c) => /^[A-Z]{2,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
+    );
+    const descAssets = await resolveCandidates(descCandidates, 'SECONDARY');
+    for (const a of descAssets) {
+      if (!merged.has(a.symbol)) merged.set(a.symbol, a);
+    }
+  }
+
+  return Array.from(merged.values()).slice(0, 10);
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+}
+
+export async function fetchYouTubeTranscriptSegments(videoId: string): Promise<TranscriptSegment[]> {
+  if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+    return [];
+  }
+
+  const now = Date.now();
+  const cached = transcriptSegmentsCache.get(videoId);
+  if (cached && now - cached.timestamp < METADATA_CACHE_TTL_MS) {
+    return cached.segments;
+  }
+
+  try {
+    const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'ANDROID',
+            clientVersion: '20.10.38',
+          },
+        },
+        videoId,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!playerRes.ok) return [];
+
+    const playerData = (await playerRes.json()) as {
+      captions?: {
+        playerCaptionsTracklistRenderer?: {
+          captionTracks?: Array<{
+            baseUrl?: string;
+            languageCode?: string;
+            kind?: string;
+          }>;
+        };
+      };
+    };
+
+    const tracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    if (!Array.isArray(tracks) || tracks.length === 0) return [];
+
+    const preferredTrack =
+      tracks.find((t) => t.languageCode?.startsWith('en') && t.kind !== 'asr') ||
+      tracks.find((t) => t.languageCode?.startsWith('en')) ||
+      tracks[0];
+
+    if (!preferredTrack?.baseUrl) return [];
+
+    const captionRes = await fetch(preferredTrack.baseUrl, {
+      headers: {
+        'User-Agent': 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+      },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!captionRes.ok) return [];
+
+    const xml = await captionRes.text();
+    if (!xml || xml.length < 20) return [];
+
+    const segments: TranscriptSegment[] = [];
+    const tagRegex = /<(p|text)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+    let match: RegExpExecArray | null;
+    while ((match = tagRegex.exec(xml)) !== null) {
+      const attrs = match[2] || '';
+      const tMatch = attrs.match(/\bt="(\d+)"/);
+      const startMatch = attrs.match(/\bstart="([\d.]+)"/);
+      const startSeconds = tMatch
+        ? Number(tMatch[1]) / 1000
+        : startMatch
+        ? Number(startMatch[1])
+        : 0;
+      const cleaned = decodeXmlEntities(match[3].replace(/<[^>]+>/g, ' '))
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (cleaned) {
+        segments.push({ text: cleaned, startSeconds: Number.isFinite(startSeconds) ? startSeconds : 0 });
+      }
+    }
+
+    transcriptSegmentsCache.set(videoId, { segments, timestamp: now });
+    return segments;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchYouTubeTranscript(videoId: string): Promise<string | null> {
+  const segments = await fetchYouTubeTranscriptSegments(videoId);
+  if (segments.length === 0) return null;
+  const fullText = segments.map((s) => s.text).join(' ').trim();
+  return fullText.length >= 40 ? fullText.slice(0, 12_000) : null;
+}
+
+export async function getQuorixTvProgressiveTranscriptAssets(
+  videoId: string,
+  title: string
+): Promise<{ videoId: string; status: 'ok' | 'unavailable'; assets: ProgressiveTranscriptAsset[] }> {
+  if (!videoId) return { videoId: '', status: 'unavailable', assets: [] };
+
+  const [meta, segments] = await Promise.all([
+    fetchYouTubeVideoMetadata(videoId, title),
+    fetchYouTubeTranscriptSegments(videoId),
+  ]);
+
+  if (segments.length === 0) {
+    return { videoId, status: 'unavailable', assets: [] };
+  }
+
+  const metadataAssets = await identifyAssetsFromMetadata(meta);
+  const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
+
+  const seenCandidates = new Set<string>();
+  const timestampBySymbol = new Map<string, number>();
+  const rawBySymbol = new Map<string, IdentifiedAssetRaw>();
+
+  for (const seg of segments) {
+    const candidates = extractCandidatesWithProvenance(seg.text, 'title');
+    for (const c of candidates) {
+      const key = c.candidate.toLowerCase();
+      if (seenCandidates.has(key)) continue;
+      seenCandidates.add(key);
+
+      const resolved = await resolveEntityToInstrument(c.candidate, 'MENTIONED', c.method);
+      if (resolved && !existingSymbols.has(resolved.symbol) && !rawBySymbol.has(resolved.symbol)) {
+        rawBySymbol.set(resolved.symbol, resolved);
+        timestampBySymbol.set(resolved.symbol, seg.startSeconds);
+      }
+    }
+  }
+
+  const rawList = Array.from(rawBySymbol.values()).slice(0, 10);
+  if (rawList.length === 0) {
+    return { videoId, status: 'unavailable', assets: [] };
+  }
+
+  const enriched = await enrichAssetsWithQuotes(rawList);
+  const progressive: ProgressiveTranscriptAsset[] = enriched.map((asset) => ({
+    ...asset,
+    timestampSeconds: timestampBySymbol.get(asset.symbol) ?? 0,
+  }));
+
+  progressive.sort((a, b) => a.timestampSeconds - b.timestampSeconds);
+  return {
+    videoId,
+    status: progressive.length > 0 ? 'ok' : 'unavailable',
+    assets: progressive,
+  };
+}
+
+export async function identifyAssetsFromTranscriptWithGemini(
+  transcript: string,
+  title: string,
+  aiClient: GoogleGenAI
+): Promise<IdentifiedAssetRaw[]> {
+  const prompt = `Identify financial instruments (stocks, ETFs, funds, cryptocurrencies) discussed in this transcript.
+Video Title: ${title}
+Transcript: ${transcript}
+Return JSON array of { "symbol": string, "name": string, "category": "STOCK"|"ETF"|"FUND"|"CRYPTO", "relevance": "PRIMARY"|"SECONDARY"|"MENTIONED" }.`;
+
+  const response = await aiClient.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: prompt,
+    config: { responseMimeType: 'application/json', temperature: 0.1 },
+  });
+
+  const rawText = (response.text || '[]').trim();
+  const parsed = JSON.parse(rawText.match(/\[[\s\S]*\]/)?.[0] || rawText);
+  if (!Array.isArray(parsed)) return [];
+
+  const out: IdentifiedAssetRaw[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const sym = typeof rec.symbol === 'string' ? rec.symbol.toUpperCase().trim().replace(/-USD$/, '') : '';
+    if (!sym || FALSE_POSITIVE_SYMBOLS.has(sym)) continue;
+    const resolved = await resolveEntityToInstrument(sym, 'MENTIONED');
+    if (resolved) out.push(resolved);
+  }
+  return out;
+}
+
+export async function fetchAssetQuoteAndSparkline(
+  symbol: string,
+  category: AssetCategory
+): Promise<{ price: number; change: number; changePercent: number; sparkline: number[] } | null> {
+  const cacheKey = `${symbol}:${category}`;
+  const now = Date.now();
+  const cached = quoteCache.get(cacheKey);
+  if (cached && now - cached.timestamp < QUOTE_CACHE_TTL_MS) {
+    return {
+      price: cached.price,
+      change: cached.change,
+      changePercent: cached.changePercent,
+      sparkline: cached.sparkline,
+    };
+  }
+
+  const yfSymbol = category === 'CRYPTO' && !symbol.includes('-') ? `${symbol}-USD` : symbol;
+  try {
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+      yfSymbol
+    )}?interval=15m&range=1d`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      chart?: {
+        result?: Array<{
+          meta?: {
+            regularMarketPrice?: number;
+            chartPreviousClose?: number;
+            previousClose?: number;
+          };
+          indicators?: {
+            quote?: Array<{ close?: Array<number | null> }>;
+          };
+        }>;
+      };
+    };
+
+    const result = data?.chart?.result?.[0];
+    const price = result?.meta?.regularMarketPrice;
+    if (typeof price !== 'number' || !Number.isFinite(price)) return null;
+
+    const prevClose = result?.meta?.chartPreviousClose ?? result?.meta?.previousClose ?? price;
+    const change = price - prevClose;
+    const changePercent = prevClose > 0 ? (change / prevClose) * 100 : 0;
+    const rawCloses = result?.indicators?.quote?.[0]?.close ?? [];
+    const sparkline = rawCloses
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      .slice(-24);
+
+    const quote = { price, change, changePercent, sparkline };
+    quoteCache.set(cacheKey, { ...quote, timestamp: now });
+    return quote;
+  } catch {
+    return null;
+  }
+}
+
+async function enrichAssetsWithQuotes(rawAssets: IdentifiedAssetRaw[]): Promise<QuorixTvAsset[]> {
+  const enriched = await Promise.all(
+    rawAssets.map(async (asset) => {
+      const quote = await fetchAssetQuoteAndSparkline(asset.symbol, asset.category);
+      if (
+        !quote ||
+        !Number.isFinite(quote.price) ||
+        quote.price <= 0 ||
+        !Number.isFinite(quote.changePercent) ||
+        !Array.isArray(quote.sparkline) ||
+        quote.sparkline.length < 2
+      ) {
+        return null;
+      }
+      return { ...asset, ...quote } satisfies QuorixTvAsset;
+    })
+  );
+  return enriched.filter((a): a is QuorixTvAsset => a !== null);
+}
+
+export async function getQuorixTvTitleAssets(
+  videoId: string,
+  title: string
+): Promise<QuorixTvAssetsResult> {
+  if (!videoId) {
+    return { videoId: '', status: 'unavailable', assets: [] };
+  }
+  const meta = await fetchYouTubeVideoMetadata(videoId, title);
+  const raw = await identifyAssetsFromMetadata(meta);
+  if (raw.length === 0) {
+    return { videoId, status: 'unavailable', assets: [] };
+  }
+  const enriched = await enrichAssetsWithQuotes(raw);
+  return { videoId, status: 'ok', assets: enriched };
+}
+
+export async function getQuorixTvVideoAssets(
+  videoId: string,
+  title: string,
+  aiClient: GoogleGenAI | null
+): Promise<QuorixTvAssetsResult> {
+  if (!videoId) {
+    return { videoId: '', status: 'unavailable', assets: [], message: 'NO FINANCIAL ASSETS IDENTIFIED' };
+  }
+
+  const meta = await fetchYouTubeVideoMetadata(videoId, title);
+  const metadataAssets = await identifyAssetsFromMetadata(meta);
+
+  const now = Date.now();
+  const cached = identificationCache.get(videoId);
+  let transcriptAssets: IdentifiedAssetRaw[] = [];
+  let status: 'ok' | 'unavailable' | 'error' = 'ok';
+  let message: string | undefined;
+
+  if (cached && now - cached.timestamp < IDENTIFICATION_CACHE_TTL_MS) {
+    transcriptAssets = cached.assets;
+    status = cached.status;
+    message = cached.message;
+  } else {
+    const transcript = await fetchYouTubeTranscript(videoId);
+    if (transcript) {
+      // Deterministic transcript extraction: explicit tickers and crypto aliases to avoid noise
+      const detCandidates = extractCandidateEntities(transcript.slice(0, 4000)).filter(
+        (c) => /^[A-Z]{2,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
+      );
+      transcriptAssets = await resolveCandidates(detCandidates, 'MENTIONED');
+      identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
+    } else if (metadataAssets.length === 0) {
+      status = 'unavailable';
+      message = 'TRANSCRIPT UNAVAILABLE';
+      identificationCache.set(videoId, { status, assets: [], message, timestamp: now });
+    }
+  }
+
+  const mergedMap = new Map<string, IdentifiedAssetRaw>();
+  for (const a of metadataAssets) mergedMap.set(a.symbol, a);
+  for (const a of transcriptAssets) {
+    if (!mergedMap.has(a.symbol)) mergedMap.set(a.symbol, a);
+  }
+
+  const mergedRaw = Array.from(mergedMap.values()).slice(0, 10);
+  if (mergedRaw.length === 0) {
+    return {
+      videoId,
+      status,
+      assets: [],
+      message: message || 'NO FINANCIAL ASSETS IDENTIFIED',
+    };
+  }
+
+  const enriched = await enrichAssetsWithQuotes(mergedRaw);
+  return { videoId, status: 'ok', assets: enriched };
+}

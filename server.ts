@@ -4,6 +4,7 @@ dotenv.config();
 import express from "express";
 import path from "path";
 import { getQuorixTvVideos, getQuorixTvTickerVideos, getQuorixTvRelatedVideos, getQuorixTvChannelAvatarUrl } from "./src/server/quorixTvService";
+import { getQuorixTvVideoAssets, getQuorixTvTitleAssets, getQuorixTvProgressiveTranscriptAssets, fetchAssetQuoteAndSparkline, type AssetCategory } from "./src/server/quorixTvAssetService";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -4227,6 +4228,87 @@ app.get("/api/quorix-tv/related", async (req, res) => {
   } catch (err) {
     console.error("[QUORIX TV] Error fetching related videos:", err);
     res.status(500).json({ error: "Failed to load QUORIX TV related videos" });
+  }
+});
+
+// QUORIX TV: Instant title-first asset identification (no transcript/AI delay)
+app.get("/api/quorix-tv/assets/title", async (req, res) => {
+  try {
+    const videoId = String(req.query.videoId || "").trim();
+    const title = String(req.query.title || "").trim();
+    if (!videoId) {
+      return res.status(400).json({ success: false, error: "videoId is required" });
+    }
+    const result = await getQuorixTvTitleAssets(videoId, title);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("[QUORIX TV] Error identifying title assets:", err);
+    res.status(500).json({ success: false, status: "error", assets: [] });
+  }
+});
+
+// QUORIX TV: Progressive timestamped transcript asset discovery
+app.get("/api/quorix-tv/assets/transcript", async (req, res) => {
+  try {
+    const videoId = String(req.query.videoId || "").trim();
+    const title = String(req.query.title || "").trim();
+    if (!videoId) {
+      return res.status(400).json({ success: false, error: "videoId is required" });
+    }
+    const result = await getQuorixTvProgressiveTranscriptAssets(videoId, title);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("[QUORIX TV] Error identifying progressive transcript assets:", err);
+    res.status(500).json({ success: false, status: "unavailable", assets: [] });
+  }
+});
+
+// QUORIX TV: AI-powered video asset identification & market data enrichment
+app.get("/api/quorix-tv/assets", async (req, res) => {
+  try {
+    const videoId = String(req.query.videoId || "").trim();
+    const title = String(req.query.title || "").trim();
+    if (!videoId) {
+      return res.status(400).json({ success: false, error: "videoId is required" });
+    }
+    const result = await getQuorixTvVideoAssets(videoId, title, getAiClient());
+    res.json({ success: true, ...result });
+  } catch (err) {
+    console.error("[QUORIX TV] Error identifying video assets:", err);
+    res.status(500).json({ success: false, status: "error", assets: [], error: "Failed to identify video assets" });
+  }
+});
+
+// QUORIX TV: Refresh quotes & sparklines for already-identified symbols without re-running AI
+app.get("/api/quorix-tv/assets/quotes", async (req, res) => {
+  try {
+    const rawItems = String(req.query.items || "").trim();
+    if (!rawItems) {
+      return res.json({ success: true, quotes: {} });
+    }
+    const pairs = rawItems.split(",").map((entry) => {
+      const [sym, cat] = entry.split(":");
+      return {
+        symbol: (sym || "").toUpperCase().trim(),
+        category: (cat === "ETF" || cat === "FUND" || cat === "CRYPTO" ? cat : "STOCK") as AssetCategory,
+      };
+    }).filter((p) => p.symbol);
+
+    const entries = await Promise.all(
+      pairs.map(async (p) => {
+        const quote = await fetchAssetQuoteAndSparkline(p.symbol, p.category);
+        return [p.symbol, quote] as const;
+      })
+    );
+
+    const quotes: Record<string, Awaited<ReturnType<typeof fetchAssetQuoteAndSparkline>>> = {};
+    for (const [sym, quote] of entries) {
+      if (quote) quotes[sym] = quote;
+    }
+    res.json({ success: true, quotes });
+  } catch (err) {
+    console.error("[QUORIX TV] Error refreshing asset quotes:", err);
+    res.status(500).json({ success: false, quotes: {} });
   }
 });
 

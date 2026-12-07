@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { type QuorixTvVideo } from './quorixTvTypes';
+import { QuorixTvAssetPanel } from './QuorixTvAssetPanel';
+import type { QuorixTvAsset, ProgressiveTranscriptAsset } from '../server/quorixTvAssetService';
 
 interface YTPlayerInstance {
   destroy: () => void;
+  playVideo?: () => void;
   getCurrentTime?: () => number;
   getDuration?: () => number;
 }
@@ -15,7 +18,7 @@ interface YTNamespace {
       videoId: string;
       playerVars?: Record<string, number | string>;
       events?: {
-        onReady?: () => void;
+        onReady?: (event: { target: YTPlayerInstance }) => void;
         onStateChange?: (event: { data: number }) => void;
         onError?: () => void;
       };
@@ -69,15 +72,25 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 interface QuorixTvHeroPlayerProps {
   video: QuorixTvVideo;
   playIntro: boolean;
+  initialTimeSeconds?: number;
+  initialPlaying?: boolean;
+  onPlaybackStateChange?: (videoId: string, timeSeconds: number, isPlaying: boolean) => void;
+  onNavigateGp?: (symbol: string) => void;
   onVideoPlaying?: (videoId: string) => void;
   onVideoWatched?: (videoId: string) => void;
   onVideoEnded?: () => void;
   onVideoError?: () => void;
 }
 
+const ASSET_PANEL_PREF_KEY = 'quorix_tv_asset_panel_open';
+
 export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   video,
   playIntro,
+  initialTimeSeconds,
+  initialPlaying = true,
+  onPlaybackStateChange,
+  onNavigateGp,
   onVideoPlaying,
   onVideoWatched,
   onVideoEnded,
@@ -105,6 +118,182 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const fadeOutTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
 
+  const [isPanelOpen, setIsPanelOpen] = useState<boolean>(() => {
+    try {
+      const saved = sessionStorage.getItem(ASSET_PANEL_PREF_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [assetStatus, setAssetStatus] = useState<'idle' | 'loading' | 'ok' | 'unavailable' | 'error'>('idle');
+  const [assets, setAssets] = useState<QuorixTvAsset[]>([]);
+  const [assetMessage, setAssetMessage] = useState<string | undefined>(undefined);
+  const pendingTranscriptAssetsRef = useRef<ProgressiveTranscriptAsset[]>([]);
+  const isPlayingRef = useRef<boolean>(initialPlaying);
+  const pendingAutoplayRef = useRef<boolean>(initialPlaying);
+  const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
+  onPlaybackStateChangeRef.current = onPlaybackStateChange;
+
+  const togglePanel = () => {
+    setIsPanelOpen((prev) => {
+      const next = !prev;
+      try {
+        sessionStorage.setItem(ASSET_PANEL_PREF_KEY, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  // Reset asset state immediately when selected video changes (preserve user's sidebar preference)
+  useEffect(() => {
+    setAssetStatus('idle');
+    setAssets([]);
+    setAssetMessage(undefined);
+    pendingTranscriptAssetsRef.current = [];
+  }, [video.videoId]);
+
+  // Two-stage asset identification: title-first (instant), then transcript+AI (background)
+  useEffect(() => {
+    if (introActive || !youtubeReady || youtubeError) {
+      return;
+    }
+
+    const controller = new AbortController();
+    let hasTitleAssets = false;
+    setAssetStatus('loading');
+    setAssets([]);
+    setAssetMessage(undefined);
+
+    const params = new URLSearchParams({
+      videoId: video.videoId,
+      title: video.title || '',
+    });
+
+    // Stage 1: Instant title-based identification
+    fetch(`/api/quorix-tv/assets/title?${params.toString()}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
+          hasTitleAssets = true;
+          setAssets(data.assets);
+          setAssetStatus('ok');
+        }
+      })
+      .catch(() => {
+        // Title endpoint failure is non-fatal; transcript stage will still run
+      });
+
+    // Stage 2: Transcript + Gemini identification (merged with title assets on server)
+    fetch(`/api/quorix-tv/assets?${params.toString()}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
+          setAssets((prev) => {
+            if (prev.length === 0) return data.assets;
+            const map = new Map<string, QuorixTvAsset>();
+            for (const a of prev) map.set(a.symbol, a);
+            for (const a of data.assets as QuorixTvAsset[]) {
+              if (!map.has(a.symbol)) map.set(a.symbol, a);
+            }
+            return Array.from(map.values());
+          });
+          setAssetStatus('ok');
+          setAssetMessage(undefined);
+        } else if (!hasTitleAssets) {
+          setAssets((prev) => {
+            if (prev.length > 0) return prev;
+            if (data?.status === 'error') {
+              setAssetStatus('error');
+              setAssetMessage(data.message || 'ASSET ANALYSIS UNAVAILABLE');
+            } else {
+              setAssetStatus('unavailable');
+              setAssetMessage(data?.message || 'NO FINANCIAL ASSETS IDENTIFIED');
+            }
+            return prev;
+          });
+        }
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError' || hasTitleAssets) return;
+        setAssets((prev) => {
+          if (prev.length > 0) return prev;
+          setAssetStatus('error');
+          setAssetMessage('ASSET ANALYSIS UNAVAILABLE');
+          return prev;
+        });
+      });
+
+    // Stage 3: Progressive timestamped transcript discovery (queued by playback timestamp)
+    fetch(`/api/quorix-tv/assets/transcript?${params.toString()}`, { signal: controller.signal })
+      .then((r) => r.json())
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
+          pendingTranscriptAssetsRef.current = data.assets;
+        }
+      })
+      .catch(() => {
+        // Transcript unavailability is non-fatal; preserve metadata-derived cards
+      });
+
+    return () => controller.abort();
+  }, [video.videoId, video.title, introActive, youtubeReady, youtubeError]);
+
+  const tickerKey = assets.map((a) => `${a.symbol}:${a.category}`).join(',');
+
+  // Periodically refresh quotes every 60s without overlapping requests or re-running AI
+  useEffect(() => {
+    if (assetStatus !== 'ok' || !tickerKey) return;
+    let inFlight = false;
+    const controller = new AbortController();
+
+    const interval = window.setInterval(() => {
+      if (inFlight) return;
+      inFlight = true;
+      fetch(`/api/quorix-tv/assets/quotes?items=${encodeURIComponent(tickerKey)}`, {
+        signal: controller.signal,
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (controller.signal.aborted || !data?.quotes) return;
+          setAssets((prev) =>
+            prev.map((a) => {
+              const q = data.quotes[a.symbol];
+              if (
+                !q ||
+                typeof q.price !== 'number' ||
+                !Number.isFinite(q.price) ||
+                q.price <= 0 ||
+                typeof q.changePercent !== 'number' ||
+                !Number.isFinite(q.changePercent) ||
+                !Array.isArray(q.sparkline) ||
+                q.sparkline.length < 2
+              ) {
+                return a;
+              }
+              return { ...a, ...q };
+            })
+          );
+        })
+        .catch(() => {
+          // Preserve previous valid quotes on temporary refresh failure
+        })
+        .finally(() => {
+          inFlight = false;
+        });
+    }, 60_000);
+
+    return () => {
+      window.clearInterval(interval);
+      controller.abort();
+    };
+  }, [assetStatus, tickerKey, video.videoId]);
+
   const clearTransitionTimers = () => {
     if (fadeOutTimerRef.current !== null) {
       window.clearTimeout(fadeOutTimerRef.current);
@@ -121,11 +310,19 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     clearTransitionTimers();
     hasAdvancedRef.current = false;
     hasMarkedWatchedRef.current = false;
+    pendingAutoplayRef.current = true;
     setIntroActive(playIntro);
     setIntroFadingOut(false);
     setBlackHoldActive(false);
     setYoutubeReady(false);
     setYoutubeError(false);
+    setLayoutSettled(false);
+    remainingSettlingMsRef.current = 15_000;
+    settlingStartedAtRef.current = null;
+    if (settlingTimerRef.current !== null) {
+      window.clearTimeout(settlingTimerRef.current);
+      settlingTimerRef.current = null;
+    }
     return () => clearTransitionTimers();
   }, [video.videoId, playIntro]);
 
@@ -162,9 +359,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     };
   }, [introActive, video.videoId]);
 
-  // Mount YouTube IFrame Player API only after pre-roll completes
+  // Mount YouTube IFrame Player API immediately (behind pre-roll if introActive) so it is ready when pre-roll ends
   useEffect(() => {
-    if (introActive || youtubeError) return;
+    if (youtubeError) return;
 
     let cancelled = false;
 
@@ -185,19 +382,38 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         ytPlayerRef.current = new YT.Player(mountEl, {
           videoId: video.videoId,
           playerVars: {
-            autoplay: 1,
+            autoplay: !introActive ? 1 : 0,
             rel: 0,
             modestbranding: 1,
             playsinline: 1,
+            ...(initialTimeSeconds && initialTimeSeconds > 0
+              ? { start: Math.floor(initialTimeSeconds) }
+              : {}),
           },
           events: {
-            onReady: () => {
-              if (!cancelled) setYoutubeReady(true);
+            onReady: (event: { target: YTPlayerInstance }) => {
+              if (!cancelled) {
+                setYoutubeReady(true);
+                if (!introActive && pendingAutoplayRef.current) {
+                  event?.target?.playVideo?.();
+                }
+              }
             },
             onStateChange: (event) => {
-              // YT.PlayerState.PLAYING === 1
+              // YT.PlayerState.PLAYING === 1, PAUSED === 2
               if (!cancelled && event.data === 1) {
+                pendingAutoplayRef.current = false;
+                isPlayingRef.current = true;
+                setIsPlayerPlaying(true);
                 onVideoPlayingRef.current?.(video.videoId);
+                const t = ytPlayerRef.current?.getCurrentTime?.() ?? 0;
+                onPlaybackStateChangeRef.current?.(video.videoId, t, true);
+              } else if (!cancelled && event.data === 2) {
+                pendingAutoplayRef.current = false;
+                isPlayingRef.current = false;
+                setIsPlayerPlaying(false);
+                const t = ytPlayerRef.current?.getCurrentTime?.() ?? 0;
+                onPlaybackStateChangeRef.current?.(video.videoId, t, false);
               }
               // YT.PlayerState.ENDED === 0
               if (!cancelled && event.data === 0 && !hasAdvancedRef.current) {
@@ -228,7 +444,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         ytPlayerRef.current = null;
       }
     };
-  }, [introActive, youtubeError, video.videoId]);
+  }, [youtubeError, video.videoId]);
 
   // Poll actual YouTube playback position vs duration; mark watched at >= 80%
   useEffect(() => {
@@ -239,6 +455,25 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       if (hasMarkedWatchedRef.current || !ytPlayerRef.current) return;
       const currentTime = ytPlayerRef.current.getCurrentTime?.();
       const duration = ytPlayerRef.current.getDuration?.();
+      if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
+        if (isPlayingRef.current && pendingTranscriptAssetsRef.current.length > 0) {
+          const eligible = pendingTranscriptAssetsRef.current.filter(
+            (a) => a.timestampSeconds <= currentTime
+          );
+          if (eligible.length > 0) {
+            pendingTranscriptAssetsRef.current = pendingTranscriptAssetsRef.current.filter(
+              (a) => a.timestampSeconds > currentTime
+            );
+            setAssets((prev) => {
+              const existing = new Set(prev.map((p) => p.symbol));
+              const additions = eligible.filter((e) => !existing.has(e.symbol));
+              if (additions.length === 0) return prev;
+              return [...prev, ...additions];
+            });
+            setAssetStatus('ok');
+          }
+        }
+      }
       if (
         typeof currentTime === 'number' &&
         typeof duration === 'number' &&
@@ -264,6 +499,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       setIntroActive(false);
       setIntroFadingOut(false);
       setBlackHoldActive(true);
+      if (pendingAutoplayRef.current) {
+        ytPlayerRef.current?.playVideo?.();
+      }
       // 2. Hold solid black for 500ms before revealing the stream
       holdTimerRef.current = window.setTimeout(() => {
         holdTimerRef.current = null;
@@ -274,9 +512,120 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
 
   const showBlackCurtain = !introActive && !youtubeError && (!youtubeReady || blackHoldActive);
 
+  const [isPlayerPlaying, setIsPlayerPlaying] = useState<boolean>(initialPlaying);
+  const [layoutSettled, setLayoutSettled] = useState<boolean>(false);
+  const settlingTimerRef = useRef<number | null>(null);
+  const remainingSettlingMsRef = useRef<number>(15_000);
+  const settlingStartedAtRef = useRef<number | null>(null);
+  const [controlsVisible, setControlsVisible] = useState<boolean>(true);
+  const controlsTimerRef = useRef<number | null>(null);
+
+  const bumpControlsVisibility = () => {
+    setControlsVisible(true);
+    if (controlsTimerRef.current !== null) {
+      window.clearTimeout(controlsTimerRef.current);
+      controlsTimerRef.current = null;
+    }
+    if (isPlayerPlaying) {
+      controlsTimerRef.current = window.setTimeout(() => {
+        controlsTimerRef.current = null;
+        setControlsVisible(false);
+      }, 5000);
+    }
+  };
+
+  useEffect(() => {
+    if (!introActive && youtubeReady && !youtubeError) {
+      bumpControlsVisibility();
+    }
+    return () => {
+      if (controlsTimerRef.current !== null) {
+        window.clearTimeout(controlsTimerRef.current);
+        controlsTimerRef.current = null;
+      }
+    };
+  }, [video.videoId, introActive, youtubeReady, youtubeError, isPlayerPlaying]);
+
+  // 15-second continuous-playback settling timer before revealing sidebar & resizing
+  useEffect(() => {
+    if (layoutSettled || introActive || !youtubeReady || youtubeError) return;
+
+    if (isPlayerPlaying) {
+      settlingStartedAtRef.current = Date.now();
+      settlingTimerRef.current = window.setTimeout(() => {
+        settlingTimerRef.current = null;
+        settlingStartedAtRef.current = null;
+        remainingSettlingMsRef.current = 0;
+        setLayoutSettled(true);
+      }, remainingSettlingMsRef.current);
+    } else if (settlingStartedAtRef.current !== null) {
+      const elapsed = Date.now() - settlingStartedAtRef.current;
+      remainingSettlingMsRef.current = Math.max(0, remainingSettlingMsRef.current - elapsed);
+      settlingStartedAtRef.current = null;
+    }
+
+    return () => {
+      if (settlingTimerRef.current !== null) {
+        window.clearTimeout(settlingTimerRef.current);
+        settlingTimerRef.current = null;
+      }
+      if (settlingStartedAtRef.current !== null) {
+        const elapsed = Date.now() - settlingStartedAtRef.current;
+        remainingSettlingMsRef.current = Math.max(0, remainingSettlingMsRef.current - elapsed);
+        settlingStartedAtRef.current = null;
+      }
+    };
+  }, [layoutSettled, introActive, youtubeReady, youtubeError, isPlayerPlaying, video.videoId]);
+
+  const showSidebarToggle = !introActive && youtubeReady && !youtubeError;
+
+  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen;
+
   return (
-    <div className="bg-[#070707] border border-[#262626] rounded overflow-hidden">
-      <div className="relative aspect-video w-full bg-black">
+    <div
+      className={`bg-[#070707] border border-[#262626] rounded overflow-hidden relative flex flex-col md:block transition-[padding] duration-500 ease-in-out ${
+        panelOpen ? 'md:pr-[220px] lg:pr-[240px]' : ''
+      }`}
+    >
+      <div
+        className="relative aspect-video w-full bg-black group"
+        onMouseMove={bumpControlsVisibility}
+        onMouseEnter={bumpControlsVisibility}
+        onTouchStart={bumpControlsVisibility}
+      >
+        {/* YouTube-style icon-only toggle ~30px left of YouTube volume/speaker control */}
+        {showSidebarToggle && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              bumpControlsVisibility();
+              togglePanel();
+            }}
+            onFocus={bumpControlsVisibility}
+            aria-label={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
+            aria-expanded={isPanelOpen}
+            title={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
+            className={`absolute top-[6px] right-[174px] z-[100] bg-transparent border-0 p-[6px] cursor-pointer inline-flex items-center justify-center hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-[0.85] hover:scale-[1.06] active:scale-[0.96] transition-[opacity,transform] duration-150 ease-out [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.75))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
+              controlsVisible ? 'opacity-[0.85]' : 'opacity-0'
+            }`}
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              {isPanelOpen && <line x1="15" y1="4" x2="15" y2="20" />}
+            </svg>
+          </button>
+        )}
         {/* 10-second QUORIX TV pre-roll introduction */}
         {introActive && (
           <video
@@ -287,15 +636,15 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
             preload="auto"
             onEnded={handleIntroComplete}
             onError={handleIntroComplete}
-            className={`w-full h-full object-cover bg-black transition-opacity duration-300 ${
+            className={`absolute inset-0 z-20 w-full h-full object-cover bg-black transition-opacity duration-300 ${
               introFadingOut ? 'opacity-0' : 'opacity-100'
             }`}
           />
         )}
 
-        {/* Render YouTube player only after pre-roll completes */}
-        {!introActive && !youtubeError && (
-          <div ref={playerContainerRef} className="w-full h-full" />
+        {/* YouTube player (mounted behind pre-roll so it is ready immediately) */}
+        {!youtubeError && (
+          <div ref={playerContainerRef} className="absolute inset-0 z-0 w-full h-full" />
         )}
 
         {/* Solid black curtain that fades out over 400ms once the stream is ready */}
@@ -326,6 +675,16 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           </div>
         )}
       </div>
+
+      {panelOpen && (
+        <QuorixTvAssetPanel
+          videoId={video.videoId}
+          assets={assets}
+          status={assetStatus === 'idle' ? 'loading' : assetStatus}
+          message={assetMessage}
+          onSelectAsset={(sym) => onNavigateGp?.(sym)}
+        />
+      )}
     </div>
   );
 };
