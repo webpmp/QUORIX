@@ -355,10 +355,6 @@ export default function Header({
       {/* City clks */}
       <div className="flex flex-wrap items-center justify-between px-3 py-1 bg-black border-b border-[#3a3a3a] text-xs text-zinc-400">
         <div className="flex items-center space-x-4">
-          <span className="text-[#00ff00] font-bold flex items-center gap-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00ff00]"></span>
-            CONNECTED
-          </span>
           <span className="tabular-nums text-white font-black">
             {formatLocalTimeWithZone()}
           </span>
