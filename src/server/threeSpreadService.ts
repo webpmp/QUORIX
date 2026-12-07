@@ -1627,20 +1627,39 @@ export async function getInsiderTradingByTicker(params: {
     rows: ThreeSpreadInsiderTransactionRow[];
     hasMore: boolean;
   }> => {
+    const collectedRows: ThreeSpreadInsiderTransactionRow[] = [];
+    let rawOffset = 0;
+    let providerHasMore = false;
+    const targetUniqueCount = offset + limit + 1;
+    const maxPages = 4;
+
     try {
-      const resp = await fetchThreeSpreadJson<ThreeSpreadInsiderTransactionsListRaw>(
-        '/v1/insiders/transactions',
-        {
-          issuer_ticker: ticker,
-          transaction_kind: 'nonderiv',
-          transaction_start: windowStart,
-          transaction_end: windowEnd,
-          limit,
-          offset,
+      for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+        const resp = await fetchThreeSpreadJson<ThreeSpreadInsiderTransactionsListRaw>(
+          '/v1/insiders/transactions',
+          {
+            issuer_ticker: ticker,
+            transaction_kind: 'nonderiv',
+            transaction_start: windowStart,
+            transaction_end: windowEnd,
+            limit: 50,
+            offset: rawOffset,
+          }
+        );
+        const rows = Array.isArray(resp?.data) ? resp.data : [];
+        collectedRows.push(...rows);
+        providerHasMore = Boolean(resp?.has_more);
+
+        if (!providerHasMore || rows.length === 0) {
+          break;
         }
-      );
-      const rows = Array.isArray(resp?.data) ? resp.data : [];
-      return { rows, hasMore: Boolean(resp?.has_more) };
+        const prelim = mergeInsiderTransactionsWithFilings(collectedRows, []);
+        if (prelim.records.length >= targetUniqueCount) {
+          break;
+        }
+        rawOffset += rows.length;
+      }
+      return { rows: collectedRows, hasMore: providerHasMore };
     } catch (err) {
       if (err instanceof ThreeSpreadError && (err.status === 404 || err.status === 422)) {
         return { rows: [], hasMore: false };
@@ -1652,14 +1671,10 @@ export async function getInsiderTradingByTicker(params: {
   const [filings, txResult] = await Promise.all([fetchFilings(), fetchTransactions()]);
 
   const merged = mergeInsiderTransactionsWithFilings(txResult.rows, filings);
-  const records =
-    merged.dataMode === 'filings'
-      ? merged.records.slice(offset, offset + limit)
-      : merged.records;
+  const records = merged.records.slice(offset, offset + limit);
   const hasMore =
-    merged.dataMode === 'filings'
-      ? offset + limit < merged.records.length
-      : txResult.hasMore;
+    offset + limit < merged.records.length ||
+    (merged.dataMode === 'transactions' && txResult.hasMore && records.length === limit);
 
   const payload: InsiderTradingResponse = {
     success: true,

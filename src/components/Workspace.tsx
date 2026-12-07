@@ -1483,12 +1483,18 @@ export default function Workspace({
   };
 
   const fetchAggregatedNews = async (targetTicker = selectedTicker, force = false) => {
+    const prevTicker = lastNewsTickerRef.current;
     lastNewsTickerRef.current = targetTicker;
     const currentRequestId = ++newsRequestIdRef.current;
-    // Only show blocking loading state if we have no articles yet
-    if (newsArticles.length === 0) {
+    const isTickerSwitch = Boolean(targetTicker) && targetTicker !== prevTicker;
+    // Show loading state if we have no articles yet, or when switching to a new ticker
+    if (
+      newsArticles.length === 0 ||
+      isTickerSwitch ||
+      (Boolean(targetTicker) && gpNewsArticles.length === 0)
+    ) {
       setNewsLoading(true);
-    setNewsError(null);
+      setNewsError(null);
     }
     try {
       const fetchEndpoint = async (tickerSymbol: string, provider?: string) => {
@@ -2215,10 +2221,29 @@ export default function Workspace({
                 </span>
               )}
             </span>
-            {newsLoading ? (
-              <div className="flex items-center gap-1.5 py-3 text-xs text-zinc-300 font-mono">
-                <RefreshCw size={10} className="animate-spin text-[#ff9900]" />
-                <span>REFRESHING FEEDS...</span>
+            {newsLoading && tickerNews.length === 0 ? (
+              <div
+                aria-busy="true"
+                aria-label="Loading headlines"
+                className="grid grid-cols-1 md:grid-cols-2 gap-3"
+              >
+                {[0, 1, 2, 3].map((idx) => (
+                  <div
+                    key={idx}
+                    className="bg-black border border-[#151515] p-4 rounded flex flex-col justify-between font-mono animate-pulse"
+                  >
+                    <div>
+                      <div className="mb-2 space-y-1.5">
+                        <div className="h-4 bg-[#1a1a1a] rounded w-11/12" />
+                        <div className="h-4 bg-[#1a1a1a] rounded w-3/4" />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="h-3 bg-[#141414] rounded w-full" />
+                        <div className="h-3 bg-[#141414] rounded w-5/6" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             ) : tickerNews.length === 0 ? (
               <div className="text-center py-4 text-zinc-300 text-xs uppercase font-bold tracking-wider">

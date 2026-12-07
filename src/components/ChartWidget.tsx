@@ -3434,7 +3434,7 @@ export default function ChartWidget({
             </div>
             <div
               ref={priceHeaderYScaleRef}
-              className="relative z-30 pointer-events-auto flex items-center justify-end gap-2 shrink-0 min-w-[148px]"
+              className="relative z-10 pointer-events-auto flex items-center justify-end gap-2 shrink-0 min-w-[148px]"
             >
               <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
                 X: {(history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1).toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
@@ -3446,7 +3446,7 @@ export default function ChartWidget({
                 aria-label="Reset chart view"
                 aria-hidden={!(effectiveXRange !== null || isYZoomed)}
                 tabIndex={effectiveXRange !== null || isYZoomed ? 0 : -1}
-                className={`relative z-30 p-0.5 text-zinc-400 hover:text-[#ff9900] transition-colors shrink-0 inline-flex items-center justify-center ${
+                className={`relative z-10 p-0.5 text-zinc-400 hover:text-[#ff9900] transition-colors shrink-0 inline-flex items-center justify-center ${
                   effectiveXRange !== null || isYZoomed
                     ? 'visible pointer-events-auto cursor-pointer'
                     : 'invisible pointer-events-none'
