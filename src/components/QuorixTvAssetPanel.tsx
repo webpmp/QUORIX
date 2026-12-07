@@ -9,101 +9,271 @@ interface QuorixTvAssetPanelProps {
   onSelectAsset: (symbol: string) => void;
 }
 
-const Sparkline: React.FC<{
+type Direction = 'up' | 'down' | 'flat';
+
+const ChartTileSvg: React.FC<{
+  symbol: string;
   data: number[];
-  isPositive: boolean;
+  openPrice?: number | null;
+  direction: Direction;
   animState: 'waiting' | 'animating' | 'done';
   onAnimationComplete?: () => void;
-}> = ({ data, isPositive, animState, onAnimationComplete }) => {
-  if (!data || data.length < 2) {
-    return <div className="h-7 w-full flex items-center text-[10px] font-mono text-zinc-600">—</div>;
-  }
+}> = ({ symbol, data, openPrice, direction, animState, onAnimationComplete }) => {
+  const uid = React.useId().replace(/:/g, '');
+  if (!data || data.length < 2) return null;
 
-  const width = 180;
-  const height = 28;
-  const min = Math.min(...data);
-  const max = Math.max(...data);
-  const range = max - min || 1;
+  const W = 224;
+  const H = 56;
+  const PAD_R = 12;
+  const PAD_Y = 10;
+  const CHART_PCT = 50;
+  const refOpen =
+    typeof openPrice === 'number' && Number.isFinite(openPrice) ? openPrice : data[0];
 
-  const points = data.map((val, idx) => {
-    const x = (idx / (data.length - 1)) * width;
-    const y = height - 2 - ((val - min) / range) * (height - 4);
-    return `${x.toFixed(1)},${y.toFixed(1)}`;
-  });
+  const allValues = [...data, refOpen];
+  const min = Math.min(...allValues);
+  const max = Math.max(...allValues);
+  const range = max - min;
 
-  const strokeColor = isPositive ? '#22c55e' : '#ef4444';
-  const tipColor = isPositive ? '#86efac' : '#fca5a5';
+  const mapX = (idx: number) => (idx / (data.length - 1)) * (W - PAD_R);
+  const mapY = (val: number) =>
+    range === 0 ? H / 2 : PAD_Y + (1 - (val - min) / range) * (H - PAD_Y * 2);
+
+  const points = data.map((val, idx) => `${mapX(idx).toFixed(1)},${mapY(val).toFixed(1)}`);
+
+  const openY = mapY(refOpen);
+  const lastX = mapX(data.length - 1);
+  const lastY = mapY(data[data.length - 1]);
+
+  const strokeColor =
+    direction === 'up' ? '#22c55e' : direction === 'down' ? '#ef4444' : '#a1a1aa';
+  const dotInnerColor =
+    direction === 'up' ? '#86efac' : direction === 'down' ? '#fca5a5' : '#a1a1aa';
+
   const polylinePoints = points.join(' ');
   const pathD = points.map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt}`).join(' ');
-  const areaPoints = `0,${height} ${polylinePoints} ${width},${height}`;
+  const areaPoints = `${mapX(0).toFixed(1)},${H} ${polylinePoints} ${lastX.toFixed(1)},${H}`;
   const dataKey = data.map((v) => v.toFixed(4)).join(',');
+  const gradId = `qtv-grad-${symbol.replace(/[^a-zA-Z0-9_-]/g, '')}-${uid}`;
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="w-full h-7 overflow-visible"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={`grad-${isPositive ? 'up' : 'dn'}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.22" />
-          <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <polygon points={areaPoints} fill={`url(#grad-${isPositive ? 'up' : 'dn'})`} />
-      <path
-        key={animState === 'animating' ? `line-${dataKey}` : 'line-static'}
-        d={pathD}
-        fill="none"
-        stroke={strokeColor}
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        onAnimationEnd={animState === 'animating' ? onAnimationComplete : undefined}
-        style={
-          animState === 'waiting'
-            ? { strokeDasharray: 300, strokeDashoffset: 300 }
-            : animState === 'done'
-            ? { strokeDasharray: 300, strokeDashoffset: 0 }
-            : undefined
-        }
-        className={animState === 'animating' ? 'qtv-sparkline-draw' : undefined}
-      />
-      <circle
-        key={animState === 'animating' ? `tip-${dataKey}` : 'tip-static'}
-        r="2.2"
-        cx="0"
-        cy="0"
-        fill={tipColor}
-        style={{
-          offsetPath: `path('${pathD}')`,
-          offsetRotate: '0deg',
-          filter: `drop-shadow(0 0 3px ${strokeColor})`,
-          ...(animState === 'waiting'
-            ? { offsetDistance: '0%', opacity: 0 }
-            : animState === 'done'
-            ? { offsetDistance: '100%', opacity: 0.75 }
-            : {}),
-        }}
-        className={animState === 'animating' ? 'qtv-sparkline-tip' : undefined}
-      />
-    </svg>
+    <>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        style={{ height: `${CHART_PCT}%` }}
+        className="absolute bottom-0 left-0 w-full pointer-events-none"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {/* Subtle horizontal grid lines */}
+        <line x1="0" y1="18" x2={W} y2="18" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+        <line x1="0" y1="36" x2={W} y2="36" stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
+
+        {/* Dashed open / previous-close reference line */}
+        <line
+          x1="0"
+          y1={openY.toFixed(1)}
+          x2={W}
+          y2={openY.toFixed(1)}
+          stroke="rgba(161,161,170,0.5)"
+          strokeWidth="1"
+          strokeDasharray="4 4"
+        />
+
+        {/* Area fill */}
+        <polygon points={areaPoints} fill={`url(#${gradId})`} />
+
+        {/* Main line */}
+        <path
+          key={animState === 'animating' ? `line-${dataKey}` : 'line-static'}
+          d={pathD}
+          pathLength={1}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          onAnimationEnd={animState === 'animating' ? onAnimationComplete : undefined}
+          style={
+            animState === 'waiting'
+              ? { strokeDasharray: 1, strokeDashoffset: 1 }
+              : animState === 'done'
+              ? { strokeDasharray: 1, strokeDashoffset: 0 }
+              : undefined
+          }
+          className={animState === 'animating' ? 'qtv-sparkline-draw' : undefined}
+        />
+
+        {/* Traveling tip during draw animation */}
+        {animState === 'animating' && (
+          <g
+            key={`tip-${dataKey}`}
+            style={{
+              offsetPath: `path('${pathD}')`,
+              offsetRotate: '0deg',
+            }}
+            className="qtv-sparkline-tip"
+          >
+            <circle r="7" cx="0" cy="0" fill={strokeColor} fillOpacity="0.25" />
+            <circle r="3" cx="0" cy="0" fill={dotInnerColor} />
+          </g>
+        )}
+      </svg>
+
+      {/* Circular HTML end dot (un-stretched at any sidebar width) */}
+      {animState === 'done' && (
+        <div
+          aria-hidden="true"
+          className="absolute pointer-events-none"
+          style={{
+            left: `${(lastX / W) * 100}%`,
+            top: `${100 - CHART_PCT + (lastY / H) * CHART_PCT}%`,
+            transform: 'translate(-50%, -50%)',
+          }}
+        >
+          <div
+            className="w-[14px] h-[14px] rounded-full flex items-center justify-center"
+            style={{ backgroundColor: `${strokeColor}40` }}
+          >
+            <div
+              className="w-[6px] h-[6px] rounded-full"
+              style={{ backgroundColor: dotInnerColor }}
+            />
+          </div>
+        </div>
+      )}
+    </>
   );
 };
 
 function formatPrice(price: number | null): string {
   if (price === null || !Number.isFinite(price)) return '—';
-  if (price >= 1000) return `$${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (price >= 1000) {
+    return `$${price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
   if (price >= 1) return `$${price.toFixed(2)}`;
   return `$${price.toFixed(4)}`;
 }
 
-function formatChangePercent(pct: number | null): string {
-  if (pct === null || !Number.isFinite(pct)) return '—';
-  const sign = pct > 0 ? '+' : '';
-  return `${sign}${pct.toFixed(2)}%`;
-}
+const TickerChartTile: React.FC<{
+  videoId: string;
+  asset: QuorixTvAsset;
+  idx: number;
+  animState: 'waiting' | 'animating' | 'done';
+  onAnimationComplete: () => void;
+  onSelectAsset: (symbol: string) => void;
+}> = ({ videoId, asset, idx, animState, onAnimationComplete, onSelectAsset }) => {
+  const prevPriceRef = React.useRef<number | null>(asset.price);
+  const [tickClass, setTickClass] = React.useState<string>('');
+
+  React.useEffect(() => {
+    if (
+      prevPriceRef.current !== null &&
+      asset.price !== null &&
+      asset.price !== prevPriceRef.current
+    ) {
+      setTickClass(asset.price > prevPriceRef.current ? 'qtv-tick-up' : 'qtv-tick-down');
+      const timer = window.setTimeout(() => setTickClass(''), 620);
+      prevPriceRef.current = asset.price;
+      return () => window.clearTimeout(timer);
+    }
+    prevPriceRef.current = asset.price;
+  }, [asset.price]);
+
+  const pct = asset.changePercent;
+  const direction: Direction =
+    pct === null || !Number.isFinite(pct) || pct === 0 ? 'flat' : pct > 0 ? 'up' : 'down';
+
+  const cardStyle: React.CSSProperties =
+    direction === 'up'
+      ? {
+          animationDelay: `${idx * 250}ms`,
+          borderColor: '#14261a',
+          background:
+            'radial-gradient(120% 110% at 100% 0%, rgba(34,197,94,0.26) 0%, rgba(34,197,94,0.07) 45%, #0b0b0b 80%)',
+        }
+      : direction === 'down'
+      ? {
+          animationDelay: `${idx * 250}ms`,
+          borderColor: '#2a1515',
+          background:
+            'radial-gradient(120% 110% at 100% 100%, rgba(239,68,68,0.28) 0%, rgba(239,68,68,0.08) 45%, #0b0b0b 80%)',
+        }
+      : {
+          animationDelay: `${idx * 250}ms`,
+          borderColor: '#262626',
+          background:
+            'radial-gradient(120% 110% at 100% 50%, rgba(161,161,170,0.14) 0%, rgba(161,161,170,0.04) 45%, #0b0b0b 80%)',
+        };
+
+  const pillStyle: React.CSSProperties =
+    direction === 'up'
+      ? { color: '#4ade80', backgroundColor: 'rgba(34,197,94,0.18)' }
+      : direction === 'down'
+      ? { color: '#f87171', backgroundColor: 'rgba(239,68,68,0.18)' }
+      : { color: '#a1a1aa', backgroundColor: 'rgba(161,161,170,0.14)' };
+
+  const arrow = direction === 'up' ? '▲ ' : direction === 'down' ? '▼ ' : '';
+  const absPct = pct !== null && Number.isFinite(pct) ? `${Math.abs(pct).toFixed(2)}%` : '—';
+
+  return (
+    <button
+      key={`${videoId}:${asset.symbol}`}
+      type="button"
+      onClick={() => onSelectAsset(asset.symbol)}
+      style={cardStyle}
+      className="qtv-card-reveal relative w-full aspect-[2.2/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter] duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500"
+    >
+      <ChartTileSvg
+        symbol={asset.symbol}
+        data={asset.sparkline}
+        openPrice={
+          asset.price !== null && asset.change !== null ? asset.price - asset.change : undefined
+        }
+        direction={direction}
+        animState={animState}
+        onAnimationComplete={onAnimationComplete}
+      />
+
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 top-0 h-[55%] pointer-events-none"
+        style={{
+          background: 'linear-gradient(to bottom, rgba(11,11,11,0.55), rgba(11,11,11,0))',
+        }}
+      />
+
+      <div className="relative z-10 flex justify-between items-start px-[12px] pt-[8px] pr-[10px]">
+        <div className="min-w-0">
+          <div className="text-[14px] font-mono font-semibold tracking-wide text-zinc-200 leading-none mb-1">
+            {asset.symbol}
+          </div>
+          <div
+            style={{ textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}
+            className={`inline-block rounded-[2px] px-0.5 -mx-0.5 text-[20px] font-mono font-semibold tabular-nums text-white leading-[1.2] ${tickClass}`}
+          >
+            {formatPrice(asset.price)}
+          </div>
+        </div>
+
+        <span
+          style={pillStyle}
+          className="text-[11px] font-mono px-1.5 py-0.5 rounded-[3px] leading-none shrink-0"
+        >
+          {arrow}
+          {absPct}
+        </span>
+      </div>
+    </button>
+  );
+};
 
 export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   videoId,
@@ -119,20 +289,16 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
 
   const getDataKey = (sparkline: number[]) => sparkline.map((v) => v.toFixed(4)).join(',');
 
-  const advanceQueue = React.useCallback(
-    (currentAssets: QuorixTvAsset[]) => {
-      for (const a of currentAssets) {
-        if (pendingQueueRef.current.has(a.symbol)) {
-          setActiveSymbol(a.symbol);
-          return;
-        }
+  const advanceQueue = React.useCallback((currentAssets: QuorixTvAsset[]) => {
+    for (const a of currentAssets) {
+      if (pendingQueueRef.current.has(a.symbol)) {
+        setActiveSymbol(a.symbol);
+        return;
       }
-      setActiveSymbol(null);
-    },
-    []
-  );
+    }
+    setActiveSymbol(null);
+  }, []);
 
-  // Reset queue when video changes
   React.useEffect(() => {
     lastRenderedKeyRef.current.clear();
     pendingQueueRef.current.clear();
@@ -143,7 +309,6 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
     }
   }, [videoId]);
 
-  // Enqueue any new or updated sparklines in visual top-to-bottom order
   React.useEffect(() => {
     if (status !== 'ok' || assets.length === 0) return;
 
@@ -200,6 +365,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
     },
     [assets, advanceQueue]
   );
+
   return (
     <aside
       aria-label="Identified video assets"
@@ -208,17 +374,19 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
         {status === 'loading' && (
           <div className="space-y-2">
-            {[0, 1, 2].map((i) => (
+            {[0, 1].map((i) => (
               <div
                 key={i}
-                className="rounded border border-[#222] bg-[#0d0d0d] p-2.5 animate-pulse space-y-2"
+                className="relative w-full aspect-[2.2/1] rounded-[4px] border border-dashed border-[#2a2a2a] bg-[#0b0b0b] p-[9px_10px_9px_12px] animate-pulse flex flex-col justify-between"
               >
-                <div className="flex justify-between">
-                  <div className="h-3 w-12 bg-zinc-800 rounded" />
-                  <div className="h-3 w-12 bg-zinc-800 rounded" />
+                <div className="flex justify-between items-start">
+                  <div className="space-y-1.5">
+                    <div className="h-3 w-10 bg-[#1c1c1c] rounded-[2px]" />
+                    <div className="h-5 w-20 bg-[#1c1c1c] rounded-[2px]" />
+                  </div>
+                  <div className="h-4 w-12 bg-[#1c1c1c] rounded-[2px]" />
                 </div>
-                <div className="h-5 w-20 bg-zinc-800 rounded" />
-                <div className="h-6 w-full bg-zinc-900 rounded" />
+                <div className="h-5 w-full bg-[#1c1c1c] rounded-[2px]" />
               </div>
             ))}
           </div>
@@ -233,50 +401,23 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
         )}
 
         {status === 'ok' &&
-          assets.map((asset, idx) => {
-            const isPositive = (asset.changePercent ?? 0) >= 0;
-            return (
-              <button
-                key={`${videoId}:${asset.symbol}`}
-                type="button"
-                onClick={() => onSelectAsset(asset.symbol)}
-                style={{ animationDelay: `${idx * 250}ms` }}
-                className="qtv-card-reveal w-full text-left rounded border border-[#222] hover:border-[#3a3a3a] bg-[#0b0b0b] hover:bg-[#121212] p-2.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500"
-              >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="text-xs font-mono font-semibold tracking-wide text-zinc-300">
-                    {asset.symbol}
-                  </span>
-                  <span
-                    className={`text-xs font-mono font-medium ${
-                      isPositive ? 'text-[#22c55e]' : 'text-[#ef4444]'
-                    }`}
-                  >
-                    {formatChangePercent(asset.changePercent)}
-                  </span>
-                </div>
-                <div className="text-lg font-mono font-bold text-white tracking-tight leading-tight mb-1.5">
-                  {asset.price !== null ? (
-                    formatPrice(asset.price)
-                  ) : (
-                    <span className="text-[11px] font-normal text-zinc-500">QUOTE UNAVAILABLE</span>
-                  )}
-                </div>
-                <Sparkline
-                  data={asset.sparkline}
-                  isPositive={isPositive}
-                  animState={
-                    activeSymbol === asset.symbol
-                      ? 'animating'
-                      : lastRenderedKeyRef.current.get(asset.symbol) === getDataKey(asset.sparkline)
-                      ? 'done'
-                      : 'waiting'
-                  }
-                  onAnimationComplete={() => handleSparklineComplete(asset.symbol, asset.sparkline)}
-                />
-              </button>
-            );
-          })}
+          assets.map((asset, idx) => (
+            <TickerChartTile
+              key={`${videoId}:${asset.symbol}`}
+              videoId={videoId}
+              asset={asset}
+              idx={idx}
+              animState={
+                activeSymbol === asset.symbol
+                  ? 'animating'
+                  : lastRenderedKeyRef.current.get(asset.symbol) === getDataKey(asset.sparkline)
+                  ? 'done'
+                  : 'waiting'
+              }
+              onAnimationComplete={() => handleSparklineComplete(asset.symbol, asset.sparkline)}
+              onSelectAsset={onSelectAsset}
+            />
+          ))}
       </div>
     </aside>
   );

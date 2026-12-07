@@ -108,7 +108,7 @@ select::-ms-expand {
 
 @keyframes qtvSparklineDraw {
   from {
-    stroke-dashoffset: 300;
+    stroke-dashoffset: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -116,8 +116,8 @@ select::-ms-expand {
 }
 
 .qtv-sparkline-draw {
-  stroke-dasharray: 300;
-  stroke-dashoffset: 300;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
   animation: qtvSparklineDraw 563ms ease-out both;
 }
 
@@ -156,5 +156,38 @@ select::-ms-expand {
     animation: none;
     offset-distance: 100%;
     opacity: 0.75;
+  }
+}
+
+@keyframes qtvTickUp {
+  0% {
+    background-color: rgba(34, 197, 94, 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes qtvTickDown {
+  0% {
+    background-color: rgba(239, 68, 68, 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.qtv-tick-up {
+  animation: qtvTickUp 600ms ease-out;
+}
+
+.qtv-tick-down {
+  animation: qtvTickDown 600ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qtv-tick-up,
+  .qtv-tick-down {
+    animation: none;
   }
 }
