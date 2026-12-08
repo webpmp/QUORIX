@@ -291,6 +291,36 @@ export function extractCandidatesWithProvenance(
     candidates.push({ candidate: cleaned, source, method, excerpt: excerpt.slice(0, 120) });
   };
 
+const TIMEZONE_ABBREVIATIONS = new Set([
+  'ET', 'EST', 'EDT', 'CT', 'CST', 'CDT', 'MT', 'MST', 'MDT', 'PT', 'PST', 'PDT', 'UTC', 'GMT',
+]);
+
+function isTimezoneReference(text: string, matchIndex: number, matchText: string, sym: string, isBareWord: boolean): boolean {
+  if (!TIMEZONE_ABBREVIATIONS.has(sym)) return false;
+  // Explicit $TICKER (e.g. $ET) is always treated as a ticker
+  if (matchText.startsWith('$')) return false;
+
+  const before = text.slice(Math.max(0, matchIndex - 28), matchIndex);
+  const after = text.slice(matchIndex + matchText.length, matchIndex + matchText.length + 24);
+
+  // Preceded by clock time or time-of-day (e.g. "9:30 AM ET", "10am ET", "8:00 - 11:00 ET", "at 4 ET")
+  if (/(?:\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|a\.?m\.?|p\.?m\.?|noon|midnight)\s*$/i.test(before)) {
+    return true;
+  }
+  // Preceded or followed by explicit timezone / schedule words (e.g. "Eastern Time (ET)", "ET schedule")
+  if (/\b(?:eastern|central|mountain|pacific|greenwich|coordinated|time|timezone|time\s+zone)\b/i.test(before)) {
+    return true;
+  }
+  if (/^\s*(?:time|timezone|time\s+zone)\b/i.test(after)) {
+    return true;
+  }
+  // 3-letter timezone abbreviations (EST, EDT, CST, CDT, MST, MDT, PST, PDT, UTC, GMT) as bare words
+  if (isBareWord && sym.length === 3) {
+    return true;
+  }
+  return false;
+}
+
   // 1. Explicit $TICKER, (EXCHANGE: TICKER), (TICKER) in editorial text, or bare uppercase ticker in title
   const tickerRegex =
     source === 'title'
@@ -299,7 +329,12 @@ export function extractCandidatesWithProvenance(
   let m: RegExpExecArray | null;
   while ((m = tickerRegex.exec(text)) !== null) {
     const sym = (m[1] || m[2] || m[3] || '').toUpperCase();
-    if (sym && !FALSE_POSITIVE_SYMBOLS.has(sym) && !STOP_WORDS.has(sym.toLowerCase())) {
+    if (
+      sym &&
+      !FALSE_POSITIVE_SYMBOLS.has(sym) &&
+      !STOP_WORDS.has(sym.toLowerCase()) &&
+      !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3]))
+    ) {
       add(sym, 'explicit_ticker', m[0]);
     }
   }

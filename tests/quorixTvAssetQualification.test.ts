@@ -350,4 +350,41 @@ import {
   }
 }
 
+// 19. Timezone abbreviations vs. legitimate ET ticker recognition
+{
+  const tzTitles = [
+    'Schwab Network Live | 9:30 AM - 4:00 PM ET',
+    'Market Open 8:00am EST / 7:00am CST / 6:00am MST / 5:00am PST',
+    'Closing Bell 4:00 PM EDT | 3:00 PM CDT | 2:00 PM MDT | 1:00 PM PDT',
+    'Global Macro Brief 14:00 UTC / 14:00 GMT',
+    'Live Trading Schedule: 10:00 CT, 9:00 MT, 8:00 PT, Eastern Time (ET)',
+  ];
+  const tzSet = ['ET', 'EST', 'EDT', 'CT', 'CST', 'CDT', 'MT', 'MST', 'MDT', 'PT', 'PST', 'PDT', 'UTC', 'GMT'];
+  for (const title of tzTitles) {
+    const extracted = extractCandidatesWithProvenance(title, 'title').map((c) => c.candidate.toUpperCase());
+    for (const tz of tzSet) {
+      assert.equal(extracted.includes(tz), false, `Expected timezone "${tz}" not to be extracted from "${title}"`);
+    }
+  }
+
+  // Legitimate Energy Transfer (ET) references must still be recognized
+  for (const legitTitle of [
+    'Energy Transfer (NYSE: ET) Dividend Update',
+    '$ET Pipeline Expansion Ahead of Earnings',
+    'ET Stock Rallies on Strong Volume',
+  ]) {
+    const extracted = extractCandidatesWithProvenance(legitTitle, 'title').map((c) => c.candidate.toUpperCase());
+    assert.equal(extracted.includes('ET'), true, `Expected legitimate ET ticker in "${legitTitle}"`);
+  }
+
+  // Other valid tickers in a title with a timezone reference must still be extracted
+  const mixed = extractCandidatesWithProvenance(
+    'Schwab Network Live 9:30 AM ET: NVDA and $AAPL Outlook',
+    'title'
+  ).map((c) => c.candidate.toUpperCase());
+  assert.equal(mixed.includes('ET'), false);
+  assert.equal(mixed.includes('NVDA'), true);
+  assert.equal(mixed.includes('AAPL'), true);
+}
+
 console.log('All expanded QUORIX TV qualification, market-data, and sidebar visibility tests passed.');

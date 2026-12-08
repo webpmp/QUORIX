@@ -130,16 +130,15 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
                     className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
                   />
                 )}
-                {isLive && (
-                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
-                    LIVE NOW
-                  </span>
-                )}
-                {!isLive && playingVideoId === video.videoId && (
+                {playingVideoId === video.videoId ? (
                   <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
                     NOW PLAYING
                   </span>
-                )}
+                ) : isLive ? (
+                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                    LIVE NOW
+                  </span>
+                ) : null}
                 {!isLive && playingVideoId !== video.videoId && upNextVideoId === video.videoId && (
                   <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
                     UP NEXT
