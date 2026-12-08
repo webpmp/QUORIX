@@ -3315,7 +3315,7 @@ export default function Workspace({
                     selectedVideoId={selectedTvVideo?.videoId ?? null}
                     watchedVideoIds={watchedTvVideoIds}
                     newVideoIds={newTvVideoIds}
-                    pageSize={isFilteredMode ? undefined : tvPageSize}
+                    pageSize={isFilteredMode ? undefined : tvCols * 5}
                     onSelectVideo={handleManualSelectTvVideo}
                     onRetry={() => void fetchQuorixTvVideos(true)}
                   />
