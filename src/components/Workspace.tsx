@@ -3308,32 +3308,17 @@ export default function Workspace({
                   </div>
                 </div>
                 <div ref={tvDiscoveryScrollRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
-                  {selectedTvVideo && filteredChannel ? (
-                    <QuorixTvRelatedVideos
-                      broadcasterName={filteredChannel.name}
-                      channelHandle={filteredChannel.handle}
-                      channelUrl={filteredChannel.channelUrl}
-                      videos={filteredChannel.videos}
-                      currentVideoId={selectedTvVideo.videoId}
-                      playingVideoId={playingTvVideoId}
-                      upNextVideoId={upNextTvVideoId}
-                      watchedVideoIds={watchedTvVideoIds}
-                      cols={tvCols}
-                      onSelectVideo={handleManualSelectTvVideo}
-                    />
-                  ) : (
-                    <QuorixTvDiscovery
-                      channel={filteredChannel}
-                      loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
-                      error={quorixTvError}
-                      selectedVideoId={null}
-                      watchedVideoIds={watchedTvVideoIds}
-                      newVideoIds={newTvVideoIds}
-                      pageSize={isFilteredMode ? undefined : tvPageSize}
-                      onSelectVideo={handleManualSelectTvVideo}
-                      onRetry={() => void fetchQuorixTvVideos(true)}
-                    />
-                  )}
+                  <QuorixTvDiscovery
+                    channel={filteredChannel}
+                    loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
+                    error={quorixTvError}
+                    selectedVideoId={selectedTvVideo?.videoId ?? null}
+                    watchedVideoIds={watchedTvVideoIds}
+                    newVideoIds={newTvVideoIds}
+                    pageSize={isFilteredMode ? undefined : tvPageSize}
+                    onSelectVideo={handleManualSelectTvVideo}
+                    onRetry={() => void fetchQuorixTvVideos(true)}
+                  />
                 </div>
               </>
             );
