@@ -214,6 +214,67 @@ MSFT cloud revenue beat expectations.
     'Explicit $MAIN / Main Street Capital reference should be accepted'
   );
 
+  // 14. SanDisk (SNDK) and Bitcoin (BTC) from NjpUng4NQr8 transcript excerpts
+  const njpSegments = [
+    { startSeconds: 18.351, text: 'IN SOME OF THE SELLING AS WELL. SANDISK, ONE OF YOUR BIGGEST' },
+    { startSeconds: 31.564, text: 'KEEP AN EYE ON THE CRYPTO WORLD AS WELL AFTER BITCOIN DROPPED' },
+    { startSeconds: 50.0, text: 'Traders also noted $SNDK and $BTC volume.' },
+  ];
+  const njpEvidence = await selectTranscriptAssetEvidence(
+    njpSegments,
+    new Set(),
+    async (candidate, relevance) => {
+      const upper = candidate.trim().toUpperCase();
+      if (upper === 'SANDISK' || upper === 'SNDK') {
+        return { symbol: 'SNDK', name: 'Sandisk Corporation', category: 'STOCK', relevance };
+      }
+      if (upper === 'BITCOIN' || upper === 'BTC') {
+        return { symbol: 'BTC', name: 'Bitcoin', category: 'CRYPTO', relevance };
+      }
+      return null;
+    }
+  );
+  assert.ok(
+    njpEvidence.some((e) => e.asset.symbol === 'SNDK'),
+    'SanDisk mention without explicit ticker should extract SNDK'
+  );
+  assert.ok(
+    njpEvidence.some((e) => e.asset.symbol === 'BTC'),
+    'Bitcoin mention without explicit ticker should extract BTC'
+  );
+
+  // 15. Full-transcript extraction beyond 4,000 characters (prevents truncation regression)
+  const fillerText = 'Markets are digesting macroeconomic data and bond yields today. '.repeat(75); // > 4,500 chars
+  assert.ok(fillerText.length > 4000, 'Filler must exceed 4,000 characters');
+  const longTranscriptSegments = [
+    { startSeconds: 15, text: 'SanDisk shares are moving higher in early trading.' },
+    { startSeconds: 120, text: fillerText },
+    { startSeconds: 450, text: 'Meanwhile, Bitcoin is trading higher on strong volume.' },
+    { startSeconds: 460, text: 'SanDisk also reported strong enterprise demand.' },
+  ];
+  const longEvidence = await selectTranscriptAssetEvidence(
+    longTranscriptSegments,
+    new Set(),
+    async (candidate, relevance) => {
+      const upper = candidate.trim().toUpperCase();
+      if (upper === 'SANDISK' || upper === 'SNDK') {
+        return { symbol: 'SNDK', name: 'Sandisk Corporation', category: 'STOCK', relevance };
+      }
+      if (upper === 'BITCOIN' || upper === 'BTC') {
+        return { symbol: 'BTC', name: 'Bitcoin', category: 'CRYPTO', relevance };
+      }
+      return null;
+    }
+  );
+  assert.deepEqual(
+    longEvidence.map((e) => ({ symbol: e.asset.symbol, ts: e.timestampSeconds })),
+    [
+      { symbol: 'SNDK', ts: 15 },
+      { symbol: 'BTC', ts: 450 },
+    ],
+    'Should extract both early (<4000 chars) and late (>4000 chars) mentions in chronological order without duplicates'
+  );
+
   console.log('All QUORIX TV caption fallback tests passed.');
 }
 
