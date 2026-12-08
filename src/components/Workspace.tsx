@@ -962,8 +962,16 @@ export default function Workspace({
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
   const [channelDropdownOpen, setChannelDropdownOpen] = useState<boolean>(false);
   const channelDropdownRef = useRef<HTMLDivElement | null>(null);
+  const tvDiscoveryScrollRef = useRef<HTMLDivElement | null>(null);
   const browsedChannelOverrideRef = useRef<boolean>(false);
   const consecutiveTvErrorsRef = useRef<number>(0);
+
+  useEffect(() => {
+    const el = tvDiscoveryScrollRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    el.scrollLeft = 0;
+  }, [selectedChannelIndex]);
 
   useEffect(() => {
     if (!channelDropdownOpen) return;
@@ -3243,7 +3251,7 @@ export default function Workspace({
                     </div>
                   </div>
                 </div>
-                <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+                <div ref={tvDiscoveryScrollRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
                   {selectedTvVideo && filteredChannel ? (
                     <QuorixTvRelatedVideos
                       broadcasterName={filteredChannel.name}
