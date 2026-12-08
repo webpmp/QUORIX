@@ -372,13 +372,13 @@ async function enrichVideoMetadata(
  * consolidated query (100 quota units, cached 15 min) and strictly filters
  * results by `isApprovedChannelId`, then verifies each candidate via `videos.list`.
  */
-async function discoverLiveBroadcasts(): Promise<{ liveVideos: QuorixTvVideo[]; warning?: string }> {
+async function discoverLiveBroadcasts(forceRefresh = false): Promise<{ liveVideos: QuorixTvVideo[]; warning?: string }> {
   if (!canUseYouTubeApi()) {
     return { liveVideos: [] };
   }
 
   const now = Date.now();
-  if (cachedLiveDiscovery && now - cachedLiveDiscovery.fetchedAt < LIVE_DISCOVERY_CACHE_TTL_MS) {
+  if (!forceRefresh && cachedLiveDiscovery && now - cachedLiveDiscovery.fetchedAt < LIVE_DISCOVERY_CACHE_TTL_MS) {
     return { liveVideos: cachedLiveDiscovery.liveVideos, warning: cachedLiveDiscovery.warning };
   }
 
@@ -526,7 +526,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
       const enabledBroadcasters = getEnabledBroadcasters();
       const [rssSections, liveDiscovery] = await Promise.all([
         Promise.all(enabledBroadcasters.map(fetchBroadcasterRss)),
-        discoverLiveBroadcasts(),
+        discoverLiveBroadcasts(forceRefresh),
         ensureChannelAvatars(enabledBroadcasters),
       ]);
 

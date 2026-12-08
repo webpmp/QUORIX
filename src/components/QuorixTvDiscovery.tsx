@@ -14,6 +14,7 @@ interface QuorixTvDiscoveryProps {
   playingVideoId?: string | null;
   upNextVideoId?: string | null;
   watchedVideoIds?: Set<string>;
+  newVideoIds?: Set<string>;
   pageSize?: number;
   onSelectVideo: (video: QuorixTvVideo) => void;
   onRetry: () => void;
@@ -27,6 +28,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   playingVideoId,
   upNextVideoId,
   watchedVideoIds,
+  newVideoIds,
   pageSize,
   onSelectVideo,
   onRetry,
@@ -139,6 +141,11 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                           : 'opacity-0 scale-[0.94]'
                       }`}
                     />
+                  )}
+                  {newVideoIds?.has(video.videoId) && (
+                    <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-[#070b12]/90 border border-[#38bdf8]/80 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                      NEW
+                    </span>
                   )}
                   {isLive && (
                     <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">

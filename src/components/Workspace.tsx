@@ -895,6 +895,10 @@ export default function Workspace({
   const [quorixTvRefreshStatus, setQuorixTvRefreshStatus] = useState<'idle' | 'updated' | 'error'>('idle');
   const [refreshTimestampVisible, setRefreshTimestampVisible] = useState<boolean>(false);
   const refreshFadeTimerRef = useRef<number | null>(null);
+  const QTV_REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+  const lastTvRefreshAtRef = useRef<number>(0);
+  const knownTvVideoIdsRef = useRef<Set<string> | null>(null);
+  const [newTvVideoIds, setNewTvVideoIds] = useState<Set<string>>(() => new Set());
   const [quorixTvError, setQuorixTvError] = useState<string | null>(null);
   const [selectedTvVideo, setSelectedTvVideo] = useState<QuorixTvVideo | null>(() => {
     try {
@@ -1106,15 +1110,16 @@ export default function Workspace({
     if (playingChannelIdx === -1) return;
 
     const playingChannel = quorixTvBroadcasters[playingChannelIdx];
-    const currentVideoIdx = playingChannel.videos.findIndex(
-      (v) => v.videoId === selectedTvVideo.videoId
+    markTvVideoWatched(selectedTvVideo.videoId);
+    const nextUnplayed = playingChannel.videos.find(
+      (v) => v.videoId !== selectedTvVideo.videoId && !watchedTvVideoIds.has(v.videoId)
     );
 
-    if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
+    if (nextUnplayed) {
       setSelectedChannelIndex(playingChannelIdx);
       setPlayIntroOnSelect(false);
       setPlayingTvVideoId(null);
-      setSelectedTvVideo(playingChannel.videos[currentVideoIdx + 1]);
+      setSelectedTvVideo(nextUnplayed);
       return;
     }
 
@@ -1183,6 +1188,26 @@ export default function Workspace({
       if (!Array.isArray(data?.broadcasters)) {
         throw new Error('Invalid response format');
       }
+      const currentIds = new Set<string>();
+      for (const b of data.broadcasters) {
+        for (const v of b.videos) {
+          if (v.videoId) currentIds.add(v.videoId);
+        }
+      }
+      if (knownTvVideoIdsRef.current === null) {
+        knownTvVideoIdsRef.current = currentIds;
+        setNewTvVideoIds(new Set());
+      } else {
+        const newlyDiscovered = new Set<string>();
+        for (const id of currentIds) {
+          if (!knownTvVideoIdsRef.current.has(id)) {
+            newlyDiscovered.add(id);
+          }
+        }
+        knownTvVideoIdsRef.current = currentIds;
+        setNewTvVideoIds(newlyDiscovered);
+      }
+      lastTvRefreshAtRef.current = Date.now();
       setQuorixTvBroadcasters(data.broadcasters);
       setQuorixTvLastRefreshed(data.fetchedAt || Date.now());
       if (!forceRefresh) {
@@ -1277,19 +1302,25 @@ export default function Workspace({
     }
   }, [activeScreen, newsHubTab, quorixTvBroadcasters.length, quorixTvLoading]);
 
-  // Refresh channel videos whenever the user accesses or switches a channel on the TV tab
+  // Refresh channel videos when returning to QTV only if >= 30 minutes since last refresh
   useEffect(() => {
-    if (activeScreen === 'NEWS' && newsHubTab === 'TV' && quorixTvBroadcasters.length > 0 && !quorixTvLoading) {
-      void fetchQuorixTvVideos(true);
+    if (
+      activeScreen === 'NEWS' &&
+      newsHubTab === 'TV' &&
+      quorixTvBroadcasters.length > 0 &&
+      !quorixTvLoading &&
+      Date.now() - lastTvRefreshAtRef.current >= QTV_REFRESH_INTERVAL_MS
+    ) {
+      void fetchQuorixTvVideos(false);
     }
   }, [activeScreen, newsHubTab, selectedChannelIndex]);
 
-  // Periodically check all configured channels for new uploads independently of thumbnail clicks
+  // Periodically check all configured channels for new uploads every 30 minutes while viewing NEWS -> TV
   useEffect(() => {
     if (activeScreen !== 'NEWS' || newsHubTab !== 'TV') return;
     const interval = window.setInterval(() => {
       void fetchQuorixTvVideos(true);
-    }, 180_000);
+    }, QTV_REFRESH_INTERVAL_MS);
     return () => window.clearInterval(interval);
   }, [activeScreen, newsHubTab]);
 
@@ -3299,6 +3330,7 @@ export default function Workspace({
                       error={quorixTvError}
                       selectedVideoId={null}
                       watchedVideoIds={watchedTvVideoIds}
+                      newVideoIds={newTvVideoIds}
                       pageSize={isFilteredMode ? undefined : tvPageSize}
                       onSelectVideo={handleManualSelectTvVideo}
                       onRetry={() => void fetchQuorixTvVideos(true)}

@@ -6,6 +6,8 @@ interface QuorixTvAssetPanelProps {
   assets: QuorixTvAsset[];
   status: 'loading' | 'ok' | 'unavailable' | 'error';
   message?: string;
+  activeMentionSymbol?: string | null;
+  isPlaying?: boolean;
   onSelectAsset: (symbol: string) => void;
 }
 
@@ -167,9 +169,10 @@ const TickerChartTile: React.FC<{
   asset: QuorixTvAsset;
   idx: number;
   animState: 'waiting' | 'animating' | 'done';
+  isActiveMention?: boolean;
   onAnimationComplete: () => void;
   onSelectAsset: (symbol: string) => void;
-}> = ({ videoId, asset, idx, animState, onAnimationComplete, onSelectAsset }) => {
+}> = ({ videoId, asset, idx, animState, isActiveMention = false, onAnimationComplete, onSelectAsset }) => {
   const prevPriceRef = React.useRef<number | null>(asset.price);
   const [tickClass, setTickClass] = React.useState<string>('');
 
@@ -228,8 +231,11 @@ const TickerChartTile: React.FC<{
       key={`${videoId}:${asset.symbol}`}
       type="button"
       onClick={() => onSelectAsset(asset.symbol)}
+      aria-current={isActiveMention ? 'true' : undefined}
       style={cardStyle}
-      className="qtv-card-reveal relative w-full aspect-[2.2/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter] duration-150 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500"
+      className={`qtv-card-reveal relative w-full aspect-[2.2/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter,transform,opacity] duration-300 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 ${
+        isActiveMention ? 'translate-x-0.5 bg-[#0c1622]/60' : ''
+      }`}
     >
       <ChartTileSvg
         symbol={asset.symbol}
@@ -280,12 +286,108 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   assets,
   status,
   message,
+  activeMentionSymbol,
+  isPlaying = true,
   onSelectAsset,
 }) => {
   const lastRenderedKeyRef = React.useRef<Map<string, string>>(new Map());
   const pendingQueueRef = React.useRef<Set<string>>(new Set());
   const [activeSymbol, setActiveSymbol] = React.useState<string | null>(null);
   const initialDelayTimerRef = React.useRef<number | null>(null);
+  const listContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [capacity, setCapacity] = React.useState<number>(4);
+  const [groupIndex, setGroupIndex] = React.useState<number>(0);
+  const [mentionPulseSymbol, setMentionPulseSymbol] = React.useState<string | null>(null);
+  const ROTATION_INTERVAL_MS = 30_000;
+
+  const isDevTestFixtureActive =
+    import.meta.env.DEV &&
+    typeof window !== 'undefined' &&
+    (new URLSearchParams(window.location.search).get('qtvTestTickers') === '1' ||
+      window.localStorage.getItem('__qtv_test_tickers') === '1');
+
+  const effectiveAssets: QuorixTvAsset[] = React.useMemo(() => {
+    if (!isDevTestFixtureActive) return assets;
+    const testSymbols = ['AAPL', 'NVDA', 'TSLA', 'AMD', 'MSFT', 'META', 'AMZN', 'GOOGL'];
+    return testSymbols.map((sym, i) => ({
+      symbol: sym,
+      name: `${sym} [TEST FIXTURE]`,
+      category: 'STOCK' as const,
+      relevance: 'PRIMARY' as const,
+      price: 100 + i * 15,
+      change: i % 2 === 0 ? 1.25 : -0.85,
+      changePercent: i % 2 === 0 ? 1.15 : -0.75,
+      sparkline: [98 + i, 99 + i, 100 + i, 101 + i, 100 + i * 15],
+    }));
+  }, [isDevTestFixtureActive, assets]);
+
+  const effectiveStatus = isDevTestFixtureActive ? 'ok' : status;
+
+  React.useEffect(() => {
+    const el = listContainerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padX = parseFloat(style.paddingLeft || '0') + parseFloat(style.paddingRight || '0');
+      const padY = parseFloat(style.paddingTop || '0') + parseFloat(style.paddingBottom || '0');
+      const innerW = el.clientWidth - padX;
+      const innerH = el.clientHeight - padY;
+      if (innerW <= 0 || innerH <= 0) return;
+      const cardH = innerW / 2.2;
+      const gap = 8;
+      const nextCap = Math.max(1, Math.floor((innerH + gap) / (cardH + gap)));
+      setCapacity((prev) => (prev === nextCap ? prev : nextCap));
+    };
+    measure();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, []);
+
+  React.useEffect(() => {
+    setGroupIndex(0);
+    setMentionPulseSymbol(null);
+  }, [videoId]);
+
+  const totalGroups = effectiveStatus === 'ok' && effectiveAssets.length > 0 ? Math.ceil(effectiveAssets.length / capacity) : 1;
+
+  React.useEffect(() => {
+    setGroupIndex((prev) => (prev >= totalGroups ? 0 : prev));
+  }, [totalGroups]);
+
+  React.useEffect(() => {
+    if (!isPlaying || totalGroups <= 1 || effectiveStatus !== 'ok') return;
+    const timer = window.setInterval(() => {
+      setGroupIndex((prev) => (prev + 1) % totalGroups);
+    }, ROTATION_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, totalGroups, effectiveStatus, videoId]);
+
+  React.useEffect(() => {
+    if (!activeMentionSymbol || effectiveStatus !== 'ok') {
+      setMentionPulseSymbol(null);
+      return;
+    }
+    const idx = effectiveAssets.findIndex((a) => a.symbol === activeMentionSymbol);
+    if (idx !== -1) {
+      const targetGroup = Math.floor(idx / capacity);
+      setGroupIndex((prev) => (prev === targetGroup ? prev : targetGroup));
+    }
+    setMentionPulseSymbol(activeMentionSymbol);
+    const t = window.setTimeout(() => {
+      setMentionPulseSymbol((prev) => (prev === activeMentionSymbol ? null : prev));
+    }, 1500);
+    return () => window.clearTimeout(t);
+  }, [activeMentionSymbol, effectiveAssets, capacity, effectiveStatus]);
+
+  const visibleAssets =
+    effectiveStatus === 'ok' && totalGroups > 1
+      ? effectiveAssets.slice(groupIndex * capacity, groupIndex * capacity + capacity)
+      : effectiveAssets;
 
   const getDataKey = (sparkline: number[]) => sparkline.map((v) => v.toFixed(4)).join(',');
 
@@ -371,8 +473,8 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
       aria-label="Identified video assets"
       className="w-full md:w-[220px] lg:w-[240px] md:absolute md:top-0 md:right-0 md:bottom-0 bg-[#070707] border-t md:border-t-0 md:border-l border-[#262626] flex flex-col max-h-[260px] md:max-h-none min-h-0 overflow-hidden"
     >
-      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
-        {status === 'loading' && (
+      <div ref={listContainerRef} className="flex-1 min-h-0 overflow-hidden p-2 space-y-2">
+        {effectiveStatus === 'loading' && (
           <div className="space-y-2">
             {[0, 1].map((i) => (
               <div
@@ -392,7 +494,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
           </div>
         )}
 
-        {(status === 'unavailable' || status === 'error') && (
+        {(effectiveStatus === 'unavailable' || effectiveStatus === 'error') && (
           <div className="h-full min-h-[120px] flex items-center justify-center p-3 text-center">
             <p className="text-xs font-mono text-zinc-500 leading-relaxed">
               {message || 'No financial assets identified for this video.'}
@@ -400,8 +502,8 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
           </div>
         )}
 
-        {status === 'ok' &&
-          assets.map((asset, idx) => (
+        {effectiveStatus === 'ok' &&
+          visibleAssets.map((asset, idx) => (
             <TickerChartTile
               key={`${videoId}:${asset.symbol}`}
               videoId={videoId}
@@ -415,6 +517,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
                   : 'waiting'
               }
               onAnimationComplete={() => handleSparklineComplete(asset.symbol, asset.sparkline)}
+              isActiveMention={mentionPulseSymbol === asset.symbol}
               onSelectAsset={onSelectAsset}
             />
           ))}

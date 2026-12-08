@@ -118,6 +118,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const [youtubeReady, setYoutubeReady] = useState<boolean>(false);
   const [youtubeError, setYoutubeError] = useState<boolean>(false);
   const [hasStartedPlayingOnce, setHasStartedPlayingOnce] = useState<boolean>(false);
+  const [activeMentionSymbol, setActiveMentionSymbol] = useState<string | null>(null);
   const fadeOutTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
 
@@ -461,20 +462,24 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       const currentTime = ytPlayerRef.current.getCurrentTime?.();
       const duration = ytPlayerRef.current.getDuration?.();
       if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
-        if (isPlayingRef.current && pendingTranscriptAssetsRef.current.length > 0) {
+        if (pendingTranscriptAssetsRef.current.length > 0) {
           const eligible = pendingTranscriptAssetsRef.current.filter(
             (a) => a.timestampSeconds <= currentTime
           );
-          const eligibleSymbols = new Set(eligible.map((e) => e.symbol));
-          const allTranscriptSymbols = new Set(pendingTranscriptAssetsRef.current.map((t) => t.symbol));
-          setAssets((prev) => {
-            const base = prev.filter((p) => !allTranscriptSymbols.has(p.symbol) || eligibleSymbols.has(p.symbol));
-            const existing = new Set(base.map((p) => p.symbol));
-            const additions = eligible.filter((e) => !existing.has(e.symbol));
-            if (additions.length === 0 && base.length === prev.length) return prev;
-            return [...base, ...additions];
-          });
-          if (eligible.length > 0) setAssetStatus('ok');
+          const latestMention = eligible.length > 0 ? eligible[eligible.length - 1].symbol : null;
+          setActiveMentionSymbol((prev) => (prev === latestMention ? prev : latestMention));
+          if (isPlayingRef.current) {
+            const eligibleSymbols = new Set(eligible.map((e) => e.symbol));
+            const allTranscriptSymbols = new Set(pendingTranscriptAssetsRef.current.map((t) => t.symbol));
+            setAssets((prev) => {
+              const base = prev.filter((p) => !allTranscriptSymbols.has(p.symbol) || eligibleSymbols.has(p.symbol));
+              const existing = new Set(base.map((p) => p.symbol));
+              const additions = eligible.filter((e) => !existing.has(e.symbol));
+              if (additions.length === 0 && base.length === prev.length) return prev;
+              return [...base, ...additions];
+            });
+            if (eligible.length > 0) setAssetStatus('ok');
+          }
         }
       }
       if (
@@ -698,6 +703,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           assets={assets}
           status={assetStatus === 'idle' ? 'loading' : assetStatus}
           message={assetMessage}
+          activeMentionSymbol={activeMentionSymbol}
+          isPlaying={isPlayerPlaying}
           onSelectAsset={(sym) => onNavigateGp?.(sym)}
         />
       )}

@@ -530,13 +530,20 @@ async function resolveCandidates(
   return out;
 }
 
+function stripPublisherBrandReferences(text: string): string {
+  return text
+    .replace(/\|\s*FT\b/gi, '')
+    .replace(/\bFT\s+(?:Rethink|Edit|Weekend|Live|News|Journalism|Content|Video|Podcast|Opinion|Lex|Alphaville|Money|Markets|Tech|Film|Series)\b/gi, '')
+    .replace(/\b(?:The\s+)?FT(?:['’]s)?\b(?=\s+(?:journalism|content|correspondent|reporter|editor|columnist|video|podcast|newsletter|subscription)|['’]s\b)/gi, '');
+}
+
 export async function identifyAssetsFromMetadata(
   meta: YouTubeVideoMetadata
 ): Promise<IdentifiedAssetRaw[]> {
   const merged = new Map<string, IdentifiedAssetRaw>();
 
   // 1. Title (highest priority)
-  const titleCandidates = extractCandidateEntities(meta.title);
+  const titleCandidates = extractCandidateEntities(stripPublisherBrandReferences(meta.title));
   const titleAssets = await resolveCandidates(titleCandidates, 'PRIMARY');
   for (const a of titleAssets) merged.set(a.symbol, a);
 
@@ -547,7 +554,9 @@ export async function identifyAssetsFromMetadata(
       .filter((line) => !/https?:\/\/|subscribe|follow us|podcast|newsletter|@/i.test(line))
       .slice(0, 6)
       .join(' ');
-    const descCandidates = extractCandidateEntities(cleanDesc.slice(0, 800)).filter(
+    const descCandidates = extractCandidateEntities(
+      stripPublisherBrandReferences(cleanDesc.slice(0, 800))
+    ).filter(
       (c) => /^[A-Z]{2,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
     );
     const descAssets = await resolveCandidates(descCandidates, 'SECONDARY');
