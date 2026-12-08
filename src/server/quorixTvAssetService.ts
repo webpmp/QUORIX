@@ -8,6 +8,7 @@ export interface IdentifiedAssetRaw {
   name: string;
   category: AssetCategory;
   relevance: AssetRelevance;
+  provenance?: CandidateWithProvenance;
 }
 
 export type RejectionReason =
@@ -110,6 +111,10 @@ const STOP_WORDS = new Set([
   'taiwan', 'korea', 'korean', 'canada', 'canadian', 'mexico', 'mexican', 'germany',
   'german', 'france', 'french', 'global', 'world', 'according', 'hugging', 'face',
   'openai', 'anthropic', 'gemini', 'claude', 'chatgpt', 'frontier', 'nobody',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'january', 'february', 'march', 'april', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr',
+  'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'street',
 ]);
 
 const CRYPTO_ALIASES: Record<string, { symbol: string; name: string }> = {
@@ -193,6 +198,13 @@ const AMBIGUOUS_ORDINARY_WORDS = new Set([
   'target', 'zoom', 'snap', 'block', 'unity', 'match', 'charge', 'meta', 'square',
   'apple', 'amazon', 'oracle', 'ford', 'visa', 'shell', 'gap', 'best', 'coach',
   'washington', 'pearl', 'harbor', 'focus', 'bigger', 'margins', 'challenging',
+  'toast', 'cava', 'robinhood',
+  'great', 'people', 'good', 'best', 'first', 'next', 'open', 'true', 'real',
+  'clear', 'fast', 'sure', 'full', 'free', 'early', 'late', 'major', 'minor',
+  'single', 'final', 'total', 'simple', 'common', 'general', 'human', 'life',
+  'power', 'money', 'health', 'care', 'food', 'water',
+  'business', 'president', 'reed', 'falls', 'take', 'tape', 'blink', 'nasa',
+  'step', 'turn', 'middle', 'scientists', 'bottom', 'access', 'cutting',
 ]);
 
 const FINANCIAL_CONTEXT_RE =
@@ -202,10 +214,31 @@ export function hasFinancialContext(text: string): boolean {
   return FINANCIAL_CONTEXT_RE.test(text);
 }
 
+const KNOWN_SINGLE_WORD_COMPANIES = new Set([
+  'nvidia', 'nvidias', 'tesla', 'teslas', 'spacex', 'lilly', 'microsoft', 'alphabet', 'google',
+  'netflix', 'intel', 'amd', 'broadcom', 'palantir', 'coinbase', 'walmart', 'costco', 'disney',
+  'boeing', 'oracle', 'salesforce', 'micron', 'uber', 'spotify', 'infosys', 'cisco', 'adobe',
+  'paypal', 'shopify', 'airbnb', 'chevron', 'exxon', 'pfizer', 'moderna', 'merck', 'abbvie',
+  'amgen', 'gilead', 'starbucks', 'chipotle', 'nike', 'ferrari', 'toyota', 'honda', 'sony',
+  'apple', 'amazon', 'meta', 'zoom', 'snap', 'target', 'block', 'ford', 'visa', 'mastercard',
+  'boeing', 'lockheed', 'raytheon', 'northrop', 'qualcomm', 'arm', 'tsmc', 'asml', 'rivian',
+  'lucid', 'gamestop', 'snowflake', 'crowdstrike', 'servicenow', 'workday', 'datadog',
+  'monday.com',
+]);
+
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
   spacex: 'Space Exploration Technologies',
   lilly: 'Eli Lilly',
+  nvidias: 'Nvidia',
+  teslas: 'Tesla',
+  apples: 'Apple',
 };
+
+const NON_CORPORATE_CONTEXT_NOUNS = new Set([
+  'committee', 'arena', 'stadium', 'center', 'senate', 'house', 'states',
+  'intelligence', 'department', 'agency', 'commission', 'board', 'court',
+  'university', 'college', 'hospital', 'airport', 'bridge', 'highway',
+]);
 
 export interface CandidateWithProvenance {
   candidate: string;
@@ -263,21 +296,57 @@ export function extractCandidatesWithProvenance(
     }
   }
 
-  // 3. Company name candidates
+  // 3. Company name candidates:
+  //    - Known single-word companies (subject to AMBIGUOUS_ORDINARY_WORDS + hasFinancialContext)
+  //    - Multi-word proper-noun phrases (e.g., "Goldman Sachs", "Beyond Meat", "Standard Lithium")
+  //    - Never arbitrary single capitalized words (eliminates Sunshine, Capitol, Jack, Hour, Hello, etc.)
   if (source === 'title' || source === 'transcript') {
     const words = text.replace(/[^\w\s&.-]/g, ' ').split(/[\s\-\/–—]+/).filter(Boolean);
     const contextOk = hasFinancialContext(text);
     for (let i = 0; i < words.length; i++) {
       const w1 = words[i];
       if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w1) && !STOP_WORDS.has(w1.toLowerCase()) && !FALSE_POSITIVE_SYMBOLS.has(w1.toUpperCase())) {
-        if (AMBIGUOUS_ORDINARY_WORDS.has(w1.toLowerCase()) && !contextOk) {
-          continue;
+        const w1Lower = w1.toLowerCase();
+        const nextWordLower = i + 1 < words.length ? words[i + 1].toLowerCase().replace(/[^a-z]/g, '') : '';
+        if (
+          (KNOWN_SINGLE_WORD_COMPANIES.has(w1Lower) || COMPANY_SEARCH_ALIASES[w1Lower]) &&
+          !NON_CORPORATE_CONTEXT_NOUNS.has(nextWordLower)
+        ) {
+          if (!(AMBIGUOUS_ORDINARY_WORDS.has(w1Lower) && !contextOk)) {
+            add(w1, 'company_name', w1);
+          }
         }
-        add(w1, 'company_name', w1);
+        if (i + 2 < words.length) {
+          const w2 = words[i + 1];
+          const w3 = words[i + 2];
+          const w3Lower = w3.toLowerCase().replace(/[^a-z]/g, '');
+          if (
+            /^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w2) &&
+            /^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w3) &&
+            !STOP_WORDS.has(w3Lower) &&
+            !NON_CORPORATE_CONTEXT_NOUNS.has(w3Lower)
+          ) {
+            const phrase3 = `${w1} ${w2} ${w3}`;
+            const excerpt3 = source === 'transcript' ? text.slice(0, 140) : phrase3;
+            add(phrase3, 'company_name', excerpt3);
+          }
+        }
         if (i + 1 < words.length) {
           const w2 = words[i + 1];
-          if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w2) && !STOP_WORDS.has(w2.toLowerCase())) {
-            add(`${w1} ${w2}`, 'company_name', `${w1} ${w2}`);
+          const w3Raw = i + 2 < words.length ? words[i + 2] : '';
+          const w3Lower = w3Raw.toLowerCase().replace(/[^a-z]/g, '');
+          const w3IsCapitalizedContextNoun =
+            /^[A-Z]/.test(w3Raw) && NON_CORPORATE_CONTEXT_NOUNS.has(w3Lower);
+          if (
+            /^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w2) &&
+            !STOP_WORDS.has(w2.toLowerCase()) &&
+            !NON_CORPORATE_CONTEXT_NOUNS.has(w1Lower) &&
+            !NON_CORPORATE_CONTEXT_NOUNS.has(w2.toLowerCase()) &&
+            !w3IsCapitalizedContextNoun
+          ) {
+            const phrase = `${w1} ${w2}`;
+            const excerpt = source === 'transcript' ? text.slice(0, 140) : phrase;
+            add(phrase, 'company_name', excerpt);
           }
         }
       }
@@ -285,6 +354,26 @@ export function extractCandidatesWithProvenance(
   }
 
   return candidates.slice(0, 15);
+}
+
+function provenanceRank(p?: CandidateWithProvenance): number {
+  if (!p) return -1;
+  const srcScore = p.source === 'title' ? 30 : p.source === 'description' ? 20 : 10;
+  const methodScore = p.method === 'explicit_ticker' ? 3 : p.method === 'crypto_alias' ? 2 : 1;
+  return srcScore + methodScore;
+}
+
+export function attachCandidateProvenance(
+  asset: IdentifiedAssetRaw,
+  candidate: CandidateWithProvenance
+): IdentifiedAssetRaw {
+  if (provenanceRank(asset.provenance) >= provenanceRank(candidate)) {
+    return asset;
+  }
+  return {
+    ...asset,
+    provenance: candidate,
+  };
 }
 
 export async function resolveEntityToInstrument(
@@ -309,8 +398,9 @@ export async function resolveEntityToInstrument(
   }
 
   try {
+    const queryTerm = COMPANY_SEARCH_ALIASES[lower] || trimmed;
     const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
-      trimmed
+      queryTerm
     )}&quotesCount=5&newsCount=0`;
     const res = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0' },
@@ -552,6 +642,60 @@ export async function fetchYouTubeTranscript(videoId: string): Promise<string | 
   return fullText.length >= 40 ? fullText.slice(0, 12_000) : null;
 }
 
+export interface TranscriptEvidenceRecord {
+  asset: IdentifiedAssetRaw;
+  timestampSeconds: number;
+}
+
+export type EntityResolverFn = (
+  candidate: string,
+  relevance: AssetRelevance,
+  method?: CandidateWithProvenance['method']
+) => Promise<IdentifiedAssetRaw | null>;
+
+export async function selectTranscriptAssetEvidence(
+  segments: Array<{ startSeconds: number; text: string }>,
+  existingSymbols: Set<string>,
+  resolver: EntityResolverFn = resolveEntityToInstrument
+): Promise<TranscriptEvidenceRecord[]> {
+  const resolvedByCandidateKey = new Map<string, IdentifiedAssetRaw | null>();
+  const evidenceBySymbol = new Map<string, TranscriptEvidenceRecord>();
+
+  for (const seg of segments) {
+    const candidates = extractCandidatesWithProvenance(seg.text, 'transcript');
+    for (const c of candidates) {
+      const key = `${c.method}:${c.candidate.toLowerCase()}`;
+      let resolved: IdentifiedAssetRaw | null;
+      if (resolvedByCandidateKey.has(key)) {
+        resolved = resolvedByCandidateKey.get(key) ?? null;
+      } else {
+        resolved = await resolver(c.candidate, 'MENTIONED', c.method);
+        resolvedByCandidateKey.set(key, resolved);
+      }
+
+      if (resolved && !existingSymbols.has(resolved.symbol)) {
+        const existing = evidenceBySymbol.get(resolved.symbol);
+        if (existing) {
+          const updatedAsset = attachCandidateProvenance(existing.asset, c);
+          if (updatedAsset !== existing.asset) {
+            evidenceBySymbol.set(resolved.symbol, {
+              asset: updatedAsset,
+              timestampSeconds: seg.startSeconds,
+            });
+          }
+        } else {
+          evidenceBySymbol.set(resolved.symbol, {
+            asset: attachCandidateProvenance(resolved, c),
+            timestampSeconds: seg.startSeconds,
+          });
+        }
+      }
+    }
+  }
+
+  return Array.from(evidenceBySymbol.values()).slice(0, 10);
+}
+
 export async function getQuorixTvProgressiveTranscriptAssets(
   videoId: string,
   title: string
@@ -570,31 +714,15 @@ export async function getQuorixTvProgressiveTranscriptAssets(
   const metadataAssets = await identifyAssetsFromMetadata(meta);
   const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
 
-  const seenCandidates = new Set<string>();
-  const timestampBySymbol = new Map<string, number>();
-  const rawBySymbol = new Map<string, IdentifiedAssetRaw>();
-
-  for (const seg of segments) {
-    const candidates = extractCandidatesWithProvenance(seg.text, 'title');
-    for (const c of candidates) {
-      const key = c.candidate.toLowerCase();
-      if (seenCandidates.has(key)) continue;
-      seenCandidates.add(key);
-
-      const resolved = await resolveEntityToInstrument(c.candidate, 'MENTIONED', c.method);
-      if (resolved && !existingSymbols.has(resolved.symbol) && !rawBySymbol.has(resolved.symbol)) {
-        rawBySymbol.set(resolved.symbol, resolved);
-        timestampBySymbol.set(resolved.symbol, seg.startSeconds);
-      }
-    }
-  }
-
-  const rawList = Array.from(rawBySymbol.values()).slice(0, 10);
-  if (rawList.length === 0) {
+  const evidenceRecords = await selectTranscriptAssetEvidence(segments, existingSymbols);
+  if (evidenceRecords.length === 0) {
     return { videoId, status: 'unavailable', assets: [] };
   }
 
-  const enriched = await enrichAssetsWithQuotes(rawList);
+  const timestampBySymbol = new Map(
+    evidenceRecords.map((r) => [r.asset.symbol, r.timestampSeconds])
+  );
+  const enriched = await enrichAssetsWithQuotes(evidenceRecords.map((r) => r.asset));
   const progressive: ProgressiveTranscriptAsset[] = enriched.map((asset) => ({
     ...asset,
     timestampSeconds: timestampBySymbol.get(asset.symbol) ?? 0,

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import {
   extractCandidatesWithProvenance,
   hasFinancialContext,
+  attachCandidateProvenance,
+  selectTranscriptAssetEvidence,
+  type EntityResolverFn,
 } from '../src/server/quorixTvAssetService.js';
 
 // 1. Entity ambiguity: ordinary words vs. financial/company context
@@ -135,6 +138,216 @@ import {
   assert.equal(cTitle.some((c) => c.candidate === 'AMZN' && c.method === 'explicit_ticker'), true);
   assert.equal(cTitle.some((c) => c.candidate === 'NVDA' && c.method === 'explicit_ticker'), true);
   assert.equal(cTitle.some((c) => c.candidate === 'Focus'), false);
+}
+
+// 12. Weekday "Monday" rejected, "Monday.com" and explicit "$MNDY" accepted
+{
+  for (const title of [
+    'The Street for Monday, Dec. 7, 2026',
+    'Monday market outlook',
+    'Stocks to watch Monday',
+  ]) {
+    const c = extractCandidatesWithProvenance(title, 'title').map((x) => x.candidate);
+    assert.equal(c.includes('Monday'), false, `Expected Monday rejected in: ${title}`);
+  }
+
+  const legitimate = extractCandidatesWithProvenance('Monday.com earnings analysis and $MNDY', 'title');
+  assert.equal(legitimate.some((c) => c.candidate === 'Monday.com'), true);
+  assert.equal(legitimate.some((c) => c.candidate === 'MNDY' && c.method === 'explicit_ticker'), true);
+}
+
+// 13. Ordinary transcript adjectives/nouns ("Great", "People") rejected without corporate suffix
+{
+  const seg = 'Great progress for People in the trial.';
+  const c = extractCandidatesWithProvenance(seg, 'transcript').map((x) => x.candidate);
+  assert.equal(c.includes('Great'), false);
+  assert.equal(c.includes('People'), false);
+}
+
+// 14. Explicit title tickers (NVDA, $NVDA, (NVDA), NASDAQ: NVDA) and possessive-without-apostrophe ("Nvidias")
+{
+  for (const title of [
+    'NVDA Rally Continues',
+    'Analysts upgrade $NVDA today',
+    'Nvidia (NVDA) earnings preview',
+    'NASDAQ: NVDA breaks out',
+  ]) {
+    const c = extractCandidatesWithProvenance(title, 'title');
+    assert.equal(
+      c.some((x) => x.candidate === 'NVDA' && x.method === 'explicit_ticker'),
+      true,
+      `Expected explicit NVDA in: ${title}`
+    );
+  }
+  const poss = extractCandidatesWithProvenance('Could Nvidias Filing Trigger a 30% Rally', 'title');
+  assert.equal(poss.some((x) => x.candidate === 'Nvidias' && x.method === 'company_name'), true);
+}
+
+// 15. Arbitrary single capitalized words (Sunshine, Capitol, Jack, Hour, Hello, Universal, Ives, Yorkville) rejected
+{
+  const noisy = 'Sunshine Capitol Jack Hour Commerce Bureau Versus White John Howard Trump Once American Fidelity Merrill Better Yorkville Ives Hello Universal';
+  const c = extractCandidatesWithProvenance(noisy, 'transcript').map((x) => x.candidate);
+  for (const word of ['Sunshine', 'Capitol', 'Jack', 'Hour', 'Commerce', 'Bureau', 'Versus', 'White', 'John', 'Howard', 'Trump', 'Once', 'American', 'Fidelity', 'Merrill', 'Better', 'Yorkville', 'Ives', 'Hello', 'Universal']) {
+    assert.equal(c.includes(word), false, `Expected ${word} to be rejected`);
+  }
+}
+
+// 16. Provenance source preservation & multi-word non-corporate phrase rejection
+{
+  const titleC = extractCandidatesWithProvenance('Nvidia rally continues', 'title');
+  assert.equal(titleC[0]?.source, 'title');
+
+  const txC = extractCandidatesWithProvenance('Goldman Sachs reported strong earnings today.', 'transcript');
+  assert.equal(txC.some((c) => c.candidate === 'Goldman Sachs' && c.source === 'transcript'), true);
+
+  const nonCorp = 'The United States Senate Intel Committee met at Capital One Arena.';
+  const nc = extractCandidatesWithProvenance(nonCorp, 'transcript').map((c) => c.candidate);
+  assert.equal(nc.includes('United States'), false);
+  assert.equal(nc.includes('Intel Committee'), false);
+  assert.equal(nc.includes('Capital One'), false);
+}
+
+// 17. Pure provenance attachment & deduplication check
+{
+  const baseAsset = {
+    symbol: 'NVDA',
+    name: 'NVIDIA Corporation',
+    category: 'STOCK' as const,
+    relevance: 'PRIMARY' as const,
+  };
+  const attached = attachCandidateProvenance(baseAsset, {
+    candidate: 'Nvidia',
+    source: 'transcript',
+    method: 'company_name',
+    excerpt: 'Nvidia shares rallied 5% after earnings.',
+  });
+  assert.equal(attached.provenance?.source, 'transcript');
+  assert.equal(attached.provenance?.excerpt, 'Nvidia shares rallied 5% after earnings.');
+
+  // Stronger title explicit_ticker must not be overwritten by weaker transcript company_name
+  const strong = attachCandidateProvenance(attached, {
+    candidate: 'NVDA',
+    source: 'title',
+    method: 'explicit_ticker',
+    excerpt: 'NVDA Rally Continues',
+  });
+  assert.equal(strong.provenance?.source, 'title');
+  assert.equal(strong.provenance?.method, 'explicit_ticker');
+
+  const afterWeak = attachCandidateProvenance(strong, {
+    candidate: 'Nvidia',
+    source: 'transcript',
+    method: 'company_name',
+    excerpt: 'Nvidia mentioned in passing.',
+  });
+  assert.equal(afterWeak.provenance?.source, 'title');
+  assert.equal(afterWeak.provenance?.excerpt, 'NVDA Rally Continues');
+}
+
+// 18. Production-path evidence selection & timestamp synchronization (injectable resolver, no network)
+{
+  const mockResolver: EntityResolverFn = async (candidate, relevance) => {
+    const lower = candidate.toLowerCase();
+    if (lower === 'nvidia' || lower === 'nvda') {
+      return { symbol: 'NVDA', name: 'NVIDIA Corporation', category: 'STOCK', relevance };
+    }
+    if (lower === 'apple' || lower === 'aapl') {
+      return { symbol: 'AAPL', name: 'Apple Inc.', category: 'STOCK', relevance };
+    }
+    if (lower === 'united states antimony') {
+      return { symbol: 'UAMY', name: 'United States Antimony Corporation', category: 'STOCK', relevance };
+    }
+    if (lower === 'intel') {
+      return { symbol: 'INTC', name: 'Intel Corporation', category: 'STOCK', relevance };
+    }
+    if (lower === 'capital one financial' || lower === 'capital one') {
+      return { symbol: 'COF', name: 'Capital One Financial Corporation', category: 'STOCK', relevance };
+    }
+    if (lower === 'standard lithium') {
+      return { symbol: 'SLI', name: 'Standard Lithium Ltd.', category: 'STOCK', relevance };
+    }
+    if (lower === 'beyond meat') {
+      return { symbol: 'BYND', name: 'Beyond Meat, Inc.', category: 'STOCK', relevance };
+    }
+    if (lower === 'goldman sachs') {
+      return { symbol: 'GS', name: 'The Goldman Sachs Group, Inc.', category: 'STOCK', relevance };
+    }
+    if (lower === 'eli lilly') {
+      return { symbol: 'LLY', name: 'Eli Lilly and Company', category: 'STOCK', relevance };
+    }
+    return null;
+  };
+
+  // Weak transcript evidence at 300s followed by stronger transcript evidence at 900s
+  const upgraded = await selectTranscriptAssetEvidence(
+    [
+      { startSeconds: 300, text: 'Nvidia shares moved higher in early trading.' },
+      { startSeconds: 900, text: 'Looking at $NVDA earnings guidance for next quarter.' },
+    ],
+    new Set(),
+    mockResolver
+  );
+  assert.equal(upgraded.length, 1);
+  assert.equal(upgraded[0].asset.symbol, 'NVDA');
+  assert.equal(upgraded[0].asset.provenance?.method, 'explicit_ticker');
+  assert.equal(upgraded[0].timestampSeconds, 900);
+  assert.ok(upgraded[0].asset.provenance?.excerpt.includes('$NVDA'));
+
+  // Stronger evidence at 300s must NOT be replaced by weaker evidence at 900s
+  const preserved = await selectTranscriptAssetEvidence(
+    [
+      { startSeconds: 300, text: 'Looking at $NVDA earnings guidance for next quarter.' },
+      { startSeconds: 900, text: 'Nvidia shares moved higher in late trading.' },
+    ],
+    new Set(),
+    mockResolver
+  );
+  assert.equal(preserved.length, 1);
+  assert.equal(preserved[0].asset.symbol, 'NVDA');
+  assert.equal(preserved[0].asset.provenance?.method, 'explicit_ticker');
+  assert.equal(preserved[0].timestampSeconds, 300);
+
+  // Repeated identical candidate at two timestamps keeps the first occurrence
+  const repeated = await selectTranscriptAssetEvidence(
+    [
+      { startSeconds: 300, text: 'Nvidia shares moved higher in early trading.' },
+      { startSeconds: 900, text: 'Nvidia shares closed higher.' },
+    ],
+    new Set(),
+    mockResolver
+  );
+  assert.equal(repeated.length, 1);
+  assert.equal(repeated[0].timestampSeconds, 300);
+
+  // Existing title/metadata symbol is excluded from transcript selection
+  const excluded = await selectTranscriptAssetEvidence(
+    [{ startSeconds: 300, text: 'Apple reported strong iPhone revenue.' }],
+    new Set(['AAPL']),
+    mockResolver
+  );
+  assert.equal(excluded.length, 0);
+
+  // Phrase qualification regressions: negative vs positive
+  const negativeText =
+    'The United States and the Intel Committee met at Capital One Arena while Standard & Poor\'s 500 rose. Beyond that, nothing changed.';
+  const negCandidates = extractCandidatesWithProvenance(negativeText, 'transcript').map((c) => c.candidate);
+  for (const bad of ['United States', 'Intel', 'Intel Committee', 'Capital One', 'Capital One Arena', 'Standard Poor', 'Beyond', 'Beyond that']) {
+    assert.equal(negCandidates.includes(bad), false, `Expected negative phrase "${bad}" to be excluded`);
+  }
+
+  const positiveRecords = await selectTranscriptAssetEvidence(
+    [
+      { startSeconds: 100, text: 'United States Antimony and Standard Lithium announced a partnership.' },
+      { startSeconds: 200, text: 'Intel and Capital One Financial reported quarterly results.' },
+      { startSeconds: 300, text: 'Beyond Meat, Goldman Sachs, and Eli Lilly were also discussed.' },
+    ],
+    new Set(),
+    mockResolver
+  );
+  const posSymbols = positiveRecords.map((r) => r.asset.symbol);
+  for (const sym of ['UAMY', 'SLI', 'INTC', 'COF', 'BYND', 'GS', 'LLY']) {
+    assert.equal(posSymbols.includes(sym), true, `Expected positive company symbol ${sym} to resolve`);
+  }
 }
 
 console.log('All expanded QUORIX TV qualification, market-data, and sidebar visibility tests passed.');
