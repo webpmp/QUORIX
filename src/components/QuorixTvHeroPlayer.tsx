@@ -449,13 +449,13 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     };
   }, [youtubeError, video.videoId]);
 
-  // Poll actual YouTube playback position vs duration; mark watched at >= 80%
+  // Poll actual YouTube playback position for progressive transcript assets and watched-status (>= 80%)
   useEffect(() => {
-    if (!youtubeReady || introActive || youtubeError || video.broadcastStatus === 'live') {
+    if (!youtubeReady || introActive || youtubeError) {
       return;
     }
     const timer = window.setInterval(() => {
-      if (hasMarkedWatchedRef.current || !ytPlayerRef.current) return;
+      if (!ytPlayerRef.current) return;
       const currentTime = ytPlayerRef.current.getCurrentTime?.();
       const duration = ytPlayerRef.current.getDuration?.();
       if (typeof currentTime === 'number' && Number.isFinite(currentTime)) {
@@ -476,6 +476,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         }
       }
       if (
+        !hasMarkedWatchedRef.current &&
+        video.broadcastStatus !== 'live' &&
         typeof currentTime === 'number' &&
         typeof duration === 'number' &&
         Number.isFinite(currentTime) &&
