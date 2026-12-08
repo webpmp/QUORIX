@@ -967,6 +967,33 @@ export default function Workspace({
       return next;
     });
   };
+  const [seenTvVideoIds, setSeenTvVideoIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('quorix_tv_seen_videos');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return new Set(parsed.filter((id): id is string => typeof id === 'string'));
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
+  const markTvVideoSeen = (videoId: string) => {
+    setSeenTvVideoIds((prev) => {
+      if (prev.has(videoId)) return prev;
+      const next = new Set(prev);
+      next.add(videoId);
+      try {
+        localStorage.setItem('quorix_tv_seen_videos', JSON.stringify(Array.from(next)));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
   const [playIntroOnSelect, setPlayIntroOnSelect] = useState<boolean>(true);
   const [floatingQtvActive, setFloatingQtvActive] = useState<boolean>(false);
   const tvHeroSlotRef = useRef<HTMLDivElement | null>(null);
@@ -3321,6 +3348,7 @@ export default function Workspace({
                     playingVideoId={playingTvVideoId}
                     upNextVideoId={upNextTvVideoId}
                     watchedVideoIds={watchedTvVideoIds}
+                    seenVideoIds={seenTvVideoIds}
                     newVideoIds={newTvVideoIds}
                     pageSize={isFilteredMode ? undefined : tvCols * 5}
                     onSelectVideo={handleManualSelectTvVideo}
@@ -4923,7 +4951,7 @@ export default function Workspace({
               onVideoPlaying={(videoId) => {
                 if (selectedTvVideo?.videoId === videoId) {
                   setPlayingTvVideoId(videoId);
-                  markTvVideoWatched(videoId);
+                  markTvVideoSeen(videoId);
                 }
               }}
               onVideoWatched={markTvVideoWatched}

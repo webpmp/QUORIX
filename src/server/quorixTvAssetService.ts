@@ -624,11 +624,19 @@ async function resolveCandidates(
   return out;
 }
 
-function stripPublisherBrandReferences(text: string): string {
+export function stripPublisherBrandReferences(text: string): string {
+  const outlets =
+    '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch)';
   return text
     .replace(/\|\s*FT\b/gi, '')
     .replace(/\bFT\s+(?:Rethink|Edit|Weekend|Live|News|Journalism|Content|Video|Podcast|Opinion|Lex|Alphaville|Money|Markets|Tech|Film|Series)\b/gi, '')
-    .replace(/\b(?:The\s+)?FT(?:['’]s)?\b(?=\s+(?:journalism|content|correspondent|reporter|editor|columnist|video|podcast|newsletter|subscription)|['’]s\b)/gi, '');
+    .replace(/\b(?:The\s+)?FT(?:['’]s)?\b(?=\s+(?:journalism|content|correspondent|reporter|editor|columnist|video|podcast|newsletter|subscription)|['’]s\b)/gi, '')
+    // Trailing/delimited source attribution (e.g. "...: NYT", "... | Reuters", "... - Bloomberg")
+    .replace(new RegExp(`(?:[:|\\-–—]\\s*${outlets})\\s*$`, 'gi'), '')
+    // Reporting/attribution phrases (e.g. "The New York Times reports", "according to Reuters", "a CNBC report")
+    .replace(new RegExp(`\\b${outlets}\\s+(?:reports?|reported|reporting|says|said|writes|wrote|finds|found|reveals|revealed|article|story|investigation|exclusive|interview)\\b`, 'gi'), '')
+    .replace(new RegExp(`\\b(?:according\\s+to|reported\\s+by|per|via|from)\\s+${outlets}\\b`, 'gi'), '')
+    .replace(new RegExp(`\\ba\\s+${outlets}\\s+report\\b`, 'gi'), '');
 }
 
 export async function identifyAssetsFromMetadata(

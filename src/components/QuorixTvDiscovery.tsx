@@ -14,6 +14,7 @@ interface QuorixTvDiscoveryProps {
   playingVideoId?: string | null;
   upNextVideoId?: string | null;
   watchedVideoIds?: Set<string>;
+  seenVideoIds?: Set<string>;
   newVideoIds?: Set<string>;
   pageSize?: number;
   onSelectVideo: (video: QuorixTvVideo) => void;
@@ -28,6 +29,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   playingVideoId,
   upNextVideoId,
   watchedVideoIds,
+  seenVideoIds,
   newVideoIds,
   pageSize,
   onSelectVideo,
@@ -252,7 +254,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                       }`}
                     />
                   )}
-                  {newVideoIds?.has(video.videoId) && !watchedVideoIds?.has(video.videoId) && (
+                  {newVideoIds?.has(video.videoId) && !seenVideoIds?.has(video.videoId) && !watchedVideoIds?.has(video.videoId) && (
                     <span
                       title="Recently published"
                       aria-label="Recently published"
