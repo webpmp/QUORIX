@@ -241,7 +241,7 @@ const KNOWN_SINGLE_WORD_COMPANIES = new Set([
   'apple', 'amazon', 'meta', 'zoom', 'snap', 'target', 'block', 'ford', 'visa', 'mastercard',
   'boeing', 'lockheed', 'raytheon', 'northrop', 'qualcomm', 'arm', 'tsmc', 'asml', 'rivian',
   'lucid', 'gamestop', 'snowflake', 'crowdstrike', 'servicenow', 'workday', 'datadog',
-  'monday.com',
+  'monday.com', 'sandisk',
 ]);
 
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
