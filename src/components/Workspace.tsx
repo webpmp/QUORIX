@@ -2845,9 +2845,7 @@ export default function Workspace({
 
         return (
         <div
-          className={`bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl ${
-            newsHubTab === 'TV' ? 'flex flex-col h-full min-h-0 overflow-hidden' : ''
-          }`}
+          className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl flex flex-col h-full min-h-0 overflow-hidden"
         >
           {/* Row 1: Title matching SECURITY ANALYTICS */}
           <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
@@ -3139,7 +3137,7 @@ export default function Workspace({
                       )}
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-h-6">
                     <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase">
                       <span
                         role="button"
@@ -3384,7 +3382,7 @@ export default function Workspace({
               />
             </div>
           </div>
-                      <div className="flex items-center justify-between mb-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 min-h-6">
                         <div className="flex items-center gap-2 text-xs font-bold tracking-wider uppercase">
                           <span
                             role="button"
@@ -3438,7 +3436,7 @@ export default function Workspace({
                             onClick={() => setNewsPage((p) => Math.max(0, p - 1))}
                             disabled={safePage <= 0}
                             aria-label="Previous news page"
-                            className={`bg-transparent border-0 p-0 transition-colors ${
+                            className={`bg-transparent border-0 p-0 h-6 inline-flex items-center justify-center transition-colors ${
                               safePage <= 0
                                 ? 'text-zinc-600 cursor-default'
                                 : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
@@ -3451,7 +3449,7 @@ export default function Workspace({
                             onClick={() => setNewsPage((p) => Math.min(totalPages - 1, p + 1))}
                             disabled={safePage >= totalPages - 1}
                             aria-label="Next news page"
-                            className={`bg-transparent border-0 p-0 transition-colors ${
+                            className={`bg-transparent border-0 p-0 h-6 inline-flex items-center justify-center transition-colors ${
                               safePage >= totalPages - 1
                                 ? 'text-zinc-600 cursor-default'
                                 : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
