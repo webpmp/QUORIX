@@ -59,7 +59,13 @@ import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, Chevron
 import { QuorixTvDiscovery } from './QuorixTvDiscovery';
 import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
 import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
-import type { QuorixTvBroadcasterSection, QuorixTvFeedResponse, QuorixTvVideo } from './quorixTvTypes';
+import {
+  findNextTvVideo,
+  isRecentlyPublishedVideo,
+  type QuorixTvBroadcasterSection,
+  type QuorixTvFeedResponse,
+  type QuorixTvVideo,
+} from './quorixTvTypes';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
 import { isInsiderTradingEligible } from '../utils/insiderTrading';
 import {
@@ -1103,28 +1109,8 @@ export default function Workspace({
     }
 
     if (!selectedTvVideo) return;
-
-    const playingChannelIdx = quorixTvBroadcasters.findIndex(
-      (b) => b.id === selectedTvVideo.broadcasterId
-    );
-    if (playingChannelIdx === -1) return;
-
-    const playingChannel = quorixTvBroadcasters[playingChannelIdx];
     markTvVideoWatched(selectedTvVideo.videoId);
-    const nextUnplayed = playingChannel.videos.find(
-      (v) => v.videoId !== selectedTvVideo.videoId && !watchedTvVideoIds.has(v.videoId)
-    );
-
-    if (nextUnplayed) {
-      setSelectedChannelIndex(playingChannelIdx);
-      setPlayIntroOnSelect(false);
-      setPlayingTvVideoId(null);
-      setSelectedTvVideo(nextUnplayed);
-      return;
-    }
-
-    const nextChannelStart = (playingChannelIdx + 1) % quorixTvBroadcasters.length;
-    const next = pickFirstFromChannel(nextChannelStart);
+    const next = findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds);
     if (next) {
       setSelectedChannelIndex(next.channelIdx);
       setPlayIntroOnSelect(false);
@@ -1132,6 +1118,10 @@ export default function Workspace({
       setSelectedTvVideo(next.video);
     }
   };
+  const upNextTvVideoId = React.useMemo(() => {
+    if (!selectedTvVideo) return null;
+    return findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds)?.video.videoId ?? null;
+  }, [quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds]);
   const [tvCols, setTvCols] = useState<number>(() => {
     if (typeof window === 'undefined') return 4;
     if (window.matchMedia('(min-width: 1024px)').matches) return 4;
@@ -1194,11 +1184,20 @@ export default function Workspace({
           if (v.videoId) currentIds.add(v.videoId);
         }
       }
+      const nowMs = Date.now();
+      const recentlyPublished = new Set<string>();
+      for (const b of data.broadcasters) {
+        for (const v of b.videos) {
+          if (isRecentlyPublishedVideo(v.publishedAt, nowMs)) {
+            recentlyPublished.add(v.videoId);
+          }
+        }
+      }
       if (knownTvVideoIdsRef.current === null) {
         knownTvVideoIdsRef.current = currentIds;
-        setNewTvVideoIds(new Set());
+        setNewTvVideoIds(recentlyPublished);
       } else {
-        const newlyDiscovered = new Set<string>();
+        const newlyDiscovered = new Set<string>(recentlyPublished);
         for (const id of currentIds) {
           if (!knownTvVideoIdsRef.current.has(id)) {
             newlyDiscovered.add(id);
@@ -3313,6 +3312,8 @@ export default function Workspace({
                     loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                     error={quorixTvError}
                     selectedVideoId={selectedTvVideo?.videoId ?? null}
+                    playingVideoId={playingTvVideoId}
+                    upNextVideoId={upNextTvVideoId}
                     watchedVideoIds={watchedTvVideoIds}
                     newVideoIds={newTvVideoIds}
                     pageSize={isFilteredMode ? undefined : tvCols * 5}

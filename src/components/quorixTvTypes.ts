@@ -65,3 +65,44 @@ export function formatRelativePublishedTime(publishedAt: string): string {
     day: 'numeric',
   }).toUpperCase();
 }
+
+export const QTV_NEW_VIDEO_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function isRecentlyPublishedVideo(publishedAt: string | undefined, nowMs: number = Date.now()): boolean {
+  if (!publishedAt) return false;
+  const ts = Date.parse(publishedAt);
+  if (Number.isNaN(ts)) return false;
+  const ageMs = nowMs - ts;
+  return ageMs >= 0 && ageMs <= QTV_NEW_VIDEO_MAX_AGE_MS;
+}
+
+export function findNextTvVideo(
+  broadcasters: QuorixTvBroadcasterSection[],
+  currentVideo: QuorixTvVideo,
+  watchedVideoIds: Set<string>
+): { channelIdx: number; video: QuorixTvVideo } | null {
+  if (broadcasters.length === 0) return null;
+
+  const playingChannelIdx = broadcasters.findIndex((b) => b.id === currentVideo.broadcasterId);
+  if (playingChannelIdx === -1) return null;
+
+  const playingChannel = broadcasters[playingChannelIdx];
+  const nextUnplayed = playingChannel.videos.find(
+    (v) => v.videoId !== currentVideo.videoId && !watchedVideoIds.has(v.videoId)
+  );
+  if (nextUnplayed) {
+    return { channelIdx: playingChannelIdx, video: nextUnplayed };
+  }
+
+  for (let offset = 1; offset <= broadcasters.length; offset++) {
+    const idx = (playingChannelIdx + offset) % broadcasters.length;
+    const videos = broadcasters[idx]?.videos ?? [];
+    if (videos.length === 0) continue;
+    const unplayed = videos.find((v) => v.videoId !== currentVideo.videoId && !watchedVideoIds.has(v.videoId));
+    if (unplayed) return { channelIdx: idx, video: unplayed };
+    const fallback = videos.find((v) => v.videoId !== currentVideo.videoId) ?? videos[0];
+    if (fallback) return { channelIdx: idx, video: fallback };
+  }
+
+  return null;
+}

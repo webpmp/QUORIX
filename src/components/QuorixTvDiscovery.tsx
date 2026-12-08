@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, RefreshCw } from 'lucide-react';
+import { Check, RefreshCw, Sparkles } from 'lucide-react';
 import {
   formatRelativePublishedTime,
   type QuorixTvBroadcasterSection,
@@ -143,8 +143,12 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                     />
                   )}
                   {newVideoIds?.has(video.videoId) && (
-                    <span className="absolute top-1.5 left-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-[#070b12]/90 border border-[#38bdf8]/80 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
-                      NEW
+                    <span
+                      title="Recently published"
+                      aria-label="Recently published"
+                      className="absolute top-1.5 left-1.5 z-10 inline-flex items-center justify-center p-0.5 rounded bg-[#070b12]/90 border border-[#38bdf8]/80 text-[#38bdf8] shadow"
+                    >
+                      <Sparkles size={11} strokeWidth={2.5} />
                     </span>
                   )}
                   {playingVideoId === video.videoId ? (

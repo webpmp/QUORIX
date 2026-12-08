@@ -276,6 +276,23 @@ export function extractCandidateEntities(
   return extractCandidatesWithProvenance(text, source).map((c) => c.candidate);
 }
 
+export function isPersonEntityInContext(text: string, candidate: string): boolean {
+  const escaped = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Followed by speaker/attribution/role cues (e.g. "Dan Ives Says", "Dan Ives, senior managing director", "Dan Ives of Wedbush")
+  const afterRe = new RegExp(
+    `\\b${escaped}\\b\\s*(?:,\\s*(?:senior|managing|executive|chief|head|director|analyst|strategist|economist|ceo|cfo|coo|cto|chair|chairman|president|founder|co-founder|partner)|\\b(?:says|said|speaks|spoke|joins|joined|explains|explained|warns|warned|notes|noted|argues|argued|believes|sees|tells|told|writes|writing)\\b|\\bof\\s+[A-Z])`,
+    'i'
+  );
+  if (afterRe.test(text)) return true;
+
+  // Preceded by person-role cues (e.g. "analyst Dan Ives", "interview with Dan Ives")
+  const beforeRe = new RegExp(
+    `\\b(?:analyst|strategist|economist|guest|host|anchor|reporter|correspondent|ceo|cfo|coo|cto|chairman|president|founder|interview\\s+with)\\s+${escaped}\\b`,
+    'i'
+  );
+  return beforeRe.test(text);
+}
+
 export function extractCandidatesWithProvenance(
   text: string,
   source: 'title' | 'description' | 'transcript' = 'title'
@@ -293,6 +310,7 @@ export function extractCandidatesWithProvenance(
     if (!cleaned || cleaned.length < 2) return;
     const key = cleaned.toLowerCase();
     if (STOP_WORDS.has(key) || seen.has(key)) return;
+    if (method === 'company_name' && isPersonEntityInContext(text, val)) return;
     seen.add(key);
     candidates.push({ candidate: cleaned, source, method, excerpt: excerpt.slice(0, 120) });
   };
@@ -526,7 +544,11 @@ export async function resolveEntityToInstrument(
         continue;
       }
 
-      const isFundOrEtf = qt === 'ETF' || qt === 'MUTUALFUND';
+      const assetName = q.longname || q.shortname || sym;
+      const isFundOrEtf =
+        qt === 'ETF' ||
+        qt === 'MUTUALFUND' ||
+        /\b(?:etf|etn|fund|trust|autocallable|mutual fund|index fund)\b/i.test(assetName);
       const candidateIndicatesFund = /\b(etf|fund|trust|index|ishares|spdr|vanguard|invesco|ark)\b/i.test(
         trimmed
       );
@@ -549,7 +571,6 @@ export async function resolveEntityToInstrument(
         continue;
       }
 
-      const assetName = q.longname || q.shortname || sym;
       if (qt === 'EQUITY' && isPrivateCompanyInstrument(trimmed, sym, assetName)) {
         continue;
       }
@@ -943,6 +964,7 @@ export async function fetchYouTubeTranscript(videoId: string): Promise<string | 
 export interface TranscriptEvidenceRecord {
   asset: IdentifiedAssetRaw;
   timestampSeconds: number;
+  mentionCount?: number;
 }
 
 export type EntityResolverFn = (
@@ -975,16 +997,16 @@ export async function selectTranscriptAssetEvidence(
         const existing = evidenceBySymbol.get(resolved.symbol);
         if (existing) {
           const updatedAsset = attachCandidateProvenance(existing.asset, c);
-          if (updatedAsset !== existing.asset) {
-            evidenceBySymbol.set(resolved.symbol, {
-              asset: updatedAsset,
-              timestampSeconds: seg.startSeconds,
-            });
-          }
+          evidenceBySymbol.set(resolved.symbol, {
+            asset: updatedAsset,
+            timestampSeconds: updatedAsset !== existing.asset ? seg.startSeconds : existing.timestampSeconds,
+            mentionCount: (existing.mentionCount ?? 1) + 1,
+          });
         } else {
           evidenceBySymbol.set(resolved.symbol, {
             asset: attachCandidateProvenance(resolved, c),
             timestampSeconds: seg.startSeconds,
+            mentionCount: 1,
           });
         }
       }
@@ -992,6 +1014,17 @@ export async function selectTranscriptAssetEvidence(
   }
 
   return Array.from(evidenceBySymbol.values()).slice(0, 10);
+}
+
+export function filterIncidentalTranscriptEvidence(
+  records: TranscriptEvidenceRecord[],
+  totalSegments: number,
+  hasPrimaryMetadataAsset: boolean
+): TranscriptEvidenceRecord[] {
+  if (totalSegments < 20 || !hasPrimaryMetadataAsset) {
+    return records;
+  }
+  return records.filter((r) => r.asset.relevance !== 'MENTIONED' || (r.mentionCount ?? 1) >= 3);
 }
 
 export async function getQuorixTvProgressiveTranscriptAssets(
@@ -1020,7 +1053,13 @@ export async function getQuorixTvProgressiveTranscriptAssets(
   const metadataAssets = await identifyAssetsFromMetadata(meta);
   const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
 
-  const evidenceRecords = await selectTranscriptAssetEvidence(segments, existingSymbols);
+  const hasPrimaryMetadataAsset = metadataAssets.some((a) => a.relevance === 'PRIMARY');
+  const rawEvidenceRecords = await selectTranscriptAssetEvidence(segments, existingSymbols);
+  const evidenceRecords = filterIncidentalTranscriptEvidence(
+    rawEvidenceRecords,
+    segments.length,
+    hasPrimaryMetadataAsset
+  );
   if (evidenceRecords.length === 0) {
     return { videoId, status: 'unavailable', assets: [] };
   }
@@ -1199,17 +1238,28 @@ export async function getQuorixTvVideoAssets(
     status = cached.status;
     message = cached.message;
   } else {
+    const hasPrimaryMetadataAsset = metadataAssets.some((a) => a.relevance === 'PRIMARY');
     const transcriptSegments = await fetchYouTubeTranscriptSegments(videoId);
     if (transcriptSegments.length > 0) {
       const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
-      const evidenceRecords = await selectTranscriptAssetEvidence(transcriptSegments, existingSymbols);
+      const rawEvidence = await selectTranscriptAssetEvidence(transcriptSegments, existingSymbols);
+      const evidenceRecords = filterIncidentalTranscriptEvidence(
+        rawEvidence,
+        transcriptSegments.length,
+        hasPrimaryMetadataAsset
+      );
       transcriptAssets = evidenceRecords.map((r) => r.asset);
       identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
     } else {
       const captionSegments = await fetchYouTubeCaptionSegments(videoId);
       if (captionSegments.length > 0) {
         const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
-        const evidenceRecords = await selectTranscriptAssetEvidence(captionSegments, existingSymbols);
+        const rawEvidence = await selectTranscriptAssetEvidence(captionSegments, existingSymbols);
+        const evidenceRecords = filterIncidentalTranscriptEvidence(
+          rawEvidence,
+          captionSegments.length,
+          hasPrimaryMetadataAsset
+        );
         transcriptAssets = evidenceRecords.map((r) => r.asset);
         identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
       } else if (metadataAssets.length === 0) {
