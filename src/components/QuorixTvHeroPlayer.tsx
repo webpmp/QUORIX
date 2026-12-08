@@ -151,13 +151,44 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     });
   };
 
-  // Reset asset state immediately when selected video changes (preserve user's sidebar preference)
+  // Restore cached asset state for this video if available, otherwise reset (preserve user's sidebar preference)
   useEffect(() => {
+    pendingTranscriptAssetsRef.current = [];
+    try {
+      const raw = sessionStorage.getItem(`quorix_tv_assets_${video.videoId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          status?: 'ok' | 'unavailable';
+          assets?: QuorixTvAsset[];
+          message?: string;
+        };
+        if (parsed && (parsed.status === 'ok' || parsed.status === 'unavailable') && Array.isArray(parsed.assets)) {
+          setAssetStatus(parsed.status);
+          setAssets(parsed.assets);
+          setAssetMessage(parsed.message);
+          return;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
     setAssetStatus('idle');
     setAssets([]);
     setAssetMessage(undefined);
-    pendingTranscriptAssetsRef.current = [];
   }, [video.videoId]);
+
+  // Persist asset state per video so unmount/remount preserves ticker contents and order
+  useEffect(() => {
+    if (assetStatus !== 'ok' && assetStatus !== 'unavailable') return;
+    try {
+      sessionStorage.setItem(
+        `quorix_tv_assets_${video.videoId}`,
+        JSON.stringify({ status: assetStatus, assets, message: assetMessage })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [video.videoId, assetStatus, assets, assetMessage]);
 
   // Two-stage asset identification: title-first (instant), then transcript+AI (background)
   useEffect(() => {
@@ -321,7 +352,13 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     setYoutubeReady(false);
     setYoutubeError(false);
     setHasStartedPlayingOnce(false);
-    setLayoutSettled(false);
+    setLayoutSettled(() => {
+      try {
+        return sessionStorage.getItem(`quorix_tv_layout_settled_${video.videoId}`) === 'true';
+      } catch {
+        return false;
+      }
+    });
     remainingSettlingMsRef.current = 15_000;
     settlingStartedAtRef.current = null;
     if (settlingTimerRef.current !== null) {
@@ -329,7 +366,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       settlingTimerRef.current = null;
     }
     return () => clearTransitionTimers();
-  }, [video.videoId, playIntro]);
+  }, [video.videoId]);
 
   // Safety timeout, explicit play() check, & cleanup for the 10-second pre-roll intro
   useEffect(() => {
@@ -530,7 +567,13 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   }, [floating]);
 
   const [isPlayerPlaying, setIsPlayerPlaying] = useState<boolean>(initialPlaying);
-  const [layoutSettled, setLayoutSettled] = useState<boolean>(false);
+  const [layoutSettled, setLayoutSettled] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(`quorix_tv_layout_settled_${video.videoId}`) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const settlingTimerRef = useRef<number | null>(null);
   const remainingSettlingMsRef = useRef<number>(15_000);
   const settlingStartedAtRef = useRef<number | null>(null);
@@ -594,9 +637,17 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     };
   }, [layoutSettled, introActive, youtubeReady, youtubeError, isPlayerPlaying, video.videoId]);
 
+  useEffect(() => {
+    if (!layoutSettled) return;
+    try {
+      sessionStorage.setItem(`quorix_tv_layout_settled_${video.videoId}`, 'true');
+    } catch {
+      // ignore storage errors
+    }
+  }, [layoutSettled, video.videoId]);
+
   const showSidebarToggle = !floating && !introActive && youtubeReady && !youtubeError;
-  const hasQualifyingAssets = assetStatus === 'ok' && assets.length > 0;
-  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && hasQualifyingAssets;
+  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen;
 
   return (
     <div

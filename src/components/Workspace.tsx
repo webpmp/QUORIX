@@ -1242,6 +1242,12 @@ export default function Workspace({
     const wasNews = prevActiveScreenRef.current === 'NEWS';
     prevActiveScreenRef.current = activeScreen;
 
+    if (activeScreen === 'NEWS' && newsHubTab === 'TV' && floatingQtvActive) {
+      setPlayIntroOnSelect(false);
+      setFloatingQtvActive(false);
+      return;
+    }
+
     if (activeScreen !== 'NEWS') {
       if (wasNews && newsHubTab === 'TV' && selectedTvVideo && !floatingQtvActive) {
         setPlayIntroOnSelect(false);
