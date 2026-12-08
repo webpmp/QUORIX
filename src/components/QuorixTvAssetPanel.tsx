@@ -497,7 +497,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
         {(effectiveStatus === 'unavailable' || effectiveStatus === 'error') && (
           <div className="h-full min-h-[120px] flex items-center justify-center p-3 text-center">
             <p className="text-xs font-mono text-zinc-500 leading-relaxed">
-              {message || 'No financial assets identified for this video.'}
+              No financial assets identified for this video.
             </p>
           </div>
         )}

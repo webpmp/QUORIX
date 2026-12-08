@@ -130,6 +130,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       return true;
     }
   });
+  const [userOpenedEmpty, setUserOpenedEmpty] = useState<boolean>(false);
   const [assetStatus, setAssetStatus] = useState<'idle' | 'loading' | 'ok' | 'unavailable' | 'error'>('idle');
   const [assets, setAssets] = useState<QuorixTvAsset[]>([]);
   const [assetMessage, setAssetMessage] = useState<string | undefined>(undefined);
@@ -140,19 +141,20 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
 
   const togglePanel = () => {
-    setIsPanelOpen((prev) => {
-      const next = !prev;
-      try {
-        sessionStorage.setItem(ASSET_PANEL_PREF_KEY, String(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
+    const currentlyVisible = showSidebarToggle && layoutSettled && isPanelOpen && (assets.length > 0 || userOpenedEmpty);
+    const next = !currentlyVisible;
+    setUserOpenedEmpty(next);
+    setIsPanelOpen(next);
+    try {
+      sessionStorage.setItem(ASSET_PANEL_PREF_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
   };
 
   // Restore cached asset state for this video if available, otherwise reset (preserve user's sidebar preference)
   useEffect(() => {
+    setUserOpenedEmpty(false);
     pendingTranscriptAssetsRef.current = [];
     try {
       const raw = sessionStorage.getItem(`quorix_tv_assets_${video.videoId}`);
@@ -242,13 +244,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         } else if (!hasTitleAssets) {
           setAssets((prev) => {
             if (prev.length > 0) return prev;
-            if (data?.status === 'error') {
-              setAssetStatus('error');
-              setAssetMessage(data.message || 'ASSET ANALYSIS UNAVAILABLE');
-            } else {
-              setAssetStatus('unavailable');
-              setAssetMessage(data?.message || 'NO FINANCIAL ASSETS IDENTIFIED');
-            }
+            setAssetStatus('unavailable');
+            setAssetMessage(undefined);
             return prev;
           });
         }
@@ -257,8 +254,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         if (err?.name === 'AbortError' || hasTitleAssets) return;
         setAssets((prev) => {
           if (prev.length > 0) return prev;
-          setAssetStatus('error');
-          setAssetMessage('ASSET ANALYSIS UNAVAILABLE');
+          setAssetStatus('unavailable');
+          setAssetMessage(undefined);
           return prev;
         });
       });
@@ -647,7 +644,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   }, [layoutSettled, video.videoId]);
 
   const showSidebarToggle = !floating && !introActive && youtubeReady && !youtubeError;
-  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen;
+  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && (assets.length > 0 || userOpenedEmpty);
 
   return (
     <div
@@ -675,9 +672,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
               togglePanel();
             }}
             onFocus={bumpControlsVisibility}
-            aria-label={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
-            aria-expanded={isPanelOpen}
-            title={isPanelOpen ? 'Hide sidebar' : 'Show sidebar'}
+            aria-label={panelOpen ? 'Hide sidebar' : 'Show sidebar'}
+            aria-expanded={panelOpen}
+            title={panelOpen ? 'Hide sidebar' : 'Show sidebar'}
             className={`absolute top-[6px] right-[174px] z-[100] bg-transparent border-0 p-[6px] cursor-pointer inline-flex items-center justify-center hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-[0.85] hover:scale-[1.06] active:scale-[0.96] transition-[opacity,transform] duration-[600ms] ease-in-out [filter:drop-shadow(0_1px_3px_rgba(0,0,0,0.75))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/60 ${
               controlsVisible ? 'opacity-[0.85]' : 'opacity-0'
             }`}

@@ -1264,7 +1264,7 @@ export async function getQuorixTvVideoAssets(
         identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
       } else if (metadataAssets.length === 0) {
         status = 'unavailable';
-        message = 'TRANSCRIPT UNAVAILABLE';
+        message = undefined;
         identificationCache.set(cacheKey, { status, assets: [], message, timestamp: now });
       }
     }

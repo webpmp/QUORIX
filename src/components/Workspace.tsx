@@ -4923,6 +4923,7 @@ export default function Workspace({
               onVideoPlaying={(videoId) => {
                 if (selectedTvVideo?.videoId === videoId) {
                   setPlayingTvVideoId(videoId);
+                  markTvVideoWatched(videoId);
                 }
               }}
               onVideoWatched={markTvVideoWatched}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, RefreshCw, Sparkles } from 'lucide-react';
 import {
   formatRelativePublishedTime,
@@ -35,6 +35,115 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
 }) => {
   const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const [loadedThumbIds, setLoadedThumbIds] = useState<Record<string, boolean>>({});
+  const sectionRef = useRef<HTMLElement | null>(null);
+
+  // Smoothly scroll a target thumbnail into view.
+  // When `onlyIfClipped` is true (used on playback start), do not scroll if the entire thumbnail is already visible.
+  const runSmoothScroll = (targetVideoId: string, onlyIfClipped: boolean) => {
+    let rafId = 0;
+    let cancelled = false;
+    let userScrolled = false;
+    let animStartTime: number | null = null;
+    let animStartScrollTop = 0;
+    const DURATION_MS = 320;
+
+    const easeInOutCubic = (t: number) =>
+      t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+    const getTargetScrollTop = (scrollParent: HTMLElement, container: HTMLElement): number | null => {
+      const target = container.querySelector<HTMLElement>(
+        `[data-qtv-video-id="${CSS.escape(targetVideoId)}"]`
+      );
+      if (!target) return null;
+      const parentRect = scrollParent.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      if (onlyIfClipped && targetRect.top >= parentRect.top - 1 && targetRect.bottom <= parentRect.bottom + 1) {
+        return null;
+      }
+      const maxScroll = Math.max(0, scrollParent.scrollHeight - scrollParent.clientHeight);
+      return Math.min(maxScroll, Math.max(0, scrollParent.scrollTop + (targetRect.top - parentRect.top)));
+    };
+
+    const step = (now: number) => {
+      if (cancelled || userScrolled) return;
+      const container = sectionRef.current;
+      const scrollParent = container?.parentElement;
+      if (!container || !scrollParent) return;
+
+      const targetTop = getTargetScrollTop(scrollParent, container);
+      if (targetTop === null) return;
+
+      if (animStartTime === null) {
+        if (Math.abs(targetTop - scrollParent.scrollTop) <= 1) return;
+        animStartTime = now;
+        animStartScrollTop = scrollParent.scrollTop;
+      }
+
+      const elapsed = now - animStartTime;
+      const progress = Math.min(1, elapsed / DURATION_MS);
+      const eased = easeInOutCubic(progress);
+      scrollParent.scrollTop = animStartScrollTop + (targetTop - animStartScrollTop) * eased;
+
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        animStartTime = null;
+      }
+    };
+
+    const startOrAdjustAnimation = () => {
+      if (cancelled || userScrolled) return;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    const onUserScrollIntent = () => {
+      userScrolled = true;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+
+    const scrollParent = sectionRef.current?.parentElement ?? null;
+    scrollParent?.addEventListener('wheel', onUserScrollIntent, { passive: true });
+    scrollParent?.addEventListener('touchstart', onUserScrollIntent, { passive: true });
+
+    startOrAdjustAnimation();
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (scrollParent && typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        if (!cancelled && !userScrolled && !rafId) {
+          startOrAdjustAnimation();
+        }
+      });
+      resizeObserver.observe(scrollParent);
+    }
+
+    const stopTimer = window.setTimeout(() => {
+      resizeObserver?.disconnect();
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.clearTimeout(stopTimer);
+      resizeObserver?.disconnect();
+      scrollParent?.removeEventListener('wheel', onUserScrollIntent);
+      scrollParent?.removeEventListener('touchstart', onUserScrollIntent);
+    };
+  };
+
+  useEffect(() => {
+    if (!selectedVideoId) return;
+    return runSmoothScroll(selectedVideoId, false);
+  }, [selectedVideoId]);
+
+  useEffect(() => {
+    if (!playingVideoId) return;
+    return runSmoothScroll(playingVideoId, false);
+  }, [playingVideoId, channel?.id]);
 
   if (loading && !channel) {
     const skeletonCount = pageSize || 8;
@@ -83,7 +192,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   const displayedVideos = pageSize ? channel.videos.slice(0, pageSize) : channel.videos;
 
   return (
-    <section>
+    <section ref={sectionRef}>
       {displayedVideos.length > 0 ? (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-2.5 gap-y-4">
           {displayedVideos.map((video, idx) => {
@@ -98,6 +207,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                 type="button"
                 aria-pressed={isSelected}
                 data-selected={isSelected ? 'true' : 'false'}
+                data-qtv-video-id={video.videoId}
                 onClick={() => onSelectVideo(video)}
                 className={`group text-left rounded overflow-hidden transition-colors cursor-pointer flex flex-col ${
                   isSelected
@@ -142,7 +252,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                       }`}
                     />
                   )}
-                  {newVideoIds?.has(video.videoId) && (
+                  {newVideoIds?.has(video.videoId) && !watchedVideoIds?.has(video.videoId) && (
                     <span
                       title="Recently published"
                       aria-label="Recently published"
