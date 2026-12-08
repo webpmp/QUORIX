@@ -634,7 +634,7 @@ export default function SectorRotationPanel({
         : null;
 
     return (
-      <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-1 space-y-3">
         {/* Detail Header Bar */}
         <div className="bg-black border border-[#3a3a3a] rounded p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5">

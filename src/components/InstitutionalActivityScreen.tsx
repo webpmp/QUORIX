@@ -809,7 +809,7 @@ export default function InstitutionalActivityScreen({
 
       {/* 2. PRIMARY SECTION TABS & REPORTING PERIOD SELECTOR */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2.5 mb-3 shrink-0 select-none">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
           {(
             [
               { id: 'HOLDINGS', label: 'INSTITUTIONAL HOLDINGS' },

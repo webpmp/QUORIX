@@ -37,6 +37,11 @@
 }
 
 /* Scrollbar styles to look like Bloomberg scrolling windows */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #333333 #0d0d0d;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -55,6 +60,11 @@
   background: #444444;
 }
 
+.scrollbar-primary {
+  scrollbar-width: thin;
+  scrollbar-color: #333333 #0d0d0d;
+}
+
 .scrollbar-none {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -62,6 +72,8 @@
 
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 
 @keyframes flash-green {

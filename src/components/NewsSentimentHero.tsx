@@ -1005,8 +1005,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
                 <div
                   ref={carouselRef}
-                  className="flex flex-nowrap items-center gap-2 overflow-x-auto flex-1 min-w-0 no-scrollbar"
-                  style={{ scrollbarWidth: 'none' }}
+                  className="flex flex-nowrap items-center gap-2 overflow-x-auto flex-1 min-w-0 scrollbar-none"
                 >
                   {sectors.map((sec, idx) => {
                     const isSelected = sec.name === activeSectorName;

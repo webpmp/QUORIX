@@ -2525,7 +2525,7 @@ export default function ChartWidget({
           </div>
 
           {/* Controls Group: Timeframe, chart type, STUDIES (single horizontal row, overflow-x-auto on narrow viewports) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 max-w-full justify-end">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 max-w-full justify-end">
             <div className="flex rounded bg-black border border-[#333] overflow-hidden shrink-0">
               {CHART_INTERVALS.map((int) => (
                 <button

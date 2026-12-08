@@ -1525,7 +1525,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                     No positions or sectors currently exceed your configured concentration thresholds.
                   </div>
                 ) : (
-                  <div className="space-y-1.5 max-h-[272px] overflow-y-auto">
+                  <div className="space-y-1.5 max-h-[272px] overflow-y-auto scrollbar-none">
                     {analysis.concentration.warnings.map((warn) => (
                       <div
                         key={warn.id}
@@ -2514,7 +2514,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                     No pairs exceed r ≥ {thresholds.highCorrelationThreshold.toFixed(2)}.
                   </div>
                 ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
                     {analysis.diversification.highlyCorrelatedPairs.slice(0, 8).map((pair) => (
                       <div
                         key={`${pair.symbolA}-${pair.symbolB}`}
@@ -2544,7 +2544,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   <div className="text-xs text-zinc-300 uppercase font-bold">
                     LIMITED DIVERSIFICATION BENEFIT
                   </div>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto scrollbar-none">
                     {analysis.diversification.limitedDiversificationHoldings.map((pos) => (
                       <div
                         key={pos.id}

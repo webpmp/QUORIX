@@ -461,7 +461,7 @@ export const PortfolioManagerPanel: React.FC<PortfolioManagerPanelProps> = ({
   return (
     <div className="bg-[#080808] border border-[#ff9900]/50 rounded p-4 font-mono space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto">
+        <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto scrollbar-none">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -1182,7 +1182,7 @@ export const PortfolioManagerPanel: React.FC<PortfolioManagerPanelProps> = ({
             {portfolios.length === 0 ? (
               <div className="text-[13px] text-zinc-300 py-4">No portfolios created yet.</div>
             ) : (
-              <div className="space-y-1.5 max-h-52 overflow-y-auto">
+              <div className="space-y-1.5 max-h-52 overflow-y-auto scrollbar-none">
                 {portfolios.map((pf) => {
                   const isActive = activePortfolio?.id === pf.id;
                   const isRenaming = renameId === pf.id;

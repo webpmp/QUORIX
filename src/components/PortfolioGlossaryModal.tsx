@@ -865,7 +865,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
           <div
             role="tablist"
             aria-label="Glossary screen sections"
-            className="flex items-center gap-2 overflow-x-auto no-scrollbar whitespace-nowrap"
+            className="flex items-center gap-2 overflow-x-auto scrollbar-none whitespace-nowrap"
           >
             {TERMINAL_GLOSSARY_TABS.map((tab) => {
               const isActive = activeCode === tab.code;

@@ -549,7 +549,7 @@ const CongressionalTradingPanel = forwardRef<CongressionalTradingPanelRef, Congr
           <p className="text-zinc-300">
             These filings were submitted as handwritten or scanned paper documents without embedded font streams. In compliance with Phase 1 scope, they are preserved as direct links to official House Clerk PDF records:
           </p>
-          <div className="max-h-40 overflow-y-auto space-y-1 divide-y divide-[#2e2e2e]">
+          <div className="max-h-40 overflow-y-auto scrollbar-none space-y-1 divide-y divide-[#2e2e2e]">
             {scannedFilings && scannedFilings.length > 0 ? (
               scannedFilings.map((sf) => (
                 <div key={sf.docId} className="pt-1 flex items-center justify-between text-xs">

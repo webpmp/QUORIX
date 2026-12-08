@@ -232,7 +232,7 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
   const periods: FundamentalsPeriodItem[] = data?.periods || [];
 
   return (
-    <div ref={scrollContainerRef} className="flex-1 min-h-0 flex flex-col font-mono overflow-y-auto pr-1">
+    <div ref={scrollContainerRef} className="flex-1 min-h-0 flex flex-col font-mono overflow-y-auto scrollbar-none pr-1">
       {/* Action Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 mb-3 border-b border-[#262626] bg-black/40 select-none">
         {/* Period Selector Toggle */}

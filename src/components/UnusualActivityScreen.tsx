@@ -710,7 +710,7 @@ export default function UnusualActivityScreen({
         {/* Filter and Query Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
           {/* Signal Category Tabs */}
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
             {(
               [
                 { id: 'PRICE_MOMENTUM', label: 'PRICE MOMENTUM' },

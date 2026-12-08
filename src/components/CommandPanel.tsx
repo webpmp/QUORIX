@@ -104,7 +104,7 @@ export default function CommandPanel({
             <span>Terminal Commands</span>
           </div>
           
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 pb-3 space-y-1">
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 pb-3 space-y-1">
             {commands.map((cmd) => {
               const isSelected = activeScreen === cmd.code || (cmd.code === 'SETT' && activeScreen === 'SETTINGS');
               return (
@@ -191,7 +191,7 @@ export default function CommandPanel({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 space-y-1">
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 space-y-1">
             {trackedTickers.length === 0 ? (
               <div className="text-center py-6 px-2 border border-dashed border-[#3a3a3a] rounded text-xs text-zinc-300 space-y-2">
                 <div>NO TRACKED EQUITIES IN LIST.</div>

@@ -2762,7 +2762,7 @@ export default function Workspace({
               logoSize={32}
             />
 
-            <div role="tablist" aria-label="Security Analytics views" className="inline-flex items-center gap-1.5 shrink-0 overflow-x-auto">
+            <div role="tablist" aria-label="Security Analytics views" className="inline-flex items-center gap-1.5 shrink-0 overflow-x-auto scrollbar-none">
               <button
                 type="button"
                 role="tab"
