@@ -101,6 +101,9 @@ export interface TerminalGlossaryEntry {
   id: TerminalGlossaryTermId;
   term: string;
   definition: string;
+  formula?: string;
+  interpretation?: readonly string[];
+  goodBenchmark?: string;
   category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
   screen?: 'PRM' | 'DES' | 'SCR' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
 }
@@ -169,6 +172,115 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     id: 'anr-consensus',
     term: 'Analyst Consensus & Price Targets',
     definition: 'Aggregated Buy/Hold/Sell ratings and analyst price targets (Low, Mean, High) relative to the current share price.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-margin-efficiency',
+    term: 'Margin Efficiency',
+    definition:
+      'Measures how effectively a company converts revenue into profit at different stages of its business. Gross Margin measures the percentage of revenue remaining after direct costs of producing goods or delivering services. Operating Margin measures the percentage of revenue remaining after operating expenses, including research and development, sales, marketing, and administration.',
+    interpretation: [
+      'Higher margins generally indicate stronger pricing power, cost control, and operating efficiency.',
+      'A smaller gap between Gross Margin and Operating Margin generally indicates that less gross profit is consumed by operating expenses.',
+      'Declining margins can indicate rising costs, competitive pressure, or deteriorating operating efficiency.',
+    ],
+    goodBenchmark:
+      'Higher and stable or expanding margins are generally favorable. Appropriate benchmarks vary substantially by industry and business model. Compare companies against industry peers and their own historical performance.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-revenue-growth-yoy',
+    term: 'Revenue Growth (YoY)',
+    definition:
+      "Measures the percentage increase or decrease in a company's revenue compared with the same period one year earlier.",
+    interpretation: [
+      'Positive growth indicates expanding sales.',
+      'Accelerating growth can indicate increasing demand, market share gains, or successful product expansion.',
+      'Slowing growth can signal market saturation, competitive pressure, or weakening demand.',
+      'Negative growth indicates declining revenue.',
+    ],
+    goodBenchmark:
+      'Consistent, sustainable revenue growth is generally favorable. Double-digit annual growth is often attractive, although expectations differ considerably between industries and company maturity levels. Growth should be evaluated alongside profitability and cash flow.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-earnings-growth-yoy',
+    term: 'Earnings Growth (YoY)',
+    definition:
+      "Measures the percentage increase or decrease in a company's earnings compared with the same period one year earlier.",
+    interpretation: [
+      'Positive earnings growth indicates improving profitability.',
+      'Earnings growing faster than revenue can indicate improving operating leverage and efficiency.',
+      'Earnings growing more slowly than revenue can indicate rising costs or margin pressure.',
+      'Negative earnings growth indicates declining profitability.',
+    ],
+    goodBenchmark:
+      'Sustained earnings growth supported by revenue growth and operating cash flow is generally favorable. Be cautious when earnings growth is driven primarily by one-time gains, accounting adjustments, or unusually low prior-year earnings.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-gross-margin',
+    term: 'Gross Margin',
+    definition:
+      'The percentage of revenue remaining after subtracting the direct costs associated with producing goods or delivering services.',
+    formula: 'Gross Profit / Revenue × 100',
+    interpretation: [
+      'Higher gross margins generally indicate pricing power, efficient production, or a favorable business model.',
+    ],
+    goodBenchmark:
+      'Higher and stable or expanding gross margins are generally favorable. Compare against competitors in the same industry rather than applying one universal threshold.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-operating-margin',
+    term: 'Operating Margin',
+    definition:
+      'The percentage of revenue remaining after subtracting both direct costs and operating expenses.',
+    formula: 'Operating Income / Revenue × 100',
+    interpretation: [
+      'Operating Margin shows how efficiently management runs the core business before interest and taxes.',
+      'Higher operating margins generally indicate better cost management and stronger operating efficiency.',
+    ],
+    goodBenchmark:
+      'Consistently positive and expanding operating margins are generally favorable. Compare against industry peers and historical results. Negative or declining operating margins deserve further investigation.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-operating-margin-vs-growth',
+    term: 'Operating Margin vs. Growth',
+    definition:
+      "Evaluates the relationship between a company's revenue expansion and its ability to maintain or improve operating profitability.",
+    interpretation: [
+      'High growth + expanding margins: Particularly attractive combination. The company is growing while improving efficiency.',
+      'High growth + declining margins: Growth may be coming at the expense of profitability.',
+      'Low growth + expanding margins: The company may be prioritizing efficiency and profitability over expansion.',
+      'Low growth + declining margins: Potential warning sign that the business is weakening.',
+    ],
+    goodBenchmark:
+      'Ideally, a company demonstrates sustainable revenue growth alongside stable or expanding operating margins. However, younger companies may intentionally sacrifice near-term margins to fund expansion. Evaluate whether that investment is translating into durable growth and a credible path to profitability.',
+    category: 'ANR',
+    screen: 'ANR',
+  },
+  {
+    id: 'anr-forward-pe',
+    term: 'Forward P/E',
+    definition:
+      "Forward Price-to-Earnings ratio compares a company's current share price with its estimated earnings per share over the next 12 months.",
+    formula: 'Current Share Price / Estimated Forward EPS',
+    interpretation: [
+      'Lower Forward P/E means investors are paying less for each dollar of expected future earnings.',
+      'Higher Forward P/E means investors are paying more for expected future earnings.',
+      'A high multiple may be justified by strong expected growth and profitability.',
+      'A low multiple may indicate an undervalued opportunity or reflect deteriorating business prospects.',
+    ],
+    goodBenchmark:
+      'There is no universally ideal Forward P/E. A lower multiple relative to comparable companies can indicate attractive valuation, provided earnings estimates are credible and business fundamentals remain healthy. Always compare against industry peers, historical valuation, expected earnings growth, and earnings quality/financial stability. A low Forward P/E alone does not make a stock a good investment.',
     category: 'ANR',
     screen: 'ANR',
   },
@@ -940,7 +1052,8 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
               No glossary terms match &ldquo;{query}&rdquo;.
             </div>
           ) : (
-            <dl className="space-y-2.5">
+            <>
+              <dl className="space-y-2.5">
               {filteredTerms.map((entry) => {
                 const isHighlighted = highlightedId === entry.id;
                 return (
@@ -978,6 +1091,32 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                     <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">
                       {entry.definition}
                     </dd>
+                    {entry.formula && (
+                      <div className="mt-2 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-xs font-mono text-[#38bdf8]">
+                        <span className="text-zinc-500 uppercase mr-2">Formula:</span>
+                        {entry.formula}
+                      </div>
+                    )}
+                    {entry.interpretation && entry.interpretation.length > 0 && (
+                      <div className="mt-2 pt-2 border-t border-zinc-900">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                          How to interpret it
+                        </div>
+                        <ul className="space-y-1 text-xs text-zinc-300 list-disc list-inside leading-relaxed">
+                          {entry.interpretation.map((point, idx) => (
+                            <li key={idx}>{point}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {entry.goodBenchmark && (
+                      <div className="mt-2 pt-2 border-t border-zinc-900">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#00ff00]/80 mb-1">
+                          What is considered good
+                        </div>
+                        <p className="text-xs text-zinc-300 leading-relaxed">{entry.goodBenchmark}</p>
+                      </div>
+                    )}
                     {entry.id === 'hp-earnings-date' && (
                       <div className="mt-2.5 space-y-1.5">
                         <svg
@@ -1027,6 +1166,37 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                 );
               })}
             </dl>
+            {activeCode === 'ANR' && (
+              <div className="mt-4 rounded border border-[#ff9900]/40 bg-[#141008] p-3.5 space-y-2.5">
+                <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
+                  WHAT MAKES A STRONG FUNDAMENTAL INVESTMENT?
+                </div>
+                <p className="text-xs text-zinc-300 leading-relaxed">
+                  A compelling fundamental profile generally combines:
+                </p>
+                <ol className="space-y-1.5 text-xs text-zinc-200 list-decimal list-inside leading-relaxed">
+                  <li>
+                    <span className="font-semibold text-zinc-100">Revenue Growth:</span> Sustainable expansion in sales.
+                  </li>
+                  <li>
+                    <span className="font-semibold text-zinc-100">Earnings Growth:</span> Profits growing alongside or faster than revenue.
+                  </li>
+                  <li>
+                    <span className="font-semibold text-zinc-100">Margin Efficiency:</span> Healthy and preferably expanding gross and operating margins.
+                  </li>
+                  <li>
+                    <span className="font-semibold text-zinc-100">Reasonable Valuation:</span> Forward P/E that is attractive relative to growth, industry peers, and historical valuation.
+                  </li>
+                  <li>
+                    <span className="font-semibold text-zinc-100">Consistency:</span> Fundamentals that remain healthy over multiple reporting periods.
+                  </li>
+                </ol>
+                <p className="text-xs text-zinc-400 border-t border-[#ff9900]/20 pt-2 leading-relaxed">
+                  <span className="font-semibold text-[#ff9900]">Caution:</span> No single metric determines whether a stock is a good investment. Evaluate these metrics together alongside debt, free cash flow, competitive position, and business risks.
+                </p>
+              </div>
+            )}
+            </>
           )}
         </div>
       </div>

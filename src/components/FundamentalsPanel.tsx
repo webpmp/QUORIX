@@ -434,6 +434,51 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
 // ---------------------------------------------------------------------------
 // SVG CHART 1: REVENUE AND EARNINGS
 // ---------------------------------------------------------------------------
+const useChartLoadAnimation = (dataKey: string, delayMs = 0, durationMs = 850): number => {
+  const completedKeyRef = useRef<string>('');
+  const [progress, setProgress] = useState<number>(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return prefersReduced ? 1 : 0;
+  });
+
+  useEffect(() => {
+    if (!dataKey) return;
+    if (completedKeyRef.current === dataKey) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      completedKeyRef.current = dataKey;
+      setProgress(1);
+      return;
+    }
+
+    setProgress(0);
+    let rafId = 0;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+    const totalMs = delayMs + durationMs;
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, Math.max(0, (elapsed - delayMs) / durationMs));
+      setProgress(easeOutCubic(t));
+
+      if (elapsed < totalMs) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        completedKeyRef.current = dataKey;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [dataKey, delayMs, durationMs]);
+
+  return progress;
+};
+
 const RevenueEarningsChart: React.FC<{
   periods: FundamentalsPeriodItem[];
   periodType: string;
@@ -455,6 +500,11 @@ const RevenueEarningsChart: React.FC<{
 
   const innerW = Math.max(10, width - padding.left - padding.right);
   const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|${periods.map((p) => `${p.periodEnd}:${p.revenue}:${p.netIncome}:${p.epsDiluted}`).join(',')}`,
+    0,
+    850
+  );
 
   // Data domain for left axis (Revenue & Net Income)
   const leftDomain = computePaddedDomain(
@@ -649,8 +699,8 @@ const RevenueEarningsChart: React.FC<{
           let revBar = null;
           if (p.revenue !== null) {
             const yTop = getYLeft(p.revenue)!;
-            const barY = Math.min(yTop, zeroYLeft);
-            const barH = Math.max(1, Math.abs(yTop - zeroYLeft));
+            const barH = Math.max(1, Math.abs(yTop - zeroYLeft)) * animProgress;
+            const barY = yTop < zeroYLeft ? zeroYLeft - barH : zeroYLeft;
             revBar = (
               <rect
                 x={xGroup}
@@ -669,8 +719,8 @@ const RevenueEarningsChart: React.FC<{
           let niBar = null;
           if (p.netIncome !== null) {
             const yTop = getYLeft(p.netIncome)!;
-            const barY = Math.min(yTop, zeroYLeft);
-            const barH = Math.max(1, Math.abs(yTop - zeroYLeft));
+            const barH = Math.max(1, Math.abs(yTop - zeroYLeft)) * animProgress;
+            const barY = yTop < zeroYLeft ? zeroYLeft - barH : zeroYLeft;
             niBar = (
               <rect
                 x={xGroup + barW + 4}
@@ -710,7 +760,12 @@ const RevenueEarningsChart: React.FC<{
 
         {/* EPS Line & Points */}
         {linePoints && (
-          <>
+          <g clipPath="url(#rev-eps-clip)">
+            <defs>
+              <clipPath id="rev-eps-clip">
+                <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
+              </clipPath>
+            </defs>
             <polyline fill="none" stroke="#f1c40f" strokeWidth="2" points={linePoints} />
             {periods.map((p, idx) => {
               if (p.epsDiluted === null) return null;
@@ -730,7 +785,7 @@ const RevenueEarningsChart: React.FC<{
                 />
               );
             })}
-          </>
+          </g>
         )}
 
         {/* Transparent Interactive Full-Height Column Hit Areas */}
@@ -791,6 +846,11 @@ const ProfitabilityChart: React.FC<{
 
   const innerW = Math.max(10, width - padding.left - padding.right);
   const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|${periods.map((p) => `${p.periodEnd}:${p.grossMargin}:${p.operatingMargin}:${p.netMargin}:${p.roe}`).join(',')}`,
+    100,
+    850
+  );
 
   const allVals = periods
     .flatMap((p) => [p.grossMargin, p.operatingMargin, p.netMargin, p.roe])
@@ -953,10 +1013,17 @@ const ProfitabilityChart: React.FC<{
         )}
 
         {/* Lines */}
-        {grossPoints && <polyline fill="none" stroke="#3498db" strokeWidth="2" points={grossPoints} />}
-        {opPoints && <polyline fill="none" stroke="#e67e22" strokeWidth="2" points={opPoints} />}
-        {netPoints && <polyline fill="none" stroke="#2ecc71" strokeWidth="2" points={netPoints} />}
-        {roePoints && <polyline fill="none" stroke="#9b59b6" strokeWidth="2" strokeDasharray="4 2" points={roePoints} />}
+        <defs>
+          <clipPath id="prof-lines-clip">
+            <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
+          </clipPath>
+        </defs>
+        <g clipPath="url(#prof-lines-clip)">
+          {grossPoints && <polyline fill="none" stroke="#3498db" strokeWidth="2" points={grossPoints} />}
+          {opPoints && <polyline fill="none" stroke="#e67e22" strokeWidth="2" points={opPoints} />}
+          {netPoints && <polyline fill="none" stroke="#2ecc71" strokeWidth="2" points={netPoints} />}
+          {roePoints && <polyline fill="none" stroke="#9b59b6" strokeWidth="2" strokeDasharray="4 2" points={roePoints} />}
+        </g>
 
         {/* Dots on Gross, Operating, Net, and ROE for all periods */}
         {periods.map((p, idx) => {
@@ -1086,6 +1153,11 @@ const CashFlowChart: React.FC<{
 
   const innerW = Math.max(10, width - padding.left - padding.right);
   const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|${periods.map((p) => `${p.periodEnd}:${p.cfo}:${p.capex}:${p.fcf}`).join(',')}`,
+    200,
+    850
+  );
 
   const domain = computePaddedDomain(
     periods.flatMap((p) => [p.cfo, p.capex, p.fcf]),
@@ -1238,8 +1310,8 @@ const CashFlowChart: React.FC<{
           let cfoBar = null;
           if (p.cfo !== null) {
             const yTop = getY(p.cfo)!;
-            const barY = Math.min(yTop, zeroY);
-            const barH = Math.max(1, Math.abs(yTop - zeroY));
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
             cfoBar = (
               <rect
                 x={xGroup}
@@ -1259,8 +1331,8 @@ const CashFlowChart: React.FC<{
           let capexBar = null;
           if (p.capex !== null) {
             const yTop = getY(p.capex)!;
-            const barY = Math.min(yTop, zeroY);
-            const barH = Math.max(1, Math.abs(yTop - zeroY));
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
             capexBar = (
               <rect
                 x={xGroup + barW + 2}
@@ -1280,8 +1352,8 @@ const CashFlowChart: React.FC<{
           let fcfBar = null;
           if (p.fcf !== null) {
             const yTop = getY(p.fcf)!;
-            const barY = Math.min(yTop, zeroY);
-            const barH = Math.max(1, Math.abs(yTop - zeroY));
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
             fcfBar = (
               <rect
                 x={xGroup + (barW + 2) * 2}
@@ -1378,6 +1450,11 @@ const FinancialHealthChart: React.FC<{
 
   const innerW = Math.max(10, width - padding.left - padding.right);
   const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|${periods.map((p) => `${p.periodEnd}:${p.cashAndEquivalents}:${p.totalDebt}:${p.currentRatio}`).join(',')}`,
+    300,
+    850
+  );
 
   // Left axis domain (Cash vs Debt)
   const leftDomain = computePaddedDomain(
@@ -1570,8 +1647,8 @@ const FinancialHealthChart: React.FC<{
           let cashBar = null;
           if (p.cashAndEquivalents !== null) {
             const yTop = getYLeft(p.cashAndEquivalents)!;
-            const barY = Math.min(yTop, zeroYLeft);
-            const barH = Math.max(1, Math.abs(yTop - zeroYLeft));
+            const barH = Math.max(1, Math.abs(yTop - zeroYLeft)) * animProgress;
+            const barY = yTop < zeroYLeft ? zeroYLeft - barH : zeroYLeft;
             cashBar = (
               <rect
                 x={xGroup}
@@ -1590,8 +1667,8 @@ const FinancialHealthChart: React.FC<{
           let debtBar = null;
           if (p.totalDebt !== null) {
             const yTop = getYLeft(p.totalDebt)!;
-            const barY = Math.min(yTop, zeroYLeft);
-            const barH = Math.max(1, Math.abs(yTop - zeroYLeft));
+            const barH = Math.max(1, Math.abs(yTop - zeroYLeft)) * animProgress;
+            const barY = yTop < zeroYLeft ? zeroYLeft - barH : zeroYLeft;
             debtBar = (
               <rect
                 x={xGroup + barW + 4}
@@ -1631,7 +1708,12 @@ const FinancialHealthChart: React.FC<{
 
         {/* Current Ratio Line */}
         {crPoints && (
-          <>
+          <g clipPath="url(#fh-ratio-clip)">
+            <defs>
+              <clipPath id="fh-ratio-clip">
+                <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
+              </clipPath>
+            </defs>
             <polyline fill="none" stroke="#3498db" strokeWidth="2" points={crPoints} />
             {periods.map((p, idx) => {
               if (p.currentRatio === null) return null;
@@ -1651,7 +1733,7 @@ const FinancialHealthChart: React.FC<{
                 />
               );
             })}
-          </>
+          </g>
         )}
 
         {/* Transparent Interactive Full-Height Column Hit Areas */}

@@ -9,6 +9,441 @@ export interface MetricItem {
   value: string;
 }
 
+interface KeyFundamentalDriversProps {
+  heading: string;
+  revRaw: string;
+  revVal: number | null;
+  earnRaw: string;
+  earnVal: number | null;
+  grossRaw: string;
+  grossVal: number | null;
+  operRaw: string;
+  operVal: number | null;
+  peRaw: string;
+  peVal: number | null;
+  extraItems: string[];
+}
+
+const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
+  heading,
+  revRaw,
+  revVal,
+  earnRaw,
+  earnVal,
+  grossRaw,
+  grossVal,
+  operRaw,
+  operVal,
+  peRaw,
+  peVal,
+  extraItems,
+}) => {
+  const dataKey = `${revRaw}|${earnRaw}|${grossRaw}|${operRaw}|${peRaw}`;
+  const completedKeyRef = React.useRef<string>('');
+  const [progress, setProgress] = React.useState<{ growth: number; margin: number; pe: number }>(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return prefersReduced ? { growth: 1, margin: 1, pe: 1 } : { growth: 0, margin: 0, pe: 0 };
+  });
+
+  React.useEffect(() => {
+    if (completedKeyRef.current === dataKey) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      completedKeyRef.current = dataKey;
+      setProgress({ growth: 1, margin: 1, pe: 1 });
+      return;
+    }
+
+    setProgress({ growth: 0, margin: 0, pe: 0 });
+    let rafId = 0;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const g = easeOutCubic(Math.min(1, Math.max(0, elapsed / 800)));
+      const m = easeOutCubic(Math.min(1, Math.max(0, (elapsed - 120) / 850)));
+      const p = easeOutCubic(Math.min(1, Math.max(0, (elapsed - 240) / 900)));
+
+      setProgress({ growth: g, margin: m, pe: p });
+
+      if (elapsed < 1140) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        completedKeyRef.current = dataKey;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [dataKey]);
+
+  const formatAnimatedPct = (raw: string, val: number | null, p: number) => {
+    if (val === null) return 'N/A';
+    if (p >= 1) return raw;
+    const match = raw.match(/\.(\d+)/);
+    const decimals = match ? match[1].length : 2;
+    const current = val * p;
+    const sign = raw.trim().startsWith('+') && current > 0 ? '+' : '';
+    return `${sign}${current.toFixed(decimals)}%`;
+  };
+
+  const formatAnimatedPe = (raw: string, val: number | null, p: number) => {
+    if (val === null || val <= 0) return 'N/A';
+    if (p >= 1) return raw.toLowerCase().endsWith('x') ? raw : `${raw}x`;
+    const match = raw.match(/\.(\d+)/);
+    const decimals = match ? match[1].length : 2;
+    return `${(val * p).toFixed(decimals)}x`;
+  };
+
+  const growthColor = (v: number | null) =>
+    v === null ? 'text-zinc-400' : v > 0 ? 'text-[#00ff00]' : v < 0 ? 'text-[#ff4444]' : 'text-zinc-200';
+
+  const marginColor = (v: number | null) =>
+    v === null ? 'text-zinc-400' : v > 0 ? 'text-[#00ff00]' : v < 0 ? 'text-[#ff4444]' : 'text-zinc-200';
+
+  const minMarginScale = Math.min(0, grossVal ?? 0, operVal ?? 0);
+  const maxMarginScale = Math.max(100, grossVal ?? 0, operVal ?? 0);
+  const marginSpan = maxMarginScale - minMarginScale || 100;
+  const zeroPct = ((0 - minMarginScale) / marginSpan) * 100;
+
+  const getMarginBarStyle = (v: number | null, p: number) => {
+    if (v === null || v === 0) return null;
+    const animatedVal = v * p;
+    const widthPct = (Math.abs(animatedVal) / marginSpan) * 100;
+    if (animatedVal > 0) {
+      return { left: `${zeroPct}%`, width: `${Math.min(100 - zeroPct, widthPct)}%` };
+    }
+    return { left: `${Math.max(0, zeroPct - widthPct)}%`, width: `${Math.min(zeroPct, widthPct)}%` };
+  };
+
+  const grossBarStyle = getMarginBarStyle(grossVal, progress.margin);
+  const operBarStyle = getMarginBarStyle(operVal, progress.margin);
+
+  const isNegativePe = (peVal !== null && peVal < 0) || peRaw.toUpperCase() === 'N/M';
+  const isValidPositivePe = peVal !== null && peVal > 0;
+  const targetPePct = isValidPositivePe ? Math.min(100, Math.max(0, (peVal! / 50) * 100)) : 0;
+  const peMarkerPct = targetPePct * progress.pe;
+  const peDisplay = isNegativePe
+    ? 'N/M'
+    : isValidPositivePe
+      ? formatAnimatedPe(peRaw, peVal, progress.pe)
+      : 'N/A';
+
+  const growthTooltip =
+    'Unusually high growth can result from a low comparison-period base, acquisitions, or other unusual events.';
+
+  return (
+    <div className="space-y-2.5">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
+        {heading}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {/* A. YOY GROWTH CARD */}
+        <div
+          className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col justify-between gap-2.5"
+          title={growthTooltip}
+        >
+          <div className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-400">
+            YOY GROWTH
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-xs text-zinc-400 mb-0.5">Revenue (YoY)</div>
+              <div className={`text-lg font-bold font-mono tabular-nums ${growthColor(revVal)}`}>
+                {formatAnimatedPct(revRaw, revVal, progress.growth)}
+              </div>
+            </div>
+            <div className="border-l border-[#2a2a2a] pl-3">
+              <div className="text-xs text-zinc-400 mb-0.5">Earnings (YoY)</div>
+              <div className={`text-lg font-bold font-mono tabular-nums ${growthColor(earnVal)}`}>
+                {formatAnimatedPct(earnRaw, earnVal, progress.growth)}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* B. MARGIN EFFICIENCY CARD */}
+        <div className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-400">
+              MARGIN EFFICIENCY
+            </span>
+            <span className="text-xs font-mono tabular-nums">
+              <span className={`font-bold ${marginColor(grossVal)}`}>
+                {formatAnimatedPct(grossRaw, grossVal, progress.margin)}
+              </span>
+              <span className="text-zinc-500 mx-1">/</span>
+              <span className={`font-bold ${marginColor(operVal)}`}>
+                {formatAnimatedPct(operRaw, operVal, progress.margin)}
+              </span>
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {/* Gross Margin Track */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 w-16 shrink-0">GROSS</span>
+              <div className="h-2 flex-1 rounded-xs bg-zinc-900 relative overflow-hidden">
+                <div
+                  className="absolute top-0 bottom-0 w-px bg-zinc-500 z-10"
+                  style={{ left: `${zeroPct}%` }}
+                />
+                {grossBarStyle && (
+                  <div
+                    className={`h-full absolute top-0 ${grossVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
+                    style={grossBarStyle}
+                  />
+                )}
+              </div>
+            </div>
+            {/* Operating Margin Track */}
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono text-zinc-400 w-16 shrink-0">OPERATING</span>
+              <div className="h-2 flex-1 rounded-xs bg-zinc-900 relative overflow-hidden">
+                <div
+                  className="absolute top-0 bottom-0 w-px bg-zinc-500 z-10"
+                  style={{ left: `${zeroPct}%` }}
+                />
+                {operBarStyle && (
+                  <div
+                    className={`h-full absolute top-0 ${operVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
+                    style={operBarStyle}
+                  />
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* C. FORWARD P/E CARD */}
+        <div className="md:col-span-2 p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-400">
+              FORWARD P/E
+            </div>
+            <div
+              className={`text-xl font-bold font-mono tabular-nums ${
+                isNegativePe
+                  ? 'text-[#ff4444]'
+                  : isValidPositivePe
+                    ? 'text-zinc-100'
+                    : 'text-zinc-400'
+              }`}
+            >
+              {peDisplay}
+            </div>
+          </div>
+          {isNegativePe ? (
+            <div className="flex-1 max-w-md rounded border border-[#ff4444]/30 bg-[#ff4444]/10 px-3 py-2 text-xs text-[#ff4444]">
+              Forward earnings are negative. A conventional P/E valuation comparison is not meaningful.
+            </div>
+          ) : isValidPositivePe ? (
+            <div className="flex-1 max-w-sm space-y-1">
+              <div className="h-2 w-full rounded-xs bg-zinc-900 relative overflow-hidden">
+                <div className="h-full w-full bg-gradient-to-r from-[#00ff00]/45 via-[#ff9900]/45 to-[#ff4444]/45" />
+                <div
+                  className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-white shadow-[0_0_6px_#fff]"
+                  style={{ left: `${peMarkerPct}%` }}
+                />
+              </div>
+              <div className="flex justify-between text-xs font-mono text-zinc-400">
+                <span>0x</span>
+                <span>25x</span>
+                <span>50x+</span>
+              </div>
+            </div>
+          ) : (
+            <div className="text-xs font-mono text-zinc-500">
+              Valuation scale unavailable
+            </div>
+          )}
+        </div>
+      </div>
+
+      {extraItems.length > 0 && (
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {extraItems.map((cleaned, lIdx) => (
+            <li
+              key={lIdx}
+              className="px-3 py-2 rounded bg-zinc-900/25 border border-[#222] text-xs text-zinc-300"
+            >
+              {cleaned}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+};
+
+interface RatingBreakdownRow {
+  period: string;
+  strongBuy: number | string;
+  buy: number | string;
+  hold: number | string;
+  sell: number | string;
+  strongSell: number | string;
+}
+
+const RATING_CATEGORIES = [
+  { key: 'strongBuy' as const, label: 'STRONG BUY', barClass: 'bg-[#00ff00]', textClass: 'text-[#00ff00]' },
+  { key: 'buy' as const, label: 'BUY', barClass: 'bg-[#00ff00]/65', textClass: 'text-[#00ff00]' },
+  { key: 'hold' as const, label: 'HOLD', barClass: 'bg-[#ff9900]', textClass: 'text-[#ff9900]' },
+  { key: 'sell' as const, label: 'SELL', barClass: 'bg-[#ff4444]/70', textClass: 'text-[#ff4444]' },
+  { key: 'strongSell' as const, label: 'STRONG SELL', barClass: 'bg-[#ff4444]', textClass: 'text-[#ff4444]' },
+];
+
+const formatPeriodLabel = (period: string): string => {
+  const p = period.trim().toLowerCase();
+  if (p === '0m') return 'CURRENT';
+  if (p === '-1m') return '1 MONTH AGO';
+  const match = p.match(/^-(\d+)m$/);
+  if (match) return `${match[1]} MONTHS AGO`;
+  return period.trim().toUpperCase();
+};
+
+const RatingBreakdownSection: React.FC<{ heading: string; tableRows: RatingBreakdownRow[] }> = ({
+  heading,
+  tableRows,
+}) => {
+  const rows = tableRows.slice(0, 3);
+  const dataKey = rows
+    .map((r) => `${r.period}:${r.strongBuy}:${r.buy}:${r.hold}:${r.sell}:${r.strongSell}`)
+    .join('|');
+  const completedKeyRef = React.useRef<string>('');
+  const [catProgress, setCatProgress] = React.useState<number[]>(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return prefersReduced ? [1, 1, 1, 1, 1] : [0, 0, 0, 0, 0];
+  });
+
+  React.useEffect(() => {
+    if (rows.length === 0) return;
+    if (completedKeyRef.current === dataKey) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      completedKeyRef.current = dataKey;
+      setCatProgress([1, 1, 1, 1, 1]);
+      return;
+    }
+
+    setCatProgress([0, 0, 0, 0, 0]);
+    let rafId = 0;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+    const staggerMs = 70;
+    const durationMs = 800;
+    const totalMs = staggerMs * 4 + durationMs;
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const next = [0, 1, 2, 3, 4].map((idx) =>
+        easeOutCubic(Math.min(1, Math.max(0, (elapsed - idx * staggerMs) / durationMs)))
+      );
+      setCatProgress(next);
+
+      if (elapsed < totalMs) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        completedKeyRef.current = dataKey;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [dataKey, rows.length]);
+
+  return (
+    <div className="space-y-3">
+      <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
+        {heading}
+      </div>
+
+      {rows.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {rows.map((row, rIdx) => {
+            const counts = {
+              strongBuy: Number(row.strongBuy) || 0,
+              buy: Number(row.buy) || 0,
+              hold: Number(row.hold) || 0,
+              sell: Number(row.sell) || 0,
+              strongSell: Number(row.strongSell) || 0,
+            };
+            const total =
+              counts.strongBuy + counts.buy + counts.hold + counts.sell + counts.strongSell;
+
+            return (
+              <div
+                key={rIdx}
+                className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col gap-3"
+              >
+                {/* Card Header */}
+                <div className="border-b border-[#2a2a2a] pb-2">
+                  <span className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-200">
+                    {formatPeriodLabel(row.period)}
+                  </span>
+                </div>
+
+                {/* Analyst Total */}
+                <div className="flex items-baseline gap-2">
+                  <span className="text-xl font-bold font-mono tabular-nums text-zinc-100 leading-none">
+                    {total}
+                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                    {total === 1 ? 'ANALYST' : 'ANALYSTS'}
+                  </span>
+                </div>
+
+                {/* Rating Categories */}
+                <div className="space-y-2">
+                  {RATING_CATEGORIES.map((cat, cIdx) => {
+                    const count = counts[cat.key];
+                    const p = catProgress[cIdx] ?? 1;
+                    const pct = total > 0 ? (count / total) * 100 * p : 0;
+                    const displayCount = p >= 1 ? count : Math.round(count * p);
+
+                    return (
+                      <div key={cat.key} className="space-y-1">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-xs font-medium text-zinc-300 uppercase tracking-wide">
+                            {cat.label}
+                          </span>
+                          <span
+                            className={`text-sm font-bold font-mono tabular-nums ${
+                              count > 0 ? cat.textClass : 'text-zinc-400'
+                            }`}
+                          >
+                            {displayCount}
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
+                          {count > 0 && (
+                            <div
+                              style={{ width: `${pct}%` }}
+                              className={`h-full ${cat.barClass}`}
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="text-zinc-400 text-xs italic">No breakdown trend data available.</div>
+      )}
+    </div>
+  );
+};
+
 export function parseMetricPair(line: string): MetricItem[] {
   // Line format e.g.:
   // "  LAST PRICE   : $355.58 (+1.23 / +0.35%)"
@@ -657,143 +1092,83 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
         }
 
         if (sec.type === 'table') {
-          const ratingCategories = [
-            { key: 'strongBuy' as const, label: 'STRONG BUY', barClass: 'bg-[#00ff00]', textClass: 'text-[#00ff00]' },
-            { key: 'buy' as const, label: 'BUY', barClass: 'bg-[#00ff00]/65', textClass: 'text-[#00ff00]' },
-            { key: 'hold' as const, label: 'HOLD', barClass: 'bg-[#ff9900]', textClass: 'text-[#ff9900]' },
-            { key: 'sell' as const, label: 'SELL', barClass: 'bg-[#ff4444]/70', textClass: 'text-[#ff4444]' },
-            { key: 'strongSell' as const, label: 'STRONG SELL', barClass: 'bg-[#ff4444]', textClass: 'text-[#ff4444]' },
-          ];
-
-          const formatPeriodLabel = (period: string): string => {
-            const p = period.trim().toLowerCase();
-            if (p === '0m') return 'CURRENT';
-            if (p === '-1m') return '1 MONTH AGO';
-            const match = p.match(/^-(\d+)m$/);
-            if (match) return `${match[1]} MONTHS AGO`;
-            return period.trim().toUpperCase();
-          };
-
           return (
-            <div key={sIdx} className="space-y-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
-                {sec.heading || 'RATING BREAKDOWN (BY PERIOD)'}
-              </div>
-
-              {tableRows.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {tableRows.slice(0, 3).map((row, rIdx) => {
-                    const counts = {
-                      strongBuy: Number(row.strongBuy) || 0,
-                      buy: Number(row.buy) || 0,
-                      hold: Number(row.hold) || 0,
-                      sell: Number(row.sell) || 0,
-                      strongSell: Number(row.strongSell) || 0,
-                    };
-                    const total =
-                      counts.strongBuy + counts.buy + counts.hold + counts.sell + counts.strongSell;
-
-                    return (
-                      <div
-                        key={rIdx}
-                        className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col gap-3"
-                      >
-                        {/* Card Header */}
-                        <div className="border-b border-[#2a2a2a] pb-2">
-                          <span className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-200">
-                            {formatPeriodLabel(row.period)}
-                          </span>
-                        </div>
-
-                        {/* Analyst Total */}
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-xl font-bold font-mono tabular-nums text-zinc-100 leading-none">
-                            {total}
-                          </span>
-                          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                            {total === 1 ? 'ANALYST' : 'ANALYSTS'}
-                          </span>
-                        </div>
-
-                        {/* Rating Categories */}
-                        <div className="space-y-2">
-                          {ratingCategories.map((cat) => {
-                            const count = counts[cat.key];
-                            const pct = total > 0 ? (count / total) * 100 : 0;
-
-                            return (
-                              <div key={cat.key} className="space-y-1">
-                                <div className="flex items-baseline justify-between gap-2">
-                                  <span className="text-xs font-medium text-zinc-300 uppercase tracking-wide">
-                                    {cat.label}
-                                  </span>
-                                  <span
-                                    className={`text-sm font-bold font-mono tabular-nums ${
-                                      count > 0 ? cat.textClass : 'text-zinc-400'
-                                    }`}
-                                  >
-                                    {count}
-                                  </span>
-                                </div>
-                                <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
-                                  {count > 0 && (
-                                    <div
-                                      style={{ width: `${pct}%` }}
-                                      className={`h-full ${cat.barClass}`}
-                                    />
-                                  )}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="text-zinc-400 text-xs italic">No breakdown trend data available.</div>
-              )}
-            </div>
+            <RatingBreakdownSection
+              key={sIdx}
+              heading={sec.heading || 'RATING BREAKDOWN (BY PERIOD)'}
+              tableRows={tableRows}
+            />
           );
         }
 
         if (sec.type === 'drivers' && sec.listItems) {
+          const parseNum = (s: string): number | null => {
+            const cleaned = s.replace(/[%x,\s]/g, '');
+            if (!cleaned || cleaned === 'N/A' || cleaned === '--' || cleaned === '-') return null;
+            const n = Number(cleaned);
+            return Number.isFinite(n) ? n : null;
+          };
+
+          let revRaw = 'N/A';
+          let revVal: number | null = null;
+          let earnRaw = 'N/A';
+          let earnVal: number | null = null;
+          let grossRaw = 'N/A';
+          let grossVal: number | null = null;
+          let operRaw = 'N/A';
+          let operVal: number | null = null;
+          let peRaw = 'N/A';
+          let peVal: number | null = null;
+          const extraItems: string[] = [];
+
+          for (const item of sec.listItems) {
+            const cleaned = item.startsWith('•') ? item.slice(1).trim() : item;
+            const colonIdx = cleaned.indexOf(':');
+            if (colonIdx === -1) {
+              if (cleaned) extraItems.push(cleaned);
+              continue;
+            }
+            const label = cleaned.slice(0, colonIdx).trim().toLowerCase();
+            const val = cleaned.slice(colonIdx + 1).trim();
+
+            if (label.includes('revenue growth')) {
+              revRaw = val || 'N/A';
+              revVal = parseNum(val);
+            } else if (label.includes('earnings growth')) {
+              earnRaw = val || 'N/A';
+              earnVal = parseNum(val);
+            } else if (label.includes('gross') && label.includes('margin')) {
+              const parts = val.split('/').map((p) => p.trim());
+              grossRaw = parts[0] || 'N/A';
+              grossVal = parseNum(grossRaw);
+              if (parts[1] !== undefined) {
+                operRaw = parts[1] || 'N/A';
+                operVal = parseNum(operRaw);
+              }
+            } else if (label.includes('forward p/e')) {
+              peRaw = val || 'N/A';
+              peVal = parseNum(val);
+            } else {
+              extraItems.push(cleaned);
+            }
+          }
+
           return (
-            <div key={sIdx} className="space-y-2.5">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900] border-b border-[#2e2e2e] pb-1">
-                {sec.heading}
-              </div>
-              <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                {sec.listItems.map((item, lIdx) => {
-                  const cleaned = item.startsWith('•') ? item.slice(1).trim() : item;
-                  const colonIdx = cleaned.indexOf(':');
-                  if (colonIdx !== -1) {
-                    const label = cleaned.slice(0, colonIdx).trim();
-                    const val = cleaned.slice(colonIdx + 1).trim();
-                    return (
-                      <li
-                        key={lIdx}
-                        className="flex items-baseline justify-between gap-4 px-3 py-2 rounded bg-zinc-900/25 border border-[#222] text-xs"
-                      >
-                        <span className="text-zinc-400 font-medium">{label}</span>
-                        <span className="text-zinc-100 font-semibold tabular-nums font-mono text-right">
-                          {val}
-                        </span>
-                      </li>
-                    );
-                  }
-                  return (
-                    <li
-                      key={lIdx}
-                      className="px-3 py-2 rounded bg-zinc-900/25 border border-[#222] text-xs text-zinc-300"
-                    >
-                      {cleaned}
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
+            <KeyFundamentalDriversCards
+              key={sIdx}
+              heading={sec.heading || 'KEY FUNDAMENTAL DRIVERS'}
+              revRaw={revRaw}
+              revVal={revVal}
+              earnRaw={earnRaw}
+              earnVal={earnVal}
+              grossRaw={grossRaw}
+              grossVal={grossVal}
+              operRaw={operRaw}
+              operVal={operVal}
+              peRaw={peRaw}
+              peVal={peVal}
+              extraItems={extraItems}
+            />
           );
         }
 
