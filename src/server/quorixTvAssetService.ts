@@ -1197,13 +1197,11 @@ export async function getQuorixTvVideoAssets(
     status = cached.status;
     message = cached.message;
   } else {
-    const transcript = await fetchYouTubeTranscript(videoId);
-    if (transcript) {
-      // Deterministic transcript extraction: explicit 3-5 letter tickers and crypto aliases to avoid 2-letter noise
-      const detCandidates = extractCandidateEntities(transcript.slice(0, 4000)).filter(
-        (c) => /^[A-Z]{3,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
-      );
-      transcriptAssets = await resolveCandidates(detCandidates, 'MENTIONED');
+    const transcriptSegments = await fetchYouTubeTranscriptSegments(videoId);
+    if (transcriptSegments.length > 0) {
+      const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
+      const evidenceRecords = await selectTranscriptAssetEvidence(transcriptSegments, existingSymbols);
+      transcriptAssets = evidenceRecords.map((r) => r.asset);
       identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
     } else {
       const captionSegments = await fetchYouTubeCaptionSegments(videoId);

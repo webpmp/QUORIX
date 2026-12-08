@@ -173,6 +173,47 @@ MSFT cloud revenue beat expectations.
     'Company name Philip Morris should remain supported'
   );
 
+  // 13. ELON / MAIN false-positive protections (including ALL-CAPS transcripts like wbTKq0K2Rc4)
+  const elonMainTranscript = [
+    { startSeconds: 10, text: 'ELON MUSK TESTIFIED ABOUT THE MAIN REASON FOR THE DELAY.' },
+    { startSeconds: 20, text: 'Mainly, the main issue was supply chain timing.' },
+  ];
+  const elonMainEvidence = await selectTranscriptAssetEvidence(elonMainTranscript, new Set(), mockResolver);
+  assert.equal(
+    elonMainEvidence.some((e) => e.asset.symbol === 'ELON'),
+    false,
+    'Elon Musk mention without security context should not extract ELON'
+  );
+  assert.equal(
+    elonMainEvidence.some((e) => e.asset.symbol === 'MAIN'),
+    false,
+    'Ordinary word MAIN/main should not extract MAIN'
+  );
+
+  const explicitElonMain = [
+    { startSeconds: 10, text: 'Traders are watching $ELON token and Main Street Capital ($MAIN) dividend.' },
+  ];
+  const explicitEvidence = await selectTranscriptAssetEvidence(
+    explicitElonMain,
+    new Set(),
+    async (candidate, relevance) => {
+      const upper = candidate.trim().toUpperCase();
+      if (upper === 'ELON') return { symbol: 'ELON', name: 'Dogelon Mars', category: 'CRYPTO', relevance };
+      if (upper === 'MAIN' || candidate.toLowerCase().includes('main street capital')) {
+        return { symbol: 'MAIN', name: 'Main Street Capital', category: 'STOCK', relevance };
+      }
+      return null;
+    }
+  );
+  assert.ok(
+    explicitEvidence.some((e) => e.asset.symbol === 'ELON'),
+    'Explicit $ELON crypto reference should be accepted'
+  );
+  assert.ok(
+    explicitEvidence.some((e) => e.asset.symbol === 'MAIN'),
+    'Explicit $MAIN / Main Street Capital reference should be accepted'
+  );
+
   console.log('All QUORIX TV caption fallback tests passed.');
 }
 
