@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import {
+  extractCandidateEntities,
+  parseCaptionPayload,
+  selectTranscriptAssetEvidence,
+  type IdentifiedAssetRaw,
+  type EntityResolverFn,
+} from '../src/server/quorixTvAssetService.js';
+
+const MOCK_UNIVERSE: Record<string, IdentifiedAssetRaw> = {
+  NVDA: { symbol: 'NVDA', name: 'NVIDIA Corporation', category: 'STOCK', relevance: 'MENTIONED' },
+  ET: { symbol: 'ET', name: 'Energy Transfer LP', category: 'STOCK', relevance: 'MENTIONED' },
+  AAPL: { symbol: 'AAPL', name: 'Apple Inc.', category: 'STOCK', relevance: 'MENTIONED' },
+  MSFT: { symbol: 'MSFT', name: 'Microsoft Corporation', category: 'STOCK', relevance: 'MENTIONED' },
+};
+
+const mockResolver: EntityResolverFn = async (candidate, relevance) => {
+  const upper = candidate.trim().toUpperCase();
+  if (MOCK_UNIVERSE[upper]) {
+    return { ...MOCK_UNIVERSE[upper], relevance };
+  }
+  const lower = candidate.trim().toLowerCase();
+  if (lower.includes('energy transfer')) {
+    return { ...MOCK_UNIVERSE.ET, relevance };
+  }
+  if (lower.includes('nvidia')) {
+    return { ...MOCK_UNIVERSE.NVDA, relevance };
+  }
+  return null;
+};
+
+async function runTests() {
+  // 1 & 2. Parse manually supplied XML captions
+  const xmlPayload = `<?xml version="1.0" encoding="utf-8" ?>
+    <transcript>
+      <text start="12.5" dur="4.0">NVDA shares are rallying today ahead of earnings.</text>
+      <text start="25.0" dur="3.5">We are also watching Energy Transfer stock for pipeline yield.</text>
+    </transcript>`;
+  const xmlSegments = parseCaptionPayload(xmlPayload);
+  assert.equal(xmlSegments.length, 2, 'Should parse 2 XML caption segments');
+  assert.equal(xmlSegments[0].startSeconds, 12.5);
+
+  // 3. Parse automatically generated JSON3 captions
+  const json3Payload = JSON.stringify({
+    events: [
+      { tStartMs: 5000, segs: [{ utf8: 'Welcome back at 9:30 AM ET.' }] },
+      { tStartMs: 15000, segs: [{ utf8: 'NVDA and AAPL are leading the market.' }] },
+    ],
+  });
+  const json3Segments = parseCaptionPayload(json3Payload);
+  assert.equal(json3Segments.length, 2, 'Should parse 2 JSON3 caption segments');
+  assert.equal(json3Segments[0].startSeconds, 5);
+
+  // 4. Parse WebVTT captions & handle empty/malformed payloads gracefully
+  const vttPayload = `WEBVTT
+
+00:00:10.000 --> 00:00:14.000
+MSFT cloud revenue beat expectations.
+`;
+  const vttSegments = parseCaptionPayload(vttPayload);
+  assert.equal(vttSegments.length, 1, 'Should parse 1 WebVTT caption segment');
+  assert.equal(vttSegments[0].startSeconds, 10);
+  assert.deepEqual(parseCaptionPayload(''), [], 'Empty payload returns []');
+  assert.deepEqual(parseCaptionPayload('{invalid json'), [], 'Malformed payload returns []');
+
+  // 5, 6, 7, 8, 9. Extract NVDA & Energy Transfer (ET), reject Eastern Time (ET) & ordinary words, deduplicate
+  const mixedSegments = [
+    { startSeconds: 10, text: 'Good morning, markets open at 9:30 AM ET and 6:30 AM PT.' },
+    { startSeconds: 20, text: 'ALL investors CAN see NOW that FOR the BIG move, $NVDA stock is leading.' },
+    { startSeconds: 30, text: 'Energy Transfer LP (NYSE: ET) shares are up 2% on strong volume.' },
+    { startSeconds: 40, text: '$NVDA continues to gain, and $NVDA volume is surging.' },
+  ];
+
+  const evidence = await selectTranscriptAssetEvidence(mixedSegments, new Set(), mockResolver);
+  const symbols = evidence.map((e) => e.asset.symbol);
+  assert.ok(symbols.includes('NVDA'), 'Should identify NVDA from caption');
+  assert.ok(symbols.includes('ET'), 'Should identify ET from Energy Transfer in securities context');
+  assert.equal(
+    symbols.filter((s) => s === 'NVDA').length,
+    1,
+    'Should not create duplicate entries for repeated NVDA mentions'
+  );
+
+  // 7. Pure Eastern Time reference must NOT identify ET
+  const etOnlySegments = [
+    { startSeconds: 5, text: 'Join us live at 4:00 PM ET for the closing bell.' },
+  ];
+  const etOnlyEvidence = await selectTranscriptAssetEvidence(etOnlySegments, new Set(), mockResolver);
+  assert.equal(
+    etOnlyEvidence.some((e) => e.asset.symbol === 'ET'),
+    false,
+    'Should not identify ET from Eastern Time reference'
+  );
+
+  // 10. Incremental live-stream segment filtering
+  const liveBatch1 = mixedSegments.filter((s) => s.startSeconds <= 20);
+  const liveBatch2 = mixedSegments.filter((s) => s.startSeconds > 20);
+  const ev1 = await selectTranscriptAssetEvidence(liveBatch1, new Set(), mockResolver);
+  const existingAfterBatch1 = new Set(ev1.map((e) => e.asset.symbol));
+  const ev2 = await selectTranscriptAssetEvidence(liveBatch2, existingAfterBatch1, mockResolver);
+  assert.deepEqual(
+    ev1.map((e) => e.asset.symbol),
+    ['NVDA'],
+    'First live batch should identify NVDA'
+  );
+  assert.deepEqual(
+    ev2.map((e) => e.asset.symbol),
+    ['ET'],
+    'Second live batch should incrementally identify ET without duplicating NVDA'
+  );
+
+  // 11. Video isolation: separate calls with separate existingSymbols do not leak state
+  const videoA = await selectTranscriptAssetEvidence(
+    [{ startSeconds: 1, text: '$NVDA stock is up today.' }],
+    new Set(),
+    mockResolver
+  );
+  const videoB = await selectTranscriptAssetEvidence(
+    [{ startSeconds: 1, text: '$MSFT stock is up today.' }],
+    new Set(),
+    mockResolver
+  );
+  assert.deepEqual(videoA.map((e) => e.asset.symbol), ['NVDA']);
+  assert.deepEqual(videoB.map((e) => e.asset.symbol), ['MSFT']);
+
+  // 12. AM/PM time-period false-positive protections
+  assert.equal(
+    extractCandidateEntities('Live Market Coverage 8 AM - 3:30 PM ET', 'title').includes('AM'),
+    false,
+    '8 AM should not be extracted as ticker AM'
+  );
+  assert.equal(
+    extractCandidateEntities('Live Market Coverage 8 AM - 3:30 PM ET', 'title').includes('PM'),
+    false,
+    '3:30 PM should not be extracted as ticker PM'
+  );
+  assert.equal(
+    extractCandidateEntities('This morning and tomorrow afternoon broadcast schedule', 'title').length,
+    0,
+    'Morning/afternoon schedule references should not generate ticker candidates'
+  );
+  assert.equal(
+    extractCandidateEntities('I am going to check the pm session', 'title').length,
+    0,
+    'Ordinary lowercase am/pm should not be treated as securities'
+  );
+  assert.ok(
+    extractCandidateEntities('Antero Midstream ($AM) and Philip Morris ($PM) stock rally', 'title').includes('AM'),
+    'Explicit $AM in financial context should still be accepted'
+  );
+  assert.ok(
+    extractCandidateEntities('Antero Midstream ($AM) and Philip Morris ($PM) stock rally', 'title').includes('PM'),
+    'Explicit $PM in financial context should still be accepted'
+  );
+  for (const phrase of [
+    'this AM',
+    'this PM',
+    'AM market update',
+    'PM market update',
+    'stocks to watch this AM',
+    'PM earnings show',
+  ]) {
+    const extracted = extractCandidateEntities(phrase, 'title');
+    assert.equal(extracted.includes('AM'), false, `"${phrase}" should not extract AM`);
+    assert.equal(extracted.includes('PM'), false, `"${phrase}" should not extract PM`);
+  }
+  assert.ok(
+    extractCandidateEntities('Antero Midstream and Philip Morris report earnings', 'title').includes('Antero Midstream'),
+    'Company name Antero Midstream should remain supported'
+  );
+  assert.ok(
+    extractCandidateEntities('Antero Midstream and Philip Morris report earnings', 'title').includes('Philip Morris'),
+    'Company name Philip Morris should remain supported'
+  );
+
+  console.log('All QUORIX TV caption fallback tests passed.');
+}
+
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

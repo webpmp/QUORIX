@@ -71,6 +71,11 @@ const QUOTE_CACHE_TTL_MS = 60 * 1000; // 60 seconds
 
 const metadataCache = new Map<string, { data: YouTubeVideoMetadata; timestamp: number }>();
 const transcriptSegmentsCache = new Map<string, { segments: TranscriptSegment[]; timestamp: number }>();
+const captionSegmentsCache = new Map<
+  string,
+  { segments: TranscriptSegment[]; available: boolean; timestamp: number }
+>();
+const CAPTION_UNAVAILABLE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour negative cache
 const resolutionCache = new Map<string, { asset: IdentifiedAssetRaw | null; timestamp: number }>();
 const identificationCache = new Map<
   string,
@@ -321,6 +326,37 @@ function isTimezoneReference(text: string, matchIndex: number, matchText: string
   return false;
 }
 
+const TIME_PERIOD_ABBREVIATIONS = new Set(['AM', 'PM']);
+
+function isTimePeriodReference(
+  text: string,
+  matchIndex: number,
+  matchText: string,
+  sym: string,
+  isBareWord: boolean
+): boolean {
+  if (!TIME_PERIOD_ABBREVIATIONS.has(sym)) return false;
+  // Explicit $AM / $PM is always treated as a ticker
+  if (matchText.startsWith('$')) return false;
+
+  const before = text.slice(Math.max(0, matchIndex - 32), matchIndex);
+  const after = text.slice(matchIndex + matchText.length, matchIndex + matchText.length + 24);
+
+  // Preceded by clock time or range (e.g. "8 AM", "3:30 PM", "8:00 - 11:00 AM")
+  if (/(?:\d{1,2}(?::\d{2})?|noon|midnight|at|from|to|until|between)\s*[-–—]?\s*$/i.test(before)) {
+    return true;
+  }
+  // Followed by timezone abbreviation or schedule/time words (e.g. "AM ET", "PM EST", "AM show")
+  if (/^\s*(?:ET|EST|EDT|CT|CST|CDT|MT|MST|MDT|PT|PST|PDT|UTC|GMT|time|show|live|broadcast|session|bell|open|close)\b/i.test(after)) {
+    return true;
+  }
+  // Bare AM/PM is always treated as an ordinary time-period reference (use $AM/$PM or company name for the security)
+  if (isBareWord) {
+    return true;
+  }
+  return false;
+}
+
   // 1. Explicit $TICKER, (EXCHANGE: TICKER), (TICKER) in editorial text, or bare uppercase ticker in title
   const tickerRegex =
     source === 'title'
@@ -333,7 +369,8 @@ function isTimezoneReference(text: string, matchIndex: number, matchText: string
       sym &&
       !FALSE_POSITIVE_SYMBOLS.has(sym) &&
       !STOP_WORDS.has(sym.toLowerCase()) &&
-      !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3]))
+      !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3])) &&
+      !isTimePeriodReference(text, m.index, m[0], sym, Boolean(m[3]))
     ) {
       add(sym, 'explicit_ticker', m[0]);
     }
@@ -707,6 +744,194 @@ export async function fetchYouTubeTranscriptSegments(videoId: string): Promise<T
   }
 }
 
+export function parseCaptionPayload(raw: string): TranscriptSegment[] {
+  if (!raw || raw.length < 10) return [];
+  const trimmed = raw.trim();
+
+  // JSON3 format
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        events?: Array<{ tStartMs?: number; segs?: Array<{ utf8?: string }> }>;
+      };
+      if (Array.isArray(parsed.events)) {
+        const segments: TranscriptSegment[] = [];
+        for (const ev of parsed.events) {
+          if (!Array.isArray(ev.segs)) continue;
+          const text = ev.segs
+            .map((s) => s.utf8 || '')
+            .join(' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          if (text) {
+            segments.push({
+              text,
+              startSeconds: typeof ev.tStartMs === 'number' && Number.isFinite(ev.tStartMs) ? ev.tStartMs / 1000 : 0,
+            });
+          }
+        }
+        return segments;
+      }
+    } catch {
+      // Fall through to XML/VTT parsing
+    }
+  }
+
+  // WebVTT format
+  if (trimmed.startsWith('WEBVTT')) {
+    const segments: TranscriptSegment[] = [];
+    const blocks = trimmed.split(/\r?\n\r?\n+/);
+    for (const block of blocks) {
+      const lines = block.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const timeIdx = lines.findIndex((l) => l.includes('-->'));
+      if (timeIdx === -1) continue;
+      const timeMatch = lines[timeIdx].match(/^(?:(\d+):)?(\d{2}):(\d{2}(?:\.\d+)?)/);
+      let startSeconds = 0;
+      if (timeMatch) {
+        const hours = timeMatch[1] ? Number(timeMatch[1]) : 0;
+        const mins = Number(timeMatch[2]);
+        const secs = Number(timeMatch[3]);
+        startSeconds = hours * 3600 + mins * 60 + secs;
+      }
+      const text = lines
+        .slice(timeIdx + 1)
+        .join(' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (text) {
+        segments.push({ text, startSeconds: Number.isFinite(startSeconds) ? startSeconds : 0 });
+      }
+    }
+    return segments;
+  }
+
+  // XML (<p> / <text>) format
+  const segments: TranscriptSegment[] = [];
+  const tagRegex = /<(p|text)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(raw)) !== null) {
+    const attrs = match[2] || '';
+    const tMatch = attrs.match(/\bt="(\d+)"/);
+    const startMatch = attrs.match(/\bstart="([\d.]+)"/);
+    const startSeconds = tMatch
+      ? Number(tMatch[1]) / 1000
+      : startMatch
+      ? Number(startMatch[1])
+      : 0;
+    const cleaned = decodeXmlEntities(match[3].replace(/<[^>]+>/g, ' '))
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned) {
+      segments.push({ text: cleaned, startSeconds: Number.isFinite(startSeconds) ? startSeconds : 0 });
+    }
+  }
+  return segments;
+}
+
+export async function fetchYouTubeCaptionSegments(
+  videoId: string,
+  options?: { sinceSeconds?: number; forceRefresh?: boolean }
+): Promise<TranscriptSegment[]> {
+  if (!videoId || !/^[a-zA-Z0-9_-]{6,20}$/.test(videoId)) {
+    return [];
+  }
+
+  const now = Date.now();
+  const cached = captionSegmentsCache.get(videoId);
+  if (!options?.forceRefresh && cached) {
+    const ttl = cached.available ? METADATA_CACHE_TTL_MS : CAPTION_UNAVAILABLE_CACHE_TTL_MS;
+    if (now - cached.timestamp < ttl) {
+      if (!cached.available) return [];
+      return typeof options?.sinceSeconds === 'number'
+        ? cached.segments.filter((s) => s.startSeconds > options.sinceSeconds!)
+        : cached.segments;
+    }
+  }
+
+  try {
+    const playerRes = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20250101.00.00',
+          },
+        },
+        videoId,
+      }),
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!playerRes.ok) {
+      captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+      return [];
+    }
+
+    const playerData = (await playerRes.json()) as {
+      captions?: {
+        playerCaptionsTracklistRenderer?: {
+          captionTracks?: Array<{
+            baseUrl?: string;
+            languageCode?: string;
+            kind?: string;
+          }>;
+        };
+      };
+    };
+
+    const tracks = playerData?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+    if (!Array.isArray(tracks) || tracks.length === 0) {
+      captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+      return [];
+    }
+
+    const preferredTrack =
+      tracks.find((t) => t.languageCode?.startsWith('en') && t.kind !== 'asr') ||
+      tracks.find((t) => t.languageCode?.startsWith('en')) ||
+      tracks[0];
+
+    if (!preferredTrack?.baseUrl) {
+      captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+      return [];
+    }
+
+    const captionRes = await fetch(preferredTrack.baseUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!captionRes.ok) {
+      captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+      return [];
+    }
+
+    const payload = await captionRes.text();
+    const segments = parseCaptionPayload(payload);
+    if (segments.length === 0) {
+      captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+      return [];
+    }
+
+    captionSegmentsCache.set(videoId, { segments, available: true, timestamp: now });
+    return typeof options?.sinceSeconds === 'number'
+      ? segments.filter((s) => s.startSeconds > options.sinceSeconds!)
+      : segments;
+  } catch {
+    captionSegmentsCache.set(videoId, { segments: [], available: false, timestamp: now });
+    return [];
+  }
+}
+
 export async function fetchYouTubeTranscript(videoId: string): Promise<string | null> {
   const segments = await fetchYouTubeTranscriptSegments(videoId);
   if (segments.length === 0) return null;
@@ -770,14 +995,22 @@ export async function selectTranscriptAssetEvidence(
 
 export async function getQuorixTvProgressiveTranscriptAssets(
   videoId: string,
-  title: string
+  title: string,
+  options?: { sinceSeconds?: number; forceRefresh?: boolean }
 ): Promise<{ videoId: string; status: 'ok' | 'unavailable'; assets: ProgressiveTranscriptAsset[] }> {
   if (!videoId) return { videoId: '', status: 'unavailable', assets: [] };
 
-  const [meta, segments] = await Promise.all([
+  const [meta, transcriptSegments] = await Promise.all([
     fetchYouTubeVideoMetadata(videoId, title),
     fetchYouTubeTranscriptSegments(videoId),
   ]);
+
+  let segments = transcriptSegments;
+  if (segments.length === 0) {
+    segments = await fetchYouTubeCaptionSegments(videoId, options);
+  } else if (typeof options?.sinceSeconds === 'number') {
+    segments = segments.filter((s) => s.startSeconds > options.sinceSeconds!);
+  }
 
   if (segments.length === 0) {
     return { videoId, status: 'unavailable', assets: [] };
@@ -972,10 +1205,18 @@ export async function getQuorixTvVideoAssets(
       );
       transcriptAssets = await resolveCandidates(detCandidates, 'MENTIONED');
       identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
-    } else if (metadataAssets.length === 0) {
-      status = 'unavailable';
-      message = 'TRANSCRIPT UNAVAILABLE';
-      identificationCache.set(videoId, { status, assets: [], message, timestamp: now });
+    } else {
+      const captionSegments = await fetchYouTubeCaptionSegments(videoId);
+      if (captionSegments.length > 0) {
+        const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
+        const evidenceRecords = await selectTranscriptAssetEvidence(captionSegments, existingSymbols);
+        transcriptAssets = evidenceRecords.map((r) => r.asset);
+        identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
+      } else if (metadataAssets.length === 0) {
+        status = 'unavailable';
+        message = 'TRANSCRIPT UNAVAILABLE';
+        identificationCache.set(videoId, { status, assets: [], message, timestamp: now });
+      }
     }
   }
 
