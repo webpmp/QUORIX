@@ -34,6 +34,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
   const [failedAvatarIds, setFailedAvatarIds] = useState<Record<string, boolean>>({});
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const loadingLockRef = useRef<boolean>(false);
+  const hasUserScrolledRef = useRef<boolean>(false);
 
   const uniqueRelated = useMemo(() => {
     const seen = new Set<string>();
@@ -50,7 +51,16 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
     setVisibleCount(cols * 3);
     setLoadingMore(false);
     loadingLockRef.current = false;
+    hasUserScrolledRef.current = false;
   }, [broadcasterName, cols]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      hasUserScrolledRef.current = true;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    return () => window.removeEventListener('scroll', onScroll, { capture: true });
+  }, []);
 
   const hasMore = visibleCount < uniqueRelated.length;
 
@@ -61,7 +71,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
     const observer = new IntersectionObserver(
       (entries) => {
         const entry = entries[0];
-        if (!entry?.isIntersecting || loadingLockRef.current) return;
+        if (!entry?.isIntersecting || loadingLockRef.current || !hasUserScrolledRef.current) return;
         loadingLockRef.current = true;
         setLoadingMore(true);
         window.setTimeout(() => {

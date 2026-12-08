@@ -77,6 +77,7 @@ const captionSegmentsCache = new Map<
 >();
 const CAPTION_UNAVAILABLE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour negative cache
 const resolutionCache = new Map<string, { asset: IdentifiedAssetRaw | null; timestamp: number }>();
+const IDENTIFICATION_CACHE_VERSION = 'v2';
 const identificationCache = new Map<
   string,
   { status: 'ok' | 'unavailable' | 'error'; assets: IdentifiedAssetRaw[]; message?: string; timestamp: number }
@@ -1187,7 +1188,8 @@ export async function getQuorixTvVideoAssets(
   const metadataAssets = await identifyAssetsFromMetadata(meta);
 
   const now = Date.now();
-  const cached = identificationCache.get(videoId);
+  const cacheKey = `${videoId}:${IDENTIFICATION_CACHE_VERSION}`;
+  const cached = identificationCache.get(cacheKey);
   let transcriptAssets: IdentifiedAssetRaw[] = [];
   let status: 'ok' | 'unavailable' | 'error' = 'ok';
   let message: string | undefined;
@@ -1202,18 +1204,18 @@ export async function getQuorixTvVideoAssets(
       const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
       const evidenceRecords = await selectTranscriptAssetEvidence(transcriptSegments, existingSymbols);
       transcriptAssets = evidenceRecords.map((r) => r.asset);
-      identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
+      identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
     } else {
       const captionSegments = await fetchYouTubeCaptionSegments(videoId);
       if (captionSegments.length > 0) {
         const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
         const evidenceRecords = await selectTranscriptAssetEvidence(captionSegments, existingSymbols);
         transcriptAssets = evidenceRecords.map((r) => r.asset);
-        identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
+        identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
       } else if (metadataAssets.length === 0) {
         status = 'unavailable';
         message = 'TRANSCRIPT UNAVAILABLE';
-        identificationCache.set(videoId, { status, assets: [], message, timestamp: now });
+        identificationCache.set(cacheKey, { status, assets: [], message, timestamp: now });
       }
     }
   }
