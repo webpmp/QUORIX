@@ -958,6 +958,11 @@ export default function Workspace({
     });
   };
   const [playIntroOnSelect, setPlayIntroOnSelect] = useState<boolean>(true);
+  const [floatingQtvActive, setFloatingQtvActive] = useState<boolean>(false);
+  const tvHeroSlotRef = useRef<HTMLDivElement | null>(null);
+  const tvHeroOverlayRef = useRef<HTMLDivElement | null>(null);
+  const [tvHeroSlotRect, setTvHeroSlotRect] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [tvHeroHeight, setTvHeroHeight] = useState<number | null>(null);
   const hasPlayedTvIntroRef = useRef<boolean>(false);
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
   const [channelDropdownOpen, setChannelDropdownOpen] = useState<boolean>(false);
@@ -1160,7 +1165,7 @@ export default function Workspace({
     const observer = new ResizeObserver(updateHeight);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [activeScreen, newsHubTab, selectedTvVideo]);
+  }, [activeScreen, newsHubTab, selectedTvVideo, floatingQtvActive]);
 
   const fetchQuorixTvVideos = async (forceRefresh = false) => {
     if (quorixTvLoading) return;
@@ -1201,12 +1206,51 @@ export default function Workspace({
   };
 
   useEffect(() => {
-    if (activeScreen !== 'NEWS') {
+    if (activeScreen !== 'NEWS' && !floatingQtvActive) {
       setSelectedTvVideo(null);
       setNewsHubTab('LATEST');
       setSelectedChannelIndex(0);
     }
-  }, [activeScreen]);
+  }, [activeScreen, floatingQtvActive]);
+
+  useEffect(() => {
+    if (activeScreen !== 'NEWS' || newsHubTab !== 'TV' || !selectedTvVideo || floatingQtvActive) {
+      return;
+    }
+    const updatePosition = () => {
+      const slot = tvHeroSlotRef.current;
+      if (slot) {
+        const rect = slot.getBoundingClientRect();
+        setTvHeroSlotRect((prev) =>
+          prev && prev.top === rect.top && prev.left === rect.left && prev.width === rect.width
+            ? prev
+            : { top: rect.top, left: rect.left, width: rect.width }
+        );
+      }
+      const overlay = tvHeroOverlayRef.current;
+      if (overlay) {
+        const h = overlay.offsetHeight;
+        if (h > 0) {
+          setTvHeroHeight((prev) => (prev === h ? prev : h));
+        }
+      }
+    };
+    updatePosition();
+    const rafId = window.requestAnimationFrame(updatePosition);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePosition) : null;
+    if (ro) {
+      if (tvHeroSlotRef.current) ro.observe(tvHeroSlotRef.current);
+      if (tvHeroOverlayRef.current) ro.observe(tvHeroOverlayRef.current);
+    }
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [activeScreen, newsHubTab, selectedTvVideo, floatingQtvActive]);
 
   useEffect(() => {
     if (activeScreen === 'NEWS' && newsHubTab === 'TV' && quorixTvBroadcasters.length === 0 && !quorixTvLoading) {
@@ -3020,48 +3064,10 @@ export default function Workspace({
                   >
                     <div ref={heroContentRef} className="flow-root">
                       {selectedTvVideo ? (
-                        <QuorixTvHeroPlayer
-                          key={selectedTvVideo.videoId}
-                          video={selectedTvVideo}
-                          playIntro={playIntroOnSelect}
-                          initialTimeSeconds={
-                            tvPlaybackState?.videoId === selectedTvVideo.videoId
-                              ? tvPlaybackState.timeSeconds
-                              : undefined
-                          }
-                          initialPlaying={
-                            tvPlaybackState?.videoId === selectedTvVideo.videoId
-                              ? tvPlaybackState.isPlaying
-                              : true
-                          }
-                          onPlaybackStateChange={(videoId, timeSeconds, isPlaying) => {
-                            const next = { videoId, timeSeconds, isPlaying };
-                            setTvPlaybackState(next);
-                            try {
-                              sessionStorage.setItem(
-                                'quorix_tv_playback_state',
-                                JSON.stringify({ video: selectedTvVideo, timeSeconds, isPlaying })
-                              );
-                            } catch {
-                              // ignore storage errors
-                            }
-                          }}
-                          onNavigateGp={(sym) => {
-                            onSelectTicker?.(sym);
-                            onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
-                          }}
-                          onVideoPlaying={(videoId) => {
-                            if (selectedTvVideo?.videoId === videoId) {
-                              setPlayingTvVideoId(videoId);
-                            }
-                          }}
-                          onVideoWatched={markTvVideoWatched}
-                          onVideoEnded={() =>
-                            advanceToNextTvVideo(false, isFilteredMode ? filteredChannel?.videos : undefined)
-                          }
-                          onVideoError={() =>
-                            advanceToNextTvVideo(true, isFilteredMode ? filteredChannel?.videos : undefined)
-                          }
+                        <div
+                          ref={tvHeroSlotRef}
+                          style={tvHeroHeight ? { height: `${tvHeroHeight}px` } : undefined}
+                          className="w-full aspect-video"
                         />
                       ) : (
                         <NewsSentimentHero
@@ -3074,6 +3080,8 @@ export default function Workspace({
                           lastRefreshed={lastRefreshed}
                           tickerScreens={tickerSentimentScreens}
                           onNavigateGp={(sym) => {
+                            setPlayIntroOnSelect(false);
+                            setFloatingQtvActive(true);
                             onSelectTicker?.(sym);
                             onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
                           }}
@@ -4816,6 +4824,98 @@ export default function Workspace({
           }}
         />
       )}
+      {selectedTvVideo &&
+        (floatingQtvActive || (activeScreen === 'NEWS' && newsHubTab === 'TV')) && (() => {
+        const isFloatingQtv = floatingQtvActive;
+        const isFilteredMode = activeNewsHubFilterTickers.length > 0;
+        return (
+          <div
+            ref={tvHeroOverlayRef}
+            role={isFloatingQtv ? 'region' : undefined}
+            aria-label={isFloatingQtv ? 'Floating QUORIX TV player' : undefined}
+            style={
+              !isFloatingQtv && tvHeroSlotRect
+                ? { top: tvHeroSlotRect.top, left: tvHeroSlotRect.left, width: tvHeroSlotRect.width }
+                : !isFloatingQtv
+                  ? { visibility: 'hidden', pointerEvents: 'none' }
+                  : undefined
+            }
+            className={
+              isFloatingQtv
+                ? 'fixed bottom-5 right-5 z-50 w-[min(400px,calc(100vw-40px))] bg-[#050505] border border-[#262626] rounded shadow-2xl overflow-hidden'
+                : 'fixed z-30'
+            }
+          >
+            <QuorixTvHeroPlayer
+              key={selectedTvVideo.videoId}
+              video={selectedTvVideo}
+              playIntro={playIntroOnSelect}
+              floating={isFloatingQtv}
+              initialTimeSeconds={
+                tvPlaybackState?.videoId === selectedTvVideo.videoId
+                  ? tvPlaybackState.timeSeconds
+                  : undefined
+              }
+              initialPlaying={
+                tvPlaybackState?.videoId === selectedTvVideo.videoId
+                  ? tvPlaybackState.isPlaying
+                  : true
+              }
+              onPlaybackStateChange={(videoId, timeSeconds, isPlaying) => {
+                const next = { videoId, timeSeconds, isPlaying };
+                setTvPlaybackState(next);
+                try {
+                  sessionStorage.setItem(
+                    'quorix_tv_playback_state',
+                    JSON.stringify({ video: selectedTvVideo, timeSeconds, isPlaying })
+                  );
+                } catch {
+                  // ignore storage errors
+                }
+              }}
+              onNavigateGp={(sym) => {
+                setPlayIntroOnSelect(false);
+                setFloatingQtvActive(true);
+                onSelectTicker?.(sym);
+                onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
+              }}
+              onVideoPlaying={(videoId) => {
+                if (selectedTvVideo?.videoId === videoId) {
+                  setPlayingTvVideoId(videoId);
+                }
+              }}
+              onVideoWatched={markTvVideoWatched}
+              onVideoEnded={() => advanceToNextTvVideo(false)}
+              onVideoError={() => advanceToNextTvVideo(true)}
+            />
+            {isFloatingQtv && (
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-[#070707] border-t border-[#262626]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFloatingQtvActive(false);
+                    setPlayIntroOnSelect(false);
+                    setNewsHubTab('TV');
+                    onSelectScreen ? onSelectScreen('NEWS') : onExecuteCommand('NEWS');
+                  }}
+                  className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] transition-colors cursor-pointer"
+                >
+                  BACK TO QTV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFloatingQtvActive(false)}
+                  aria-label="Close floating player"
+                  title="Close"
+                  className="p-0.5 text-zinc-400 hover:text-white transition-colors cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
     </div>
   );
 }

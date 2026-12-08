@@ -72,6 +72,7 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 interface QuorixTvHeroPlayerProps {
   video: QuorixTvVideo;
   playIntro: boolean;
+  floating?: boolean;
   initialTimeSeconds?: number;
   initialPlaying?: boolean;
   onPlaybackStateChange?: (videoId: string, timeSeconds: number, isPlaying: boolean) => void;
@@ -87,6 +88,7 @@ const ASSET_PANEL_PREF_KEY = 'quorix_tv_asset_panel_open';
 export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   video,
   playIntro,
+  floating = false,
   initialTimeSeconds,
   initialPlaying = true,
   onPlaybackStateChange,
@@ -513,7 +515,14 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     }, 300);
   };
 
-  const showBlackCurtain = !youtubeError && (introActive || !youtubeReady || blackHoldActive || !hasStartedPlayingOnce);
+  const [wasFloating, setWasFloating] = useState<boolean>(floating);
+  const showBlackCurtain = !floating && !wasFloating && !youtubeError && (introActive || !youtubeReady || blackHoldActive || !hasStartedPlayingOnce);
+
+  useEffect(() => {
+    if (floating) {
+      setWasFloating(true);
+    }
+  }, [floating]);
 
   const [isPlayerPlaying, setIsPlayerPlaying] = useState<boolean>(initialPlaying);
   const [layoutSettled, setLayoutSettled] = useState<boolean>(false);
@@ -580,15 +589,19 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     };
   }, [layoutSettled, introActive, youtubeReady, youtubeError, isPlayerPlaying, video.videoId]);
 
-  const showSidebarToggle = !introActive && youtubeReady && !youtubeError;
+  const showSidebarToggle = !floating && !introActive && youtubeReady && !youtubeError;
   const hasQualifyingAssets = assetStatus === 'ok' && assets.length > 0;
   const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && hasQualifyingAssets;
 
   return (
     <div
-      className={`bg-[#070707] border border-[#262626] rounded overflow-hidden relative flex flex-col md:block transition-[padding] duration-500 ease-in-out ${
-        panelOpen ? 'md:pr-[220px] lg:pr-[240px]' : ''
-      }`}
+      className={
+        floating
+          ? 'bg-black overflow-hidden relative w-full'
+          : `bg-[#070707] border border-[#262626] rounded overflow-hidden relative flex flex-col md:block transition-[padding] duration-500 ease-in-out ${
+              panelOpen ? 'md:pr-[220px] lg:pr-[240px]' : ''
+            }`
+      }
     >
       <div
         className="relative aspect-video w-full bg-black group"

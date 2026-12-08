@@ -89,8 +89,21 @@ const FALSE_POSITIVE_SYMBOLS = new Set([
   'OLD', 'ONE', 'OUR', 'OUT', 'OWN', 'PUT', 'RAN', 'RED', 'RUN', 'SAW', 'SAY', 'SEC', 'SEE',
   'SET', 'SHE', 'THE', 'TOO', 'TOP', 'TWO', 'USE', 'WAR', 'WAS', 'WAY', 'WHO', 'WHY', 'WIN',
   'YES', 'YET', 'YOU', 'AI', 'UK', 'EU', 'USD', 'EUR', 'GBP', 'JPY', 'CNY', 'TV', 'LIVE',
-  'SP', 'NYSE', 'NASDAQ',
+  'SP', 'NYSE', 'NASDAQ', 'STAX',
 ]);
+
+const PRIVATE_COMPANY_NAMES_OR_TICKERS = new Set<string>([]);
+
+function isPrivateCompanyInstrument(candidate: string, symbol: string, name: string): boolean {
+  const c = candidate.trim().toLowerCase();
+  const s = symbol.trim().toLowerCase();
+  const n = name.trim().toLowerCase();
+  return (
+    PRIVATE_COMPANY_NAMES_OR_TICKERS.has(c) ||
+    PRIVATE_COMPANY_NAMES_OR_TICKERS.has(s) ||
+    PRIVATE_COMPANY_NAMES_OR_TICKERS.has(n)
+  );
+}
 
 const STOP_WORDS = new Set([
   'the', 'and', 'for', 'with', 'why', 'how', 'what', 'when', 'where', 'who', 'which',
@@ -228,6 +241,9 @@ const KNOWN_SINGLE_WORD_COMPANIES = new Set([
 
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
   spacex: 'Space Exploration Technologies',
+  cerebras: 'Cerebras Systems',
+  'cerebras systems': 'Cerebras Systems',
+  'cerebras systems inc.': 'Cerebras Systems',
   lilly: 'Eli Lilly',
   nvidias: 'Nvidia',
   teslas: 'Tesla',
@@ -460,6 +476,11 @@ export async function resolveEntityToInstrument(
         continue;
       }
 
+      const assetName = q.longname || q.shortname || sym;
+      if (qt === 'EQUITY' && isPrivateCompanyInstrument(trimmed, sym, assetName)) {
+        continue;
+      }
+
       const category: AssetCategory =
         qt === 'ETF'
           ? 'ETF'
@@ -490,7 +511,14 @@ async function resolveCandidates(
   candidates: string[],
   relevance: AssetRelevance
 ): Promise<IdentifiedAssetRaw[]> {
-  const resolved = await Promise.all(candidates.map((c) => resolveEntityToInstrument(c, relevance)));
+  const resolved = await Promise.all(
+    candidates.map((c) => {
+      const method: CandidateWithProvenance['method'] = /^[A-Z]{2,5}$/.test(c.trim())
+        ? 'explicit_ticker'
+        : 'company_name';
+      return resolveEntityToInstrument(c, relevance, method);
+    })
+  );
   const seen = new Set<string>();
   const out: IdentifiedAssetRaw[] = [];
   for (const item of resolved) {
@@ -894,9 +922,9 @@ export async function getQuorixTvVideoAssets(
   } else {
     const transcript = await fetchYouTubeTranscript(videoId);
     if (transcript) {
-      // Deterministic transcript extraction: explicit tickers and crypto aliases to avoid noise
+      // Deterministic transcript extraction: explicit 3-5 letter tickers and crypto aliases to avoid 2-letter noise
       const detCandidates = extractCandidateEntities(transcript.slice(0, 4000)).filter(
-        (c) => /^[A-Z]{2,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
+        (c) => /^[A-Z]{3,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
       );
       transcriptAssets = await resolveCandidates(detCandidates, 'MENTIONED');
       identificationCache.set(videoId, { status: 'ok', assets: transcriptAssets, timestamp: now });
