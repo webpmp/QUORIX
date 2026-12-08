@@ -1205,13 +1205,32 @@ export default function Workspace({
     }
   };
 
+  const prevActiveScreenRef = useRef(activeScreen);
+  const isTransitioningFromQtv =
+    prevActiveScreenRef.current === 'NEWS' &&
+    activeScreen !== 'NEWS' &&
+    newsHubTab === 'TV' &&
+    Boolean(selectedTvVideo) &&
+    !floatingQtvActive;
+  const effectiveFloatingQtvActive = floatingQtvActive || isTransitioningFromQtv;
+
   useEffect(() => {
-    if (activeScreen !== 'NEWS' && !floatingQtvActive) {
-      setSelectedTvVideo(null);
-      setNewsHubTab('LATEST');
-      setSelectedChannelIndex(0);
+    const wasNews = prevActiveScreenRef.current === 'NEWS';
+    prevActiveScreenRef.current = activeScreen;
+
+    if (activeScreen !== 'NEWS') {
+      if (wasNews && newsHubTab === 'TV' && selectedTvVideo && !floatingQtvActive) {
+        setPlayIntroOnSelect(false);
+        setFloatingQtvActive(true);
+        return;
+      }
+      if (!floatingQtvActive) {
+        setSelectedTvVideo(null);
+        setNewsHubTab('LATEST');
+        setSelectedChannelIndex(0);
+      }
     }
-  }, [activeScreen, floatingQtvActive]);
+  }, [activeScreen, floatingQtvActive, newsHubTab, selectedTvVideo]);
 
   useEffect(() => {
     if (activeScreen !== 'NEWS' || newsHubTab !== 'TV' || !selectedTvVideo || floatingQtvActive) {
@@ -4825,8 +4844,8 @@ export default function Workspace({
         />
       )}
       {selectedTvVideo &&
-        (floatingQtvActive || (activeScreen === 'NEWS' && newsHubTab === 'TV')) && (() => {
-        const isFloatingQtv = floatingQtvActive;
+        (effectiveFloatingQtvActive || (activeScreen === 'NEWS' && newsHubTab === 'TV')) && (() => {
+        const isFloatingQtv = effectiveFloatingQtvActive;
         const isFilteredMode = activeNewsHubFilterTickers.length > 0;
         return (
           <div
