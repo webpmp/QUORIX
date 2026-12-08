@@ -5,6 +5,7 @@ import express from "express";
 import path from "path";
 import { getQuorixTvVideos, getQuorixTvTickerVideos, getQuorixTvRelatedVideos, getQuorixTvChannelAvatarUrl } from "./src/server/quorixTvService";
 import { getQuorixTvVideoAssets, getQuorixTvTitleAssets, getQuorixTvProgressiveTranscriptAssets, fetchAssetQuoteAndSparkline, type AssetCategory } from "./src/server/quorixTvAssetService";
+import { loadAuditStore, runQuorixTvLibraryAudit } from "./src/server/quorixTvAuditService";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
@@ -4244,6 +4245,44 @@ app.get("/api/quorix-tv/assets/title", async (req, res) => {
   } catch (err) {
     console.error("[QUORIX TV] Error identifying title assets:", err);
     res.status(500).json({ success: false, status: "error", assets: [] });
+  }
+});
+
+// QUORIX TV: Audit summary, high-risk videos, and verification records
+app.get("/api/quorix-tv/audit", (req, res) => {
+  const store = loadAuditStore();
+  const records = Object.values(store.records);
+  const highRisk = records
+    .filter((r) => r.riskScore >= 40)
+    .sort((a, b) => b.riskScore - a.riskScore)
+    .slice(0, 25);
+  res.json({
+    success: true,
+    lastUpdatedAt: store.lastUpdatedAt,
+    totalAudited: records.length,
+    verifiedCount: records.filter((r) => r.status === "VERIFIED").length,
+    insufficientEvidenceCount: records.filter((r) => r.status === "INSUFFICIENT_EVIDENCE").length,
+    errorCount: records.filter((r) => r.status === "AUDIT_ERROR").length,
+    highRiskVideos: highRisk,
+    records: store.records,
+  });
+});
+
+// QUORIX TV: Trigger resumable historical library audit
+app.post("/api/quorix-tv/audit/run", async (req, res) => {
+  try {
+    const limit = typeof req.body?.limit === "number" ? req.body.limit : 25;
+    const force = req.body?.force === true;
+    const result = await runQuorixTvLibraryAudit({ limit, force });
+    res.json({
+      success: true,
+      totalInventory: result.totalInventory,
+      newlyAudited: result.newlyAudited,
+      totalAudited: result.totalAudited,
+    });
+  } catch (err) {
+    console.error("[QUORIX TV] Audit run failed:", err);
+    res.status(500).json({ success: false, error: "Audit run failed" });
   }
 });
 
