@@ -37,9 +37,12 @@ function renderInline(
   let match: RegExpExecArray | null;
   let partIdx = 0;
 
-  while ((match = tokenRe.exec(text)) !== null) {
+  // Pre-normalize nested-bracket link constructs like [[1]text](url) -> [text](url)
+  const normalizedText = text.replace(/\[\[(\d+)\]([^\]\n]+)\]\(([^)\s]+)\)/g, '[$2]($3)');
+
+  while ((match = tokenRe.exec(normalizedText)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(normalizedText.slice(lastIndex, match.index));
     }
 
     const key = `${keyPrefix}-${partIdx++}`;
@@ -128,8 +131,8 @@ function renderInline(
     lastIndex = tokenRe.lastIndex;
   }
 
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+  if (lastIndex < normalizedText.length) {
+    nodes.push(normalizedText.slice(lastIndex));
   }
 
   return nodes;

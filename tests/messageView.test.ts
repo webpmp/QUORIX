@@ -89,3 +89,20 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   assert.equal(standaloneHtml.includes('SOURCES (1)'), true);
   assert.equal(pairedHtml.includes('SOURCES (1)'), true);
 });
+
+test('MessageView pending state shows QI · WORKING with aria-live="polite"', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      question: {
+        id: 'q1',
+        role: 'user',
+        text: 'Explain CPI',
+        createdAt: '2026-12-08T19:00:00.000Z',
+      },
+      isPending: true,
+    })
+  );
+  assert.equal(html.includes('QI · WORKING'), true);
+  assert.equal(html.includes('aria-live="polite"'), true);
+  assert.equal(html.includes('ANALYSING SEC'), false);
+});

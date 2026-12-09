@@ -1,5 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { QiMarkdown } from './QiMarkdown';
 import { NewsResponse } from './NewsResponse';
 import { QiNewsPayload } from '../utils/qiNewsUtils';
@@ -21,8 +20,11 @@ export interface QIMessage {
   links?: QILink[];
   payload?: unknown;
   provider?: 'gemini' | 'local' | 'fallback';
+  modelId?: string;
   grounded?: boolean;
   limitReached?: boolean;
+  geminiUnavailable?: boolean;
+  noModelAvailable?: boolean;
   createdAt: string; // ISO UTC
 }
 
@@ -153,7 +155,20 @@ export const MessageView: React.FC<MessageViewProps> = ({
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [highlightedSource, setHighlightedSource] = useState<number | null>(null);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const safeLinks = useMemo(() => dedupeLinks(answer?.links), [answer?.links]);
+
+  useEffect(() => {
+    if (!isPending) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    const timer = setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPending]);
 
   const handleCitationClick = (index: number) => {
     setSourcesExpanded(true);
@@ -178,9 +193,17 @@ export const MessageView: React.FC<MessageViewProps> = ({
           QI
         </span>
         {isPending ? (
-          <div className="text-zinc-300 flex items-center space-x-2 py-1 text-[13px]">
-            <RefreshCw className="animate-spin text-[#3498db]" size={12} />
-            <span>AI TERMINAL ANALYSING SEC &amp; BOND ARBITRAGE FILINGS...</span>
+          <div
+            aria-live="polite"
+            className="text-zinc-400 flex items-center gap-1.5 py-1 text-xs font-bold uppercase tracking-wider"
+          >
+            <span>QI · WORKING</span>
+            <span className="inline-flex gap-0.5" aria-hidden="true">
+              <span className="animate-pulse">.</span>
+              <span className="animate-pulse">.</span>
+              <span className="animate-pulse">.</span>
+            </span>
+            {elapsedSec >= 3 && <span>· {elapsedSec}s</span>}
           </div>
         ) : answer ? (
           (answer.payload as QiNewsPayload | undefined)?.type === 'news' ? (
@@ -201,22 +224,28 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   {answer.text}
                 </div>
               )}
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
               {(() => {
                 const prov = answer.provider;
                 const hasSources = safeLinks.length > 0;
                 let label: string | null = null;
-                if (answer.limitReached && prov === 'local') {
-                  label = 'GEMINI LIMIT REACHED · LOCAL MODEL';
+                if (answer.noModelAvailable) {
+                  label = 'NO AI MODEL AVAILABLE';
+                } else if (answer.limitReached && prov === 'local') {
+                  label = answer.modelId ? `GEMINI LIMIT REACHED · LOCAL · ${answer.modelId}` : 'GEMINI LIMIT REACHED · LOCAL MODEL';
                 } else if (answer.limitReached && prov === 'fallback') {
                   label = 'GEMINI LIMIT REACHED';
+                } else if (answer.geminiUnavailable && prov === 'local') {
+                  label = answer.modelId ? `GEMINI UNAVAILABLE · LOCAL · ${answer.modelId}` : 'GEMINI UNAVAILABLE · LOCAL MODEL';
+                } else if (answer.geminiUnavailable && prov === 'fallback') {
+                  label = 'GEMINI UNAVAILABLE';
                 } else if (prov === 'local') {
-                  label = hasSources ? 'LOCAL MODEL' : 'LOCAL MODEL · NO LIVE WEB SOURCES';
+                  if (answer.modelId) {
+                    label = hasSources ? `LOCAL · ${answer.modelId}` : `LOCAL · ${answer.modelId} · NO LIVE WEB SOURCES`;
+                  } else {
+                    label = hasSources ? 'LOCAL MODEL' : 'LOCAL MODEL · NO LIVE WEB SOURCES';
+                  }
+                } else if (prov === 'gemini' && answer.modelId) {
+                  label = `GEMINI · ${answer.modelId}`;
                 }
                 if (!label) return null;
                 return (
@@ -225,6 +254,12 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   </div>
                 );
               })()}
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
             </>
           )
         ) : null}

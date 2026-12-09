@@ -65,6 +65,12 @@ export function validateNewsSummaryInput(body: any): { ok: true; data: NewsSumma
   return { ok: true, data: { ticker, topic: topic.trim(), items } };
 }
 
+const INTERPRETIVE_WORDS = [
+  'positive', 'negative', 'bullish', 'bearish', 'strong', 'weak',
+  'surge', 'plunge', 'rally', 'slump', 'momentum', 'indicating',
+  'suggests', 'signals',
+];
+
 export function validateNewsSummaryOutput(text: string, items: NewsSummaryItemInput[]): boolean {
   if (!text || typeof text !== 'string') return false;
   const trimmed = text.trim();
@@ -72,14 +78,24 @@ export function validateNewsSummaryOutput(text: string, items: NewsSummaryItemIn
   if (/[\r\n]/.test(trimmed)) return false;
   if (/https?:\/\/|www\./i.test(trimmed)) return false;
   if (/[*_`#]/.test(trimmed)) return false;
+  if (/no other stories are mentioned/i.test(trimmed)) return false;
 
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length > 60) return false;
 
+  const headlinesText = items.map((i) => i.headline).join(' ');
+  const headlinesLower = headlinesText.toLowerCase();
+
+  for (const w of INTERPRETIVE_WORDS) {
+    const re = new RegExp(`\\b${w}\\b`, 'i');
+    if (re.test(trimmed) && !re.test(headlinesLower)) {
+      return false;
+    }
+  }
+
   // Check that any numbers in the output appear in the headlines or match item/direct counts
   const directCount = items.filter((i) => i.relevance === 'direct').length;
   const allowedCounts = new Set([String(items.length), String(directCount)]);
-  const headlinesText = items.map((i) => i.headline).join(' ');
   const outputNumbers = trimmed.match(/\d+(?:\.\d+)?/g) || [];
   for (const num of outputNumbers) {
     if (!allowedCounts.has(num) && !headlinesText.includes(num)) {
@@ -107,6 +123,8 @@ export async function generateNewsSummary(
     cache?: Map<string, CacheEntry>;
     nowMs?: number;
     providerOverride?: string;
+    geminiModel?: string;
+    localModel?: string;
   }
 ): Promise<NewsSummaryResult> {
   const fallbackItems: QiNewsItem[] = data.items.map((i) => ({
@@ -151,6 +169,8 @@ export async function generateNewsSummary(
       },
       breaker: options?.breaker ?? new GeminiQuotaBreaker(),
       providerOverride: options?.providerOverride,
+      geminiModel: options?.geminiModel,
+      localModel: options?.localModel,
       wantGrounding: false,
       geminiSystem: NEWS_SUMMARY_SYSTEM_INSTRUCTION,
       localSystem: NEWS_SUMMARY_SYSTEM_INSTRUCTION,

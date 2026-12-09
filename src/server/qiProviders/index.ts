@@ -7,16 +7,40 @@ import {
 
 export type QiProviderId = 'gemini' | 'local';
 
+export const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
+export const GEMINI_FALLBACK_MODELS = (process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.8-flash')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+export function getGeminiThinkingLevel(
+  modelId: string,
+  purpose: 'answer' | 'summary' = 'answer'
+): 'LOW' | 'MEDIUM' | 'HIGH' | undefined {
+  if (!/^gemini-(?:2\.5|3|4)/i.test(modelId)) return undefined;
+  const raw =
+    purpose === 'summary'
+      ? process.env.GEMINI_THINKING_SUMMARY || 'LOW'
+      : process.env.GEMINI_THINKING_ANSWER || 'LOW';
+  const upper = raw.trim().toUpperCase();
+  if (upper === 'LOW' || upper === 'MEDIUM' || upper === 'HIGH') return upper;
+  return undefined;
+}
+
 export const LOCAL_SYSTEM_INSTRUCTION = [
   QI_SYSTEM_INSTRUCTION,
   'You have no live web access and no live market prices.',
   'Do not state current prices, dates, or recent events from memory.',
   'If the needed data was not provided in the prompt context, say plainly that you do not have live data.',
+  'Do not write a sources list, references section, or any URLs/links; cite only with [n] markers.',
+  'Policy interest rates (such as the Fed funds target rate) are not inflation targets; the Fed’s longer-run inflation goal is 2%.',
 ].join(' ');
 
 export interface QiGenerateRequest {
   system: string;
   prompt: string;
+  model?: string;
+  thinkingPurpose?: 'answer' | 'summary';
   timeoutMs?: number;
   wantGrounding?: boolean;
   temperature?: number;
@@ -27,21 +51,35 @@ export interface QiGenerateResult {
   text: string;
   sources: GroundingSource[];
   providerId: QiProviderId;
+  modelId?: string;
   grounded: boolean;
 }
 
 export interface QiProvider {
   id: QiProviderId;
   isAvailable(): Promise<boolean>;
+  getModelId?: () => Promise<string | null>;
   generate(req: QiGenerateRequest): Promise<QiGenerateResult>;
 }
 
 export function sanitizeLocalOutput(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
-  return raw
+  let cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
-    .replace(/<think>[\s\S]*$/gi, '')
-    .trim();
+    .replace(/<think>[\s\S]*$/gi, '');
+
+  // Remove trailing Sources / References sections
+  cleaned = cleaned.replace(/\n+(?:#{1,3}\s*)?(?:sources|references)\s*:?[\s\S]*$/i, '');
+
+  // Remove lines that start with [[n] or [n]( or are bare citation-link lists
+  const lines = cleaned.split('\n').filter((line) => {
+    const t = line.trim();
+    if (/^\[\[\d+\]/.test(t)) return false;
+    if (/^\[\d+\]\([^)]+\)/.test(t)) return false;
+    return true;
+  });
+
+  return lines.join('\n').trim();
 }
 
 export function filterInvalidCitations(text: string, maxSourceIndex: number): string {
@@ -56,9 +94,11 @@ export function filterInvalidCitations(text: string, maxSourceIndex: number): st
 }
 
 export class GeminiQuotaBreaker {
-  private blockedUntilMs = 0;
-  private dailyCount = 0;
+  private globalAuthBlockedUntilMs = 0;
+  private modelBlockedUntilMs = new Map<string, number>();
+  private modelDailyCount = new Map<string, number>();
   private dailyDateKey = '';
+  private lastOutcome = 'none';
 
   constructor(
     private readonly cooldownMs = 60 * 60 * 1000,
@@ -73,32 +113,58 @@ export class GeminiQuotaBreaker {
     const key = this.utcDateKey(nowMs);
     if (this.dailyDateKey !== key) {
       this.dailyDateKey = key;
-      this.dailyCount = 0;
+      this.modelDailyCount.clear();
     }
   }
 
-  isOpen(nowMs = Date.now()): boolean {
+  isOpen(modelId = GEMINI_MODEL, nowMs = Date.now()): boolean {
     this.resetIfNewDay(nowMs);
-    if (this.blockedUntilMs > nowMs) return true;
-    if (this.dailyBudget !== undefined && this.dailyBudget > 0 && this.dailyCount >= this.dailyBudget) {
-      return true;
+    if (this.globalAuthBlockedUntilMs > nowMs) return true;
+    const blockedUntil = this.modelBlockedUntilMs.get(modelId) || 0;
+    if (blockedUntil > nowMs) return true;
+    if (this.dailyBudget !== undefined && this.dailyBudget > 0) {
+      const count = this.modelDailyCount.get(modelId) || 0;
+      if (count >= this.dailyBudget) return true;
     }
     return false;
   }
 
-  recordSuccess(nowMs = Date.now()): void {
+  recordSuccess(modelId = GEMINI_MODEL, nowMs = Date.now()): void {
     this.resetIfNewDay(nowMs);
-    this.dailyCount++;
+    this.modelDailyCount.set(modelId, (this.modelDailyCount.get(modelId) || 0) + 1);
+    this.lastOutcome = 'ok';
   }
 
-  recordQuotaError(err: any, nowMs = Date.now()): void {
+  recordQuotaError(err: any, modelId = GEMINI_MODEL, nowMs = Date.now()): void {
     this.resetIfNewDay(nowMs);
     const retryAfterSec = Number(err?.retryAfterSeconds ?? err?.retryAfter);
     const waitMs =
       !isNaN(retryAfterSec) && retryAfterSec > 0
         ? retryAfterSec * 1000
         : this.cooldownMs;
-    this.blockedUntilMs = nowMs + waitMs;
+    this.modelBlockedUntilMs.set(modelId, nowMs + waitMs);
+    this.lastOutcome = `quota (${err?.status ?? 429}) on ${modelId}`;
+  }
+
+  recordNonQuotaError(err: any, modelId = GEMINI_MODEL, nowMs = Date.now()): 'auth' | 'model' | 'other' {
+    this.resetIfNewDay(nowMs);
+    const status = err?.status ?? err?.code ?? 'error';
+    const msg = String(err?.message || err || '');
+    if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/i.test(msg)) {
+      this.globalAuthBlockedUntilMs = nowMs + this.cooldownMs;
+      this.lastOutcome = `auth (${status})`;
+      return 'auth';
+    }
+    if (status === 404 || /not found|NOT_FOUND/i.test(msg)) {
+      this.lastOutcome = `model-not-found (${status}) on ${modelId}`;
+      return 'model';
+    }
+    this.lastOutcome = `error (${status}) on ${modelId}`;
+    return 'other';
+  }
+
+  getLastOutcome(): string {
+    return this.lastOutcome;
   }
 
   static isQuotaError(err: any): boolean {
@@ -106,6 +172,34 @@ export class GeminiQuotaBreaker {
     if (status === 429) return true;
     const msg = String(err?.message || err || '');
     return /429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(msg);
+  }
+
+  static isOverloadedError(err: any): boolean {
+    const status = err?.status ?? err?.code;
+    if (status === 503) return true;
+    const msg = String(err?.message || err || '');
+    return /503|UNAVAILABLE|overloaded/i.test(msg);
+  }
+
+  getStatus(nowMs = Date.now()): string {
+    this.resetIfNewDay(nowMs);
+    if (this.globalAuthBlockedUntilMs > nowMs) {
+      const hhmm = new Date(this.globalAuthBlockedUntilMs).toISOString().slice(11, 16);
+      return `auth cooling down until ${hhmm} UTC`;
+    }
+    const parts: string[] = [];
+    for (const [m, until] of this.modelBlockedUntilMs.entries()) {
+      if (until > nowMs) {
+        const hhmm = new Date(until).toISOString().slice(11, 16);
+        parts.push(`${m}: cooling down until ${hhmm} UTC`);
+      }
+    }
+    if (this.dailyBudget !== undefined && this.dailyBudget > 0) {
+      for (const [m, count] of this.modelDailyCount.entries()) {
+        parts.push(`${m}: ${count}/${this.dailyBudget}`);
+      }
+    }
+    return parts.length > 0 ? parts.join('; ') : 'available';
   }
 }
 
@@ -117,6 +211,7 @@ export function createGeminiProvider(aiClient: any): QiProvider {
     },
     async generate(req: QiGenerateRequest): Promise<QiGenerateResult> {
       if (!aiClient) throw new Error('Gemini client not configured');
+      const usedModel = req.model || GEMINI_MODEL;
       const config: any = {
         systemInstruction: req.system,
       };
@@ -126,12 +221,15 @@ export function createGeminiProvider(aiClient: any): QiProvider {
       if (req.wantGrounding) {
         config.tools = [{ googleSearch: {} }];
       }
-
+      const thinkingLevel = getGeminiThinkingLevel(usedModel, req.thinkingPurpose);
+      if (thinkingLevel) {
+        config.thinkingConfig = { thinkingLevel };
+      }
       const timeoutMs = req.timeoutMs ?? 25000;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const aiPromise = aiClient.models.generateContent({
-          model: 'gemini-4-hydrogen',
+          model: usedModel,
           contents: req.prompt,
           config,
         });
@@ -149,6 +247,7 @@ export function createGeminiProvider(aiClient: any): QiProvider {
           text,
           sources,
           providerId: 'gemini',
+          modelId: usedModel,
           grounded: Boolean(req.wantGrounding && sources.length > 0),
         };
       } finally {
@@ -208,11 +307,16 @@ export function createLocalProvider(options?: {
       const probe = await probeModels();
       return probe.ok;
     },
+    async getModelId() {
+      const probe = await probeModels();
+      return probe.model || null;
+    },
     async generate(req: QiGenerateRequest): Promise<QiGenerateResult> {
       const probe = await probeModels();
       if (!probe.ok || !probe.model) {
         throw new Error('Local LLM unavailable');
       }
+      const usedModel = req.model || probe.model;
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), req.timeoutMs ?? defaultTimeoutMs);
       try {
@@ -223,7 +327,7 @@ export function createLocalProvider(options?: {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify({
-            model: probe.model,
+            model: usedModel,
             messages: [
               { role: 'system', content: req.system },
               { role: 'user', content: req.prompt },
@@ -244,6 +348,7 @@ export function createLocalProvider(options?: {
           text,
           sources: [],
           providerId: 'local',
+          modelId: usedModel,
           grounded: false,
         };
       } finally {
@@ -265,20 +370,25 @@ export async function runQiProviderChain(params: {
   geminiPrompt: string;
   localPrompt: string;
   localSources?: GroundingSource[];
+  geminiModel?: string;
+  localModel?: string;
   timeoutMs?: number;
   temperature?: number;
 }): Promise<{
   result: QiGenerateResult | null;
   limitReached: boolean;
+  geminiUnavailable: boolean;
 }> {
   const override = (params.providerOverride ?? process.env.QI_PROVIDER ?? '').trim().toLowerCase();
   if (override === 'none') {
-    return { result: null, limitReached: false };
+    return { result: null, limitReached: false, geminiUnavailable: false };
   }
 
   const orderRaw =
     override === 'local'
       ? 'local'
+      : override === 'gemini'
+      ? 'gemini'
       : (params.providerOrder ?? process.env.QI_PROVIDER_ORDER ?? 'gemini,local');
   const order = orderRaw
     .split(',')
@@ -290,39 +400,90 @@ export async function runQiProviderChain(params: {
   const effectiveGrounding = !groundingOff && params.wantGrounding;
 
   let limitReached = false;
+  let geminiUnavailable = false;
 
   for (const id of order) {
     const provider = params.providers[id];
     if (!provider) continue;
 
-    if (id === 'gemini' && params.breaker.isOpen()) {
-      limitReached = true;
+    if (id === 'gemini') {
+      const primaryModel = params.geminiModel || GEMINI_MODEL;
+      const candidates = [primaryModel, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== primaryModel)];
+      let attemptedAny = false;
+
+      for (const candidateModel of candidates) {
+        if (params.breaker.isOpen(candidateModel)) {
+          limitReached = true;
+          continue;
+        }
+        attemptedAny = true;
+        try {
+          const res = await provider.generate({
+            system: params.geminiSystem,
+            prompt: params.geminiPrompt,
+            model: candidateModel,
+            wantGrounding: effectiveGrounding,
+            timeoutMs: params.timeoutMs,
+            temperature: params.temperature,
+          });
+          params.breaker.recordSuccess(candidateModel);
+          return { result: res, limitReached, geminiUnavailable };
+        } catch (err: any) {
+          if (GeminiQuotaBreaker.isQuotaError(err)) {
+            params.breaker.recordQuotaError(err, candidateModel);
+            limitReached = true;
+            continue; // failover to next Gemini model
+          }
+          if (GeminiQuotaBreaker.isOverloadedError(err)) {
+            params.breaker.recordNonQuotaError(err, candidateModel);
+            geminiUnavailable = true;
+            continue; // failover to next Gemini model
+          }
+          const kind = params.breaker.recordNonQuotaError(err, candidateModel);
+          geminiUnavailable = true;
+          const status = err?.status ?? err?.code ?? 'error';
+          const msg = String(err?.message || err || '').replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]');
+          console.error(`[QI GEMINI] outcome=${kind} status=${status} model=${candidateModel} msg=${msg.slice(0, 160)}`);
+          break;
+        }
+      }
+      if (!attemptedAny) {
+        limitReached = true;
+      }
       continue;
     }
 
-    if (!(await provider.isAvailable())) continue;
-
     try {
-      if (id === 'gemini') {
-        const res = await provider.generate({
-          system: params.geminiSystem,
-          prompt: params.geminiPrompt,
-          wantGrounding: effectiveGrounding,
-          timeoutMs: params.timeoutMs,
-          temperature: params.temperature,
-        });
-        params.breaker.recordSuccess();
-        return { result: res, limitReached };
-      } else {
+      {
         const res = await provider.generate({
           system: params.localSystem,
           prompt: params.localPrompt,
+          model: params.localModel,
           wantGrounding: false,
           timeoutMs: params.timeoutMs,
           temperature: params.temperature,
         });
-        const sources = params.localSources || [];
-        const text = filterInvalidCitations(res.text, sources.length);
+        const allSources = params.localSources || [];
+        const filteredText = filterInvalidCitations(res.text, allSources.length);
+        // Keep only sources actually cited in filteredText, and renumber [n] -> [1..k]
+        const citedIndices: number[] = [];
+        const renumberMap = new Map<number, number>();
+        filteredText.replace(/\[(\d+)\]/g, (_m, numStr) => {
+          const oldNum = parseInt(numStr, 10);
+          if (oldNum >= 1 && oldNum <= allSources.length && !renumberMap.has(oldNum)) {
+            citedIndices.push(oldNum - 1);
+            renumberMap.set(oldNum, citedIndices.length);
+          }
+          return _m;
+        });
+        const sources = citedIndices.map((idx) => allSources[idx]);
+        const text =
+          renumberMap.size > 0
+            ? filteredText.replace(/\[(\d+)\]/g, (full, numStr) => {
+                const mapped = renumberMap.get(parseInt(numStr, 10));
+                return mapped ? `[${mapped}]` : full;
+              })
+            : filteredText;
         return {
           result: {
             ...res,
@@ -331,16 +492,25 @@ export async function runQiProviderChain(params: {
             grounded: sources.length > 0,
           },
           limitReached,
+          geminiUnavailable,
         };
       }
-    } catch (err) {
-      if (id === 'gemini' && GeminiQuotaBreaker.isQuotaError(err)) {
-        params.breaker.recordQuotaError(err);
-        limitReached = true;
+    } catch (err: any) {
+      if (id === 'gemini') {
+        if (GeminiQuotaBreaker.isQuotaError(err)) {
+          params.breaker.recordQuotaError(err);
+          limitReached = true;
+        } else {
+          const kind = params.breaker.recordNonQuotaError(err);
+          geminiUnavailable = true;
+          const status = err?.status ?? err?.code ?? 'error';
+          const msg = String(err?.message || err || '').replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]');
+          console.error(`[QI GEMINI] outcome=${kind} status=${status} model=${GEMINI_MODEL} msg=${msg.slice(0, 160)}`);
+        }
       }
       // Continue to next provider
     }
   }
 
-  return { result: null, limitReached };
+  return { result: null, limitReached, geminiUnavailable };
 }

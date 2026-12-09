@@ -731,7 +731,6 @@ export default function App() {
           stocks={stocks}
           trackedTickers={trackedTickers}
           selectedTicker={selectedTicker}
-          hasResearchedTicker={hasResearchedTicker}
           onSelectTicker={(ticker) => {
             handleSelectTicker(ticker);
             setActiveScreen('GP');

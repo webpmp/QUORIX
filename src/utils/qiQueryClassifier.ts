@@ -25,13 +25,23 @@ export const ANR_QUERY_RE = /\b(analyst|consensus|rating|ratings|price target|re
 export const DES_QUERY_RE =
   /\b(describe|description|overview|segment|segments|business|valuation|fundamentals|cash flow|margin|margins|bull|bear|risks|analyze)\b/i;
 
-export type QiQueryRoute = 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
+export const STATUS_PROVIDER_RE = /\b(gemini|local|lm\s+studio|provider|model|llm|which\s+ai)\b/i;
+export const STATUS_USAGE_RE = /\b(using|use|running|connected|answering|active|configured|status|limit)\b/i;
+
+export function isStatusQuery(command: string): boolean {
+  const cmd = (command || '').trim();
+  if (!cmd) return false;
+  return STATUS_PROVIDER_RE.test(cmd) && STATUS_USAGE_RE.test(cmd);
+}
+
+export type QiQueryRoute = 'status' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
 
 export function classifyQiQuery(
   command: string,
   equityTickersCount: number,
   totalTickersCount: number
 ): QiQueryRoute {
+  if (isStatusQuery(command)) return 'status';
   const isMacroQuery = MACRO_QUERY_RE.test(command);
   const isCompare =
     equityTickersCount >= 2 ||

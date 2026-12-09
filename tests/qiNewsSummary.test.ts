@@ -78,6 +78,17 @@ test('validateNewsSummaryOutput enforces length, format, and grounded numbers', 
   assert.equal(validateNewsSummaryOutput('Line 1\nLine 2', items), false);
   assert.equal(validateNewsSummaryOutput('NVDA rose 99% today.', items), false);
   assert.equal(
+    validateNewsSummaryOutput('NVDA rises 5% indicating a positive movement. No other stories are mentioned.', items),
+    false
+  );
+  assert.equal(
+    validateNewsSummaryOutput(
+      'NVDA rally continues on earnings.',
+      [{ headline: 'NVDA rally continues', publisher: 'Reuters', relevance: 'direct' }]
+    ),
+    true
+  );
+  assert.equal(
     validateNewsSummaryOutput('1 of 2 stories notes NVDA rose 5% on earnings; the other covers tech stocks.', items),
     true
   );

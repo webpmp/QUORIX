@@ -69,6 +69,14 @@ test('QiMarkdown escapes raw HTML and rejects unsafe link schemes', () => {
   assert.equal(html.includes('href="data:'), false);
   assert.equal(html.includes('href="https://example.com/a"'), true);
   assert.equal(html.includes('rel="noopener noreferrer"'), true);
+
+  const nestedHtml = renderToStaticMarkup(
+    React.createElement(QiMarkdown, {
+      text: '[[1]fred.stlouisfed.orgfred.stlouisfed.org](https://fred.stlouisfed.org/)',
+    })
+  );
+  assert.equal(nestedHtml.includes('[[1]'), false);
+  assert.equal(nestedHtml.includes('href="https://fred.stlouisfed.org/"'), true);
 });
 
 test('QiMarkdown handles partial and malformed markdown without throwing', () => {

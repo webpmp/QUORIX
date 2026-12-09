@@ -1,6 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { MessageView, QIMessage } from './MessageView';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
+import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
+import type { QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
@@ -391,6 +393,27 @@ export default function Workspace({
       // ignore storage errors
     }
   }, []);
+
+  const [qiModelPrefs, setQiModelPrefs] = useState<QiModelPrefs>(() => loadQiModelPrefs());
+  const [qiModelsData, setQiModelsData] = useState<QiModelsResponse | null>(null);
+
+  const fetchQiModels = useCallback(async (forceRefresh = false) => {
+    try {
+      const res = await fetch(`/api/qi/models${forceRefresh ? '?refresh=1' : ''}`);
+      if (res.ok) {
+        const data = await res.json();
+        setQiModelsData(data);
+      }
+    } catch {
+      // ignore fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeScreen === 'ASK' || activeScreen === 'BWRITE') {
+      fetchQiModels(false);
+    }
+  }, [activeScreen, fetchQiModels]);
 
   const starterContext = useMemo(
     () =>
@@ -1978,7 +2001,8 @@ export default function Workspace({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           command: trimmed,
-          context: { currentTicker: selectedTicker }
+          context: { currentTicker: selectedTicker },
+          modelPrefs: qiModelPrefs,
         })
       });
       const data = await response.json();
@@ -1992,8 +2016,11 @@ export default function Workspace({
           links: data.links,
           payload: data.payload,
           provider: data.provider,
+          modelId: data.modelId,
           grounded: data.grounded,
-          limitReached: data.limitReached
+          limitReached: data.limitReached,
+          geminiUnavailable: data.geminiUnavailable,
+          noModelAvailable: data.noModelAvailable
         }
       ]);
     } catch {
@@ -3984,6 +4011,12 @@ export default function Workspace({
             <span className="text-white text-md font-bold uppercase tracking-wider flex items-center">
               QUORIX INTELLIGENCE
             </span>
+            <ModelSwitcher
+              prefs={qiModelPrefs}
+              onChangePrefs={setQiModelPrefs}
+              modelsData={qiModelsData}
+              onRefreshLists={() => fetchQiModels(true)}
+            />
           </div>
 
           {/* Messages window area */}
@@ -4114,8 +4147,11 @@ export default function Workspace({
                 links?: any[];
                 payload?: any;
                 provider?: 'gemini' | 'local' | 'fallback';
+                modelId?: string;
                 grounded?: boolean;
                 limitReached?: boolean;
+                geminiUnavailable?: boolean;
+                noModelAvailable?: boolean;
                 createdAt?: string;
               };
               type DisplayEntry =
@@ -4168,8 +4204,11 @@ export default function Workspace({
               links: entry.message.links,
               payload: entry.message.payload,
               provider: entry.message.provider,
+              modelId: entry.message.modelId,
               grounded: entry.message.grounded,
               limitReached: entry.message.limitReached,
+              geminiUnavailable: entry.message.geminiUnavailable,
+              noModelAvailable: entry.message.noModelAvailable,
               createdAt: entry.message.createdAt || '',
             }}
             onRefreshNews={async (q) => {
@@ -4213,8 +4252,11 @@ export default function Workspace({
             links: entry.answer.links,
             payload: entry.answer.payload,
             provider: entry.answer.provider,
+            modelId: entry.answer.modelId,
             grounded: entry.answer.grounded,
             limitReached: entry.answer.limitReached,
+            geminiUnavailable: entry.answer.geminiUnavailable,
+            noModelAvailable: entry.answer.noModelAvailable,
             createdAt: entry.answer.createdAt || '',
           }
         : undefined;
