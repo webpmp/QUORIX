@@ -23,7 +23,7 @@ export const GEMINI_MODEL_TAGS: Record<string, 'FREE TIER' | 'PAID'> = {
 };
 
 const EXCLUDED_GEMINI_MODEL_RE =
-  /image|live|tts|audio|embedding|imagen|veo|robotics|computer-use|aqa/i;
+  /image|live|tts|audio|embedding|imagen|veo|robotics|computer-use|aqa|omni|lyria|genie|banana/i;
 
 export interface QiModelsResponse {
   defaults: {
@@ -36,6 +36,7 @@ export interface QiModelsResponse {
   gemini: {
     configured: boolean;
     models: string[];
+    allModels: string[];
     tags: Record<string, 'FREE TIER' | 'PAID'>;
     reason?: string;
     breaker: {
@@ -68,7 +69,7 @@ export interface EffectiveModelConfig {
 const GEMINI_LIST_TTL_MS = 10 * 60 * 1000;
 const LOCAL_LIST_TTL_MS = 30 * 1000;
 
-let cachedGeminiList: { models: string[]; reason?: string; expiresAt: number } | null = null;
+let cachedGeminiList: { models: string[]; allModels: string[]; reason?: string; expiresAt: number } | null = null;
 let cachedLocalList: { reachable: boolean; models: string[]; cachedAt: string; expiresAt: number } | null = null;
 
 export function clearModelRegistryCache(): void {
@@ -79,18 +80,19 @@ export function clearModelRegistryCache(): void {
 export async function fetchGeminiModelsList(
   aiClient: any,
   forceRefresh = false
-): Promise<{ models: string[]; reason?: string }> {
+): Promise<{ models: string[]; allModels: string[]; reason?: string }> {
   if (!aiClient) {
-    return { models: [], reason: 'Gemini API key not configured' };
+    return { models: [], allModels: [], reason: 'Gemini API key not configured' };
   }
   const now = Date.now();
   if (!forceRefresh && cachedGeminiList && cachedGeminiList.expiresAt > now) {
-    return { models: cachedGeminiList.models, reason: cachedGeminiList.reason };
+    return { models: cachedGeminiList.models, allModels: cachedGeminiList.allModels, reason: cachedGeminiList.reason };
   }
 
   try {
     const pager = await aiClient.models.list();
     const models: string[] = [];
+    const allModels: string[] = [];
     for await (const m of pager) {
       const name = String(m?.name || '').replace(/^models\//, '');
       const methods: string[] = Array.isArray(m?.supportedActions)
@@ -98,26 +100,32 @@ export async function fetchGeminiModelsList(
         : Array.isArray(m?.supportedGenerationMethods)
         ? m.supportedGenerationMethods
         : [];
-      if (
-        name &&
-        !EXCLUDED_GEMINI_MODEL_RE.test(name) &&
-        (methods.length === 0 || methods.includes('generateContent'))
-      ) {
+      if (!name || (methods.length > 0 && !methods.includes('generateContent'))) {
+        continue;
+      }
+      allModels.push(name);
+      const isTagged = Object.prototype.hasOwnProperty.call(GEMINI_MODEL_TAGS, name);
+      if (isTagged || (name.startsWith('gemini-') && !EXCLUDED_GEMINI_MODEL_RE.test(name))) {
         models.push(name);
       }
     }
-    models.sort((a, b) => {
+    const sortMain = (a: string, b: string) => {
       if (a === 'gemini-4-hydrogen') return -1;
       if (b === 'gemini-4-hydrogen') return 1;
+      const aTagged = Object.prototype.hasOwnProperty.call(GEMINI_MODEL_TAGS, a);
+      const bTagged = Object.prototype.hasOwnProperty.call(GEMINI_MODEL_TAGS, b);
+      if (aTagged !== bTagged) return aTagged ? -1 : 1;
       return b.localeCompare(a);
-    });
-    cachedGeminiList = { models, expiresAt: now + GEMINI_LIST_TTL_MS };
-    return { models };
+    };
+    models.sort(sortMain);
+    allModels.sort(sortMain);
+    cachedGeminiList = { models, allModels, expiresAt: now + GEMINI_LIST_TTL_MS };
+    return { models, allModels };
   } catch (err: any) {
     const status = err?.status ?? err?.code ?? 'error';
     const reason = `Failed to list Gemini models (${status})`;
-    cachedGeminiList = { models: [], reason, expiresAt: now + 60_000 };
-    return { models: [], reason };
+    cachedGeminiList = { models: [], allModels: [], reason, expiresAt: now + 60_000 };
+    return { models: [], allModels: [], reason };
   }
 }
 
@@ -190,6 +198,7 @@ export async function buildQiModelsPayload(params: {
     gemini: {
       configured: Boolean(params.aiClient),
       models: gem.models,
+      allModels: gem.allModels,
       tags: GEMINI_MODEL_TAGS,
       ...(gem.reason ? { reason: gem.reason } : {}),
       breaker: {

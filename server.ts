@@ -35,6 +35,10 @@ import {
   buildQiModelsPayload,
   resolveEffectiveModelConfig,
 } from "./src/server/qiModelRegistry";
+import {
+  buildQiDataPlan,
+  checkNumericGrounding,
+} from "./src/server/qiData";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
 
 const qiQuotaBreaker = new GeminiQuotaBreaker(
@@ -1501,8 +1505,15 @@ app.post("/api/qi/news-summary", express.json({ limit: "32kb" }), async (req, re
 app.post("/api/terminal/analyze", async (req, res) => {
   const { command, context, ticker, screen, modelPrefs } = req.body;
   const ai = getAiClient();
-  const modelsInfo = await buildQiModelsPayload({ aiClient: ai, breaker: qiQuotaBreaker });
-  const eff = resolveEffectiveModelConfig(modelPrefs, modelsInfo.gemini.models, modelsInfo.local.models);
+  const hasModelPrefs = modelPrefs && typeof modelPrefs === "object" && Object.keys(modelPrefs).length > 0;
+  const modelsInfo = hasModelPrefs
+    ? await buildQiModelsPayload({ aiClient: ai, breaker: qiQuotaBreaker })
+    : null;
+  const eff = resolveEffectiveModelConfig(
+    modelPrefs,
+    modelsInfo ? (modelsInfo.gemini.allModels || modelsInfo.gemini.models) : [],
+    modelsInfo ? modelsInfo.local.models : []
+  );
 
   // Prompt configuration based on screen type
   let prompt = "";
@@ -1629,22 +1640,49 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
-  // 2. Provider chain (Gemini -> Local -> Deterministic fallback)
-  const wantGrounding =
-    screen === "NEWS" || cmdStr.toLowerCase().includes("news") || cmdStr.toLowerCase().includes("web");
-  const hasTickerOrDataIntent =
-    Boolean(ticker) ||
-    extractTickersFromCommand(cmdStr).length > 0 ||
-    MACRO_QUERY_RE.test(cmdStr) ||
-    COMPARE_QUERY_RE.test(cmdStr) ||
-    ANR_QUERY_RE.test(cmdStr) ||
-    DES_QUERY_RE.test(cmdStr) ||
-    /\b(inst|institutional|holdings)\b/i.test(cmdStr);
+  // 1b. DES and ANR screens: default to Yahoo Finance first (fast deterministic report)
+  if (screen === "DES" || screen === "ANR") {
+    try {
+      const fallback = await runExistingApiFallback({
+        command: cmdStr || ticker || "",
+        screen,
+        ticker,
+        fredKey,
+      });
+      console.log(
+        `[QI ANALYZE] route=${screen.toLowerCase()} provider=yahoo fallbacks=none breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: fallback.output,
+        format: "plain",
+        links: fallback.links,
+        headlines: (fallback as any).headlines || [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error(`[${screen}] Yahoo Finance fallback failed:`, err);
+    }
+  }
+
+  // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
+  const cmdTickers = extractTickersFromCommand(cmdStr, ticker);
+  const dataPlan = buildQiDataPlan(cmdStr, cmdTickers, screen);
+  const hasTickerOrDataIntent = dataPlan.length > 0;
+  const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
 
   let localPrompt = `User query: "${cmdStr}"\nCurrent terminal context: ${JSON.stringify(context || {})}`;
   let localSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
 
-  if (hasTickerOrDataIntent) {
+  const needsLocalContext =
+    hasTickerOrDataIntent &&
+    screen !== "DES" &&
+    screen !== "ANR" &&
+    (eff.mode === "local" || !ai || qiQuotaBreaker.isOpen(eff.geminiModel));
+
+  if (needsLocalContext) {
     try {
       const ctxData = await runExistingApiFallback({
         command: cmdStr || ticker || "",
@@ -1665,8 +1703,11 @@ app.post("/api/terminal/analyze", async (req, res) => {
           [/\b10Y\b|\b10-Year\b/i, "DGS10", "FRED DGS10"],
           [/\b2Y\b|\b2-Year\b/i, "DGS2", "FRED DGS2"],
           [/\b10Y-2Y\b|\bT10Y2Y\b/i, "T10Y2Y", "FRED T10Y2Y"],
-          [/\bFed\s*(?:Target|Funds)\b/i, "FEDFUNDS", "FRED FEDFUNDS"],
+          [/\bFed\s*Target\b/i, "DFEDTARU", "FRED DFEDTARU"],
+          [/\bFed\s*Funds\b|\bEffective\b/i, "FEDFUNDS", "FRED FEDFUNDS"],
           [/\bMortgage\b/i, "MORTGAGE30US", "FRED MORTGAGE30US"],
+          [/\bGDP\b/i, "GDP", "FRED GDP"],
+          [/\bUnemployment\b/i, "UNRATE", "FRED UNRATE"],
         ];
         const expandedLinks: Array<{ title: string; url: string }> = [];
         for (const l of ctxData.links) {
@@ -1700,7 +1741,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
   const { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
     providers: {
       gemini: ai ? createGeminiProvider(ai) : undefined,
-      local: createLocalProvider(),
+      local: screen === "DES" || screen === "ANR" ? undefined : createLocalProvider(),
     },
     breaker: qiQuotaBreaker,
     providerOverride: eff.mode === "auto" ? undefined : eff.mode,
@@ -1717,8 +1758,37 @@ app.post("/api/terminal/analyze", async (req, res) => {
   });
 
   if (chainRes) {
+    // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
+    if (needsLocalContext && dataPlan.length > 0 && localPrompt) {
+      const numCheck = checkNumericGrounding(chainRes.text, localPrompt);
+      if (!numCheck.ok) {
+        console.log(
+          `[QI ANALYZE] route=data-fallback-grounding reason=numeric-check-failed (${numCheck.grounded}/${numCheck.total} < ${numCheck.threshold}) plan=${dataPlan.join(",")} provider=fallback model=${chainRes.modelId || "unknown"} tier=0 elapsed=${Date.now() - startedAt}ms`
+        );
+        const fallback = await runExistingApiFallback({
+          command: cmdStr || ticker || "",
+          screen,
+          ticker,
+          fredKey,
+        });
+        return res.json({
+          success: true,
+          output: fallback.output,
+          format: "plain",
+          links: fallback.links,
+          headlines: (fallback as any).headlines || [],
+          provider: "fallback",
+          grounded: false,
+          limitReached,
+          geminiUnavailable,
+          timestamp: new Date().toISOString(),
+        });
+      }
+    }
+
+    const tier = dataPlan.length > 0 ? (chainRes.providerId === "gemini" ? 1 : 2) : 3;
     console.log(
-      `[QI ANALYZE] route=ai provider=${chainRes.providerId} model=${chainRes.modelId || "unknown"} fallbacks=${limitReached ? "gemini-limit" : "none"} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+      `[QI ANALYZE] route=ai plan=${dataPlan.join(",") || "none"} provider=${chainRes.providerId} model=${chainRes.modelId || "unknown"} tier=${tier} fallbacks=${limitReached ? "gemini-limit" : "none"} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
     );
     return res.json({
       success: true,

@@ -57,6 +57,7 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
   onRefreshLists,
 }) => {
   const [open, setOpen] = useState(false);
+  const [showAllGemini, setShowAllGemini] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -151,7 +152,18 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
 
           {/* GEMINI MODEL */}
           <div className="space-y-1">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">GEMINI MODEL</div>
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">GEMINI MODEL</div>
+              {modelsData?.gemini.allModels && modelsData.gemini.allModels.length > modelsData.gemini.models.length && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllGemini((prev) => !prev)}
+                  className="text-xs text-zinc-400 hover:text-white uppercase tracking-wider cursor-pointer"
+                >
+                  {showAllGemini ? 'SHOW MAIN ONLY' : 'SHOW ALL MODELS'}
+                </button>
+              )}
+            </div>
             {modelsData?.gemini.reason ? (
               <div className="text-xs text-zinc-400">{modelsData.gemini.reason}</div>
             ) : (
@@ -165,8 +177,8 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
                 disabled={!modelsData?.gemini.configured}
                 className="w-full bg-[#0a0a0a] border border-[#333] rounded px-2 py-1 text-[13px] text-zinc-200 outline-none"
               >
-                {(modelsData?.gemini.models.length
-                  ? modelsData.gemini.models
+                {((showAllGemini ? modelsData?.gemini.allModels : modelsData?.gemini.models)?.length
+                  ? (showAllGemini ? modelsData!.gemini.allModels : modelsData!.gemini.models)
                   : [modelsData?.defaults.geminiModel || 'gemini-4-hydrogen']
                 ).map((id) => {
                   const isDefault = id === (modelsData?.defaults.geminiModel || 'gemini-4-hydrogen');

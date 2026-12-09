@@ -228,15 +228,29 @@ export function createGeminiProvider(aiClient: any): QiProvider {
       const timeoutMs = req.timeoutMs ?? 25000;
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const aiPromise = aiClient.models.generateContent({
-          model: usedModel,
-          contents: req.prompt,
-          config,
-        });
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('Gemini timeout')), timeoutMs);
-        });
-        const response = await Promise.race([aiPromise, timeoutPromise]);
+        let response: any;
+        try {
+          const aiPromise = aiClient.models.generateContent({
+            model: usedModel,
+            contents: req.prompt,
+            config,
+          });
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Gemini timeout')), timeoutMs);
+          });
+          response = await Promise.race([aiPromise, timeoutPromise]);
+        } catch (firstErr: any) {
+          if (config.thinkingConfig && (firstErr?.status === 400 || /thinking/i.test(String(firstErr?.message || '')))) {
+            delete config.thinkingConfig;
+            response = await aiClient.models.generateContent({
+              model: usedModel,
+              contents: req.prompt,
+              config,
+            });
+          } else {
+            throw firstErr;
+          }
+        }
         const rawText = response?.text || 'NO DATA RETURNED FROM SYSTEM CORE';
         const groundingMeta = response?.candidates?.[0]?.groundingMetadata;
         const chunks = groundingMeta?.groundingChunks || null;

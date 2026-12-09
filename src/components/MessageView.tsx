@@ -7,7 +7,7 @@ export interface QILink {
   title?: string;
   publisher?: string;
   domain?: string;
-  url: string;
+  url?: string;
 }
 
 export type QIMessageRole = 'user' | 'qi';
@@ -47,20 +47,22 @@ export function extractDomain(rawUrl: string): string {
   }
 }
 
-export function dedupeLinks(links?: QILink[]): Array<{ title: string; url: string; domain: string }> {
+export function dedupeLinks(links?: QILink[]): Array<{ title: string; url?: string; domain: string }> {
   if (!Array.isArray(links) || links.length === 0) return [];
   const seen = new Set<string>();
-  const result: Array<{ title: string; url: string; domain: string }> = [];
+  const result: Array<{ title: string; url?: string; domain: string }> = [];
 
   for (const link of links) {
-    if (!link || !isSafeHttpUrl(link.url)) continue;
-    const normalizedUrl = link.url.trim();
-    if (seen.has(normalizedUrl)) continue;
-    seen.add(normalizedUrl);
-    const domain = extractDomain(normalizedUrl);
+    if (!link) continue;
+    if (link.url && !isSafeHttpUrl(link.url)) continue;
+    const normalizedUrl = link.url ? link.url.trim() : '';
+    const dedupeKey = normalizedUrl || `nolink:${(link.publisher || link.title || '').trim()}`;
+    if (!dedupeKey || seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const domain = normalizedUrl ? extractDomain(normalizedUrl) : '';
     result.push({
       title: (link.publisher || link.title || domain || 'Source').trim(),
-      url: normalizedUrl,
+      ...(normalizedUrl ? { url: normalizedUrl } : {}),
       domain: link.domain || domain,
     });
   }
@@ -107,26 +109,38 @@ export const SourcesSection: React.FC<SourcesSectionProps> = ({
           {safeLinks.map((link, idx) => {
             const num = idx + 1;
             const isHighlighted = highlightedIndex === num;
-            return (
+            const rowClass = `flex items-center justify-between gap-3 px-2.5 py-1.5 text-[13px] transition-colors group ${
+              isHighlighted ? 'bg-[#ff9900]/10' : 'hover:bg-[#0d0d0d]'
+            }`;
+            const inner = (
+              <>
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs text-[#ff9900] font-bold shrink-0">[{num}]</span>
+                  <span className={`${link.url ? 'text-[#3498db] group-hover:underline' : 'text-zinc-300'} truncate`}>
+                    {link.title}
+                  </span>
+                </span>
+                {link.domain && (
+                  <span className="text-xs text-zinc-400 shrink-0">
+                    {link.domain}
+                  </span>
+                )}
+              </>
+            );
+            return link.url ? (
               <a
                 key={link.url}
                 href={link.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`flex items-center justify-between gap-3 px-2.5 py-1.5 text-[13px] transition-colors group ${
-                  isHighlighted ? 'bg-[#ff9900]/10' : 'hover:bg-[#0d0d0d]'
-                }`}
+                className={rowClass}
               >
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs text-[#ff9900] font-bold shrink-0">[{num}]</span>
-                  <span className="text-[#3498db] group-hover:underline truncate">
-                    {link.title}
-                  </span>
-                </span>
-                <span className="text-xs text-zinc-400 shrink-0">
-                  {link.domain}
-                </span>
+                {inner}
               </a>
+            ) : (
+              <div key={`row-${num}`} className={rowClass}>
+                {inner}
+              </div>
             );
           })}
           {footerText && (
