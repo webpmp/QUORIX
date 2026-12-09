@@ -346,7 +346,7 @@ const NETWORK_GEOMETRIC_PALETTES: Record<string, NetworkGeometricPalette> = {
   'schwab': { primary: '#04247B', secondary: '#009DDB', primaryOpacity: 0.11 },
   'fox business': { primary: '#002654', secondary: '#C8102E', primaryOpacity: 0.13 },
   'bnn bloomberg': { primary: '#111317', secondary: '#D91A2A', primaryOpacity: 0.10 },
-  'bloomberg tech': { primary: '#0A0D12', secondary: '#00C2FF', primaryOpacity: 0.09 },
+  'bloomberg tech': { primary: '#00B5D8', secondary: '#008B9E', primaryOpacity: 0.13 },
   'financial times': { primary: '#1A1A1A', secondary: '#990F3D', primaryOpacity: 0.12 },
   'the wall street journal': { primary: '#111111', secondary: '#016392', primaryOpacity: 0.12 },
   'wsj news': { primary: '#16181D', secondary: '#C72E29', primaryOpacity: 0.12 },
