@@ -60,6 +60,14 @@ const ChartTileSvg: React.FC<{
   const dataKey = data.map((v) => v.toFixed(4)).join(',');
   const gradId = `qtv-grad-${symbol.replace(/[^a-zA-Z0-9_-]/g, '')}-${uid}`;
 
+  React.useEffect(() => {
+    if (animState !== 'animating' || !onAnimationComplete) return;
+    const timer = window.setTimeout(() => {
+      onAnimationComplete();
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [animState, dataKey, onAnimationComplete]);
+
   return (
     <>
       <svg
@@ -127,6 +135,38 @@ const ChartTileSvg: React.FC<{
           >
             <circle r="7" cx="0" cy="0" fill={strokeColor} fillOpacity="0.25" />
             <circle r="3" cx="0" cy="0" fill={dotInnerColor} />
+          </g>
+        )}
+        {/* Subtle endpoint ripple after line-drawing completes */}
+        {animState === 'done' && (
+          <g key={`ripple-${dataKey}`}>
+            <circle
+              cx={lastX}
+              cy={lastY}
+              r="2.5"
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth="1"
+              className="qtv-endpoint-ripple qtv-endpoint-ripple-1"
+            />
+            <circle
+              cx={lastX}
+              cy={lastY}
+              r="2.5"
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth="1"
+              className="qtv-endpoint-ripple qtv-endpoint-ripple-2"
+            />
+            <circle
+              cx={lastX}
+              cy={lastY}
+              r="2.5"
+              fill="none"
+              stroke={strokeColor}
+              strokeWidth="1"
+              className="qtv-endpoint-ripple qtv-endpoint-ripple-3"
+            />
           </g>
         )}
       </svg>
@@ -235,8 +275,8 @@ const TickerChartTile: React.FC<{
       onClick={() => onSelectAsset(asset.symbol)}
       aria-current={isActiveMention ? 'true' : undefined}
       style={cardStyle}
-      className={`qtv-card-reveal relative w-full aspect-[2.2/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter,transform,opacity] duration-300 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 ${
-        isActiveMention ? 'translate-x-0.5 bg-[#0c1622]/60' : ''
+      className={`qtv-card-reveal relative w-full aspect-[2.8/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter,transform,opacity] duration-300 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 ${
+        isActiveMention ? 'bg-[#0c1622]/60' : ''
       }`}
     >
       <ChartTileSvg
@@ -283,8 +323,61 @@ const TickerChartTile: React.FC<{
   );
 };
 
+interface NetworkGeometricPalette {
+  primary: string;
+  secondary: string;
+  primaryOpacity?: number;
+}
+
+const DEFAULT_GEOMETRIC_PALETTE: NetworkGeometricPalette = {
+  primary: '#1e293b',
+  secondary: '#0f172a',
+  primaryOpacity: 0.12,
+};
+
+const NETWORK_GEOMETRIC_PALETTES: Record<string, NetworkGeometricPalette> = {
+  'cnbc television': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
+  'cnbc': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
+  'bloomberg television': { primary: '#0E1117', secondary: '#0055FF', primaryOpacity: 0.09 },
+  'bloomberg': { primary: '#0E1117', secondary: '#0055FF', primaryOpacity: 0.09 },
+  'reuters': { primary: '#18191B', secondary: '#FF8000', primaryOpacity: 0.09 },
+  'yahoo finance': { primary: '#121318', secondary: '#6000D3', primaryOpacity: 0.11 },
+  'schwab network': { primary: '#04247B', secondary: '#009DDB', primaryOpacity: 0.11 },
+  'schwab': { primary: '#04247B', secondary: '#009DDB', primaryOpacity: 0.11 },
+  'fox business': { primary: '#002654', secondary: '#C8102E', primaryOpacity: 0.13 },
+  'bnn bloomberg': { primary: '#111317', secondary: '#D91A2A', primaryOpacity: 0.10 },
+  'bloomberg tech': { primary: '#0A0D12', secondary: '#00C2FF', primaryOpacity: 0.09 },
+  'financial times': { primary: '#1A1A1A', secondary: '#990F3D', primaryOpacity: 0.12 },
+  'the wall street journal': { primary: '#111111', secondary: '#016392', primaryOpacity: 0.12 },
+  'wsj news': { primary: '#16181D', secondary: '#C72E29', primaryOpacity: 0.12 },
+  'the economist': { primary: '#181A1F', secondary: '#E3120B', primaryOpacity: 0.10 },
+  "investor's business daily": { primary: '#002B54', secondary: '#0066B2', primaryOpacity: 0.13 },
+  'investors business daily': { primary: '#002B54', secondary: '#0066B2', primaryOpacity: 0.13 },
+  'cnbc international': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
+  'cnbc international live': { primary: '#001E5A', secondary: '#D0021B', primaryOpacity: 0.13 },
+  'cnbc tv18': { primary: '#08183A', secondary: '#005594', primaryOpacity: 0.14 },
+};
+
+function getNetworkGeometricPalette(
+  broadcasterId?: string,
+  broadcasterName?: string
+): NetworkGeometricPalette {
+  const candidates = [broadcasterName, broadcasterId]
+    .filter((v): v is string => Boolean(v && v.trim()))
+    .map((v) => v.trim().toLowerCase().replace(/[_-]+/g, ' '));
+
+  for (const key of candidates) {
+    if (NETWORK_GEOMETRIC_PALETTES[key]) {
+      return NETWORK_GEOMETRIC_PALETTES[key];
+    }
+  }
+  return DEFAULT_GEOMETRIC_PALETTE;
+}
+
 export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   videoId,
+  broadcasterId,
+  broadcasterName,
   assets,
   status,
   message,
@@ -335,8 +428,8 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
       const innerW = el.clientWidth - padX;
       const innerH = el.clientHeight - padY;
       if (innerW <= 0 || innerH <= 0) return;
-      const cardH = innerW / 2.2;
-      const gap = 8;
+      const cardH = innerW / 2.8;
+      const gap = 6;
       const nextCap = Math.max(1, Math.floor((innerH + gap) / (cardH + gap)));
       setCapacity((prev) => (prev === nextCap ? prev : nextCap));
     };
@@ -355,7 +448,11 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
     setMentionPulseSymbol(null);
   }, [videoId]);
 
-  const totalGroups = effectiveStatus === 'ok' && effectiveAssets.length > 0 ? Math.ceil(effectiveAssets.length / capacity) : 1;
+  const MAX_VISIBLE_CARDS = 4;
+  const totalGroups =
+    effectiveStatus === 'ok' && effectiveAssets.length > MAX_VISIBLE_CARDS
+      ? Math.ceil(effectiveAssets.length / MAX_VISIBLE_CARDS)
+      : 1;
 
   React.useEffect(() => {
     setGroupIndex((prev) => (prev >= totalGroups ? 0 : prev));
@@ -387,8 +484,11 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   }, [activeMentionSymbol, effectiveAssets, capacity, effectiveStatus]);
 
   const visibleAssets =
-    effectiveStatus === 'ok' && totalGroups > 1
-      ? effectiveAssets.slice(groupIndex * capacity, groupIndex * capacity + capacity)
+    effectiveStatus === 'ok' && effectiveAssets.length > MAX_VISIBLE_CARDS
+      ? effectiveAssets.slice(
+          groupIndex * MAX_VISIBLE_CARDS,
+          groupIndex * MAX_VISIBLE_CARDS + MAX_VISIBLE_CARDS
+        )
       : effectiveAssets;
 
   const getDataKey = (sparkline: number[]) => sparkline.map((v) => v.toFixed(4)).join(',');
@@ -470,18 +570,48 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
     [assets, advanceQueue]
   );
 
+  const palette = getNetworkGeometricPalette(broadcasterId, broadcasterName);
+  const primaryOpacity = palette.primaryOpacity ?? 0.12;
+
   return (
     <aside
       aria-label="Identified video assets"
-      className="w-full md:w-[220px] lg:w-[240px] md:absolute md:top-0 md:right-0 md:bottom-0 bg-[#070707] border-t md:border-t-0 md:border-l border-[#262626] flex flex-col max-h-[260px] md:max-h-none min-h-0 overflow-hidden"
+      className="relative w-full md:w-[220px] lg:w-[240px] md:absolute md:top-0 md:right-0 md:bottom-0 bg-[#080D14] border-t md:border-t-0 md:border-l border-[#1a2230] flex flex-col max-h-[260px] md:max-h-none min-h-0 overflow-hidden"
     >
-      <div ref={listContainerRef} className="flex-1 min-h-0 overflow-hidden p-2 space-y-2">
+      {/* Angular broadcast geometric background */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 240 600"
+        preserveAspectRatio="none"
+        className="pointer-events-none select-none absolute inset-0 w-full h-full z-0"
+      >
+        {/* Primary brand-colored angular plane */}
+        <polygon
+          points="0,330 240,195 240,600 0,600"
+          fill={palette.primary}
+          fillOpacity={primaryOpacity}
+        />
+        {/* Secondary contrasting angular plane */}
+        <polygon
+          points="55,600 240,295 240,600"
+          fill={palette.secondary}
+          fillOpacity="0.08"
+        />
+        {/* Narrow diagonal accent edge */}
+        <polygon
+          points="0,330 240,195 240,204 0,339"
+          fill={palette.primary}
+          fillOpacity="0.10"
+        />
+      </svg>
+
+      <div ref={listContainerRef} className="relative z-10 flex-1 min-h-0 overflow-hidden p-2 space-y-1.5">
         {effectiveStatus === 'loading' && (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {[0, 1].map((i) => (
               <div
                 key={i}
-                className="relative w-full aspect-[2.2/1] rounded-[4px] border border-dashed border-[#2a2a2a] bg-[#0b0b0b] p-[9px_10px_9px_12px] animate-pulse flex flex-col justify-between"
+                className="relative w-full aspect-[2.8/1] rounded-[4px] border border-dashed border-[#2a2a2a] bg-[#0b0b0b] p-[9px_10px_9px_12px] animate-pulse flex flex-col justify-between"
               >
                 <div className="flex justify-between items-start">
                   <div className="space-y-1.5">
