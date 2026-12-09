@@ -3,6 +3,8 @@ import type { QuorixTvAsset } from '../server/quorixTvAssetService';
 
 interface QuorixTvAssetPanelProps {
   videoId: string;
+  broadcasterId?: string;
+  broadcasterName?: string;
   assets: QuorixTvAsset[];
   status: 'loading' | 'ok' | 'unavailable' | 'error';
   message?: string;
