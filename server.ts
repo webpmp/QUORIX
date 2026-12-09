@@ -9,6 +9,43 @@ import { loadAuditStore, runQuorixTvLibraryAudit } from "./src/server/quorixTvAu
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
+  QI_SYSTEM_INSTRUCTION,
+  normalizeGroundingSources,
+  insertInlineCitations,
+} from "./src/server/qiGrounding";
+import { scoreGpNewsRelevance } from "./src/utils/gpNewsRelevance";
+import {
+  QiNewsItem,
+  QiNewsPayload,
+  dedupeNewsItems,
+  buildDeterministicNewsSummary,
+} from "./src/utils/qiNewsUtils";
+import {
+  validateNewsSummaryInput,
+  generateNewsSummary,
+} from "./src/server/qiNewsSummary";
+import {
+  GeminiQuotaBreaker,
+  LOCAL_SYSTEM_INSTRUCTION,
+  createGeminiProvider,
+  createLocalProvider,
+  runQiProviderChain,
+} from "./src/server/qiProviders";
+import { derivePublisherAndDomain } from "./src/server/qiGrounding";
+
+const qiQuotaBreaker = new GeminiQuotaBreaker(
+  60 * 60 * 1000,
+  process.env.GEMINI_DAILY_REQUEST_BUDGET ? Number(process.env.GEMINI_DAILY_REQUEST_BUDGET) : undefined
+);
+import {
+  MACRO_QUERY_RE,
+  COMPARE_QUERY_RE,
+  NEWS_QUERY_RE,
+  ANR_QUERY_RE,
+  DES_QUERY_RE,
+  shouldRouteToNews,
+} from "./src/utils/qiQueryClassifier";
+import {
   filterRotationCandidates,
   parseNewsdataRateLimit,
   type NewsdataRateLimitInfo,
@@ -1147,29 +1184,23 @@ export async function runExistingApiFallback(params: {
   const nonEquityMacroSymbols = new Set(["GC", "CL", "BZ", "TNX", "SPX", "DJI", "IXIC"]);
   const equityTickers = tickers.filter((t) => !nonEquityMacroSymbols.has(t));
 
-  const isMacroQuery =
-    /\b(fred|macro|cpi|inflation|gdp|unemployment|fed|fomc|rate|rates|treasury|yield|yields|oil|crude|brent|wti|gold|commodity|commodities|fx|currency|currencies|polymarket)\b/i.test(
-      command
-    );
+  const isMacroQuery = MACRO_QUERY_RE.test(command);
 
   const isCompare =
     equityTickers.length >= 2 ||
-    (/\b(compare|vs\.?|versus)\b/i.test(command) && tickers.length >= 2);
+    (COMPARE_QUERY_RE.test(command) && tickers.length >= 2);
 
   const isNewsQuery =
     screen === "NEWS" ||
-    /\b(news|headline|headlines|movers|search the web|latest)\b/i.test(command);
+    NEWS_QUERY_RE.test(command);
 
   const isAnrQuery =
     screen === "ANR" ||
-    /\b(analyst|consensus|rating|ratings|price target|recommendations)\b/i.test(command);
+    ANR_QUERY_RE.test(command);
 
   const isDesQuery =
     screen === "DES" ||
-    (!isMacroQuery &&
-      /\b(describe|description|overview|segment|segments|business|valuation|fundamentals|cash flow|margin|margins|bull|bear|risks|analyze)\b/i.test(
-        command
-      ));
+    (!isMacroQuery && DES_QUERY_RE.test(command));
 
   // 1. Multi-ticker comparison
   if (isCompare && tickers.length >= 2) {
@@ -1268,14 +1299,23 @@ export async function runExistingApiFallback(params: {
     }
   }
 
-  // 4. News / Web Headlines fallback via Yahoo Finance Search News
+  // 4. News / Web Headlines via Yahoo Finance Search News (structured payload)
   if (isNewsQuery) {
-    const searchTopic = tickers.length > 0 ? tickers.join(" ") : command.replace(/\b(latest|news|on|for|search the web|today's|recent)\b/gi, "").trim() || "stock market";
+    const primaryTicker = tickers.length > 0 ? tickers[0].toUpperCase() : undefined;
+    const topic =
+      primaryTicker ||
+      command.replace(/\b(latest|news|on|for|search the web|today's|recent|headlines|headline|movers)\b/gi, "").trim() ||
+      "stock market";
+    const searchTopic = tickers.length > 0 ? tickers.join(" ") : topic;
     const searchRes = await fetchYahooSearch(searchTopic, 3, 8);
     const lines: string[] = [];
     const links: Array<{ title: string; url: string }> = [];
+    const fetchedAt = new Date().toISOString();
+
     lines.push(`LIVE MARKET NEWS DISPATCH — QUERY: "${searchTopic.toUpperCase()}"`);
     lines.push(`${"=".repeat(72)}`);
+
+    const rawItems: QiNewsItem[] = [];
     if (searchRes.news.length === 0) {
       lines.push("No live headlines matched this exact query. Try the NEWS tab for the full multi-source feed.");
     } else {
@@ -1287,10 +1327,50 @@ export async function runExistingApiFallback(params: {
         lines.push(`  ${item.title}`);
         lines.push("");
         if (item.link) links.push({ title: `${item.publisher || "Source"}: ${item.title}`, url: item.link });
+
+        let relevance: QiNewsItem["relevance"] = "general";
+        if (primaryTicker) {
+          const score = scoreGpNewsRelevance(
+            {
+              title: item.title,
+              publisher: item.publisher,
+              relatedTickers: item.relatedTickers,
+              url: item.link,
+            },
+            primaryTicker
+          );
+          relevance = score === 1 ? "direct" : score === 2 ? "related" : "general";
+        }
+
+        rawItems.push({
+          headline: item.title || "",
+          publisher: item.publisher || "MarketWire",
+          publishedAt: item.providerPublishTime
+            ? new Date(item.providerPublishTime * 1000).toISOString()
+            : fetchedAt,
+          url: item.link || "",
+          relevance,
+        });
       }
     }
     lines.push(`SOURCE: YAHOO FINANCE LIVE NEWS STREAM`);
-    return { output: lines.join("\n"), links };
+
+    const items = dedupeNewsItems(rawItems);
+    const payload: QiNewsPayload = {
+      type: "news",
+      query: command,
+      ...(primaryTicker ? { ticker: primaryTicker } : {}),
+      topic,
+      fetchedAt,
+      provider: "Yahoo Finance live news stream",
+      summary: {
+        text: buildDeterministicNewsSummary(items, primaryTicker, topic),
+        source: "fallback",
+      },
+      items,
+    };
+
+    return { output: lines.join("\n"), links, payload };
   }
 
   // 5. Macro, Rates, Commodities, Polymarket & General Fallback
@@ -1380,13 +1460,23 @@ export async function runExistingApiFallback(params: {
 }
 
 // REST endpoints
+app.post("/api/qi/news-summary", express.json({ limit: "32kb" }), async (req, res) => {
+  const parsed = validateNewsSummaryInput(req.body);
+  if (!parsed.ok) {
+    return res.status(400).json({ error: parsed.error });
+  }
+  const ai = getAiClient();
+  const result = await generateNewsSummary(parsed.data, { aiClient: ai, breaker: qiQuotaBreaker });
+  return res.json(result);
+});
+
 app.post("/api/terminal/analyze", async (req, res) => {
   const { command, context, ticker, screen } = req.body;
   const ai = getAiClient();
 
   // Prompt configuration based on screen type
   let prompt = "";
-  let systemInstruction = "You are a QUORIX Core Intelligence Server. Provide hyper-professional, concise, data-dense financial responses. Use standard monospaced formatting where helpful, with tabulations or lists. Avoid conversational introductory fluff like 'Here is your report'. Start directly with the factual data or table.";
+  let systemInstruction = QI_SYSTEM_INSTRUCTION;
 
   // Inject live FRED US macro snapshot when FRED_API_KEY is available
   let fredContextSummary = "";
@@ -1435,6 +1525,26 @@ app.post("/api/terminal/analyze", async (req, res) => {
     Current terminal context: ${JSON.stringify(context || {})}.${fredContextSummary}`;
   }
 
+  // Route news queries (with routing guard) directly to Yahoo Finance structured news payload
+  const isDirectNewsQuery = shouldRouteToNews(command || "", screen);
+  if (isDirectNewsQuery) {
+    try {
+      const liveNews = await buildLiveDataFallback(command || "", ticker, screen);
+      return res.json({
+        success: true,
+        output: liveNews.output,
+        format: "plain",
+        links: liveNews.links,
+        payload: (liveNews as any).payload,
+        headlines: [],
+        modelUsed: "yahoo-finance-news",
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error("[QI NEWS] Direct news fetch failed:", err);
+    }
+  }
+
   // Execute with Gemini when configured
   if (ai) {
     try {
@@ -1453,24 +1563,20 @@ app.post("/api/terminal/analyze", async (req, res) => {
         config,
       });
 
-      const text = response.text || "NO DATA RETURNED FROM SYSTEM CORE";
-      
-      // Get grounding metadata if present and return it
-      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || null;
-      let links: Array<{ title: string; url: string }> = [];
-      if (chunks) {
-        links = chunks
-          .filter((c: any) => c.web?.uri)
-          .map((c: any) => ({
-            title: c.web.title || "Source",
-            url: c.web.uri,
-          }));
-      }
+      const rawText = response.text || "NO DATA RETURNED FROM SYSTEM CORE";
+
+      // Get grounding metadata if present, normalize/dedupe sources, and insert [n] citations
+      const groundingMeta = response.candidates?.[0]?.groundingMetadata;
+      const chunks = groundingMeta?.groundingChunks || null;
+      const supports = groundingMeta?.groundingSupports || null;
+      const { sources, chunkIndexToSourceNumber } = await normalizeGroundingSources(chunks);
+      const text = insertInlineCitations(rawText, supports, chunkIndexToSourceNumber);
 
       return res.json({
         success: true,
         output: text,
-        links,
+        format: "markdown",
+        links: sources,
         headlines: [],
         modelUsed: "gemini-4-hydrogen",
         timestamp: new Date().toISOString(),

@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QiMarkdown, isNumericCell } from '../src/components/QiMarkdown';
+import { MessageView, SourcesSection, QIMessage } from '../src/components/MessageView';
+
+test('isNumericCell detects numeric formats', () => {
+  assert.equal(isNumericCell('$123.45'), true);
+  assert.equal(isNumericCell('-4.2%'), true);
+  assert.equal(isNumericCell('(1,234)'), true);
+  assert.equal(isNumericCell('28.4x'), true);
+  assert.equal(isNumericCell('Apple Inc.'), false);
+});
+
+test('QiMarkdown renders headings, bold, italic, lists, blockquote, rule, code, and tables', () => {
+  const md = [
+    '# Valuation Summary',
+    'Line one\nLine two with **bold** and *italic* and `inline()`.',
+    '',
+    '- Top bullet',
+    '  - Nested bullet',
+    '1. First item',
+    '',
+    '> Key risk note',
+    '',
+    '---',
+    '',
+    '```ts',
+    'const x = 1;',
+    '```',
+    '',
+    '| Metric | Value |',
+    '| --- | --- |',
+    '| P/E | 28.4x |',
+    '| Margin | 25.3% |',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(React.createElement(QiMarkdown, { text: md }));
+
+  assert.equal(html.includes('Valuation Summary'), true);
+  assert.equal(html.includes('<br/>'), true);
+  assert.equal(html.includes('<strong'), true);
+  assert.equal(html.includes('<em'), true);
+  assert.equal(html.includes('<code'), true);
+  assert.equal(html.includes('<blockquote'), true);
+  assert.equal(html.includes('<hr'), true);
+  assert.equal(html.includes('<pre'), true);
+  assert.equal(html.includes('<table'), true);
+  assert.equal(html.includes('text-right tabular-nums'), true);
+});
+
+test('QiMarkdown escapes raw HTML and rejects unsafe link schemes', () => {
+  const md = [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '[bad](javascript:alert(1))',
+    '[bad2](data:text/html,hi)',
+    '[good](https://example.com/a)',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(React.createElement(QiMarkdown, { text: md }));
+
+  assert.equal(html.includes('<script>'), false);
+  assert.equal(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
+  assert.equal(html.includes('<img'), false);
+  assert.equal(html.includes('javascript:alert(1)'), true); // rendered as plain text, not href
+  assert.equal(html.includes('href="javascript:'), false);
+  assert.equal(html.includes('href="data:'), false);
+  assert.equal(html.includes('href="https://example.com/a"'), true);
+  assert.equal(html.includes('rel="noopener noreferrer"'), true);
+});
+
+test('QiMarkdown handles partial and malformed markdown without throwing', () => {
+  const samples = [
+    '```js\nconst unclosed = true;',
+    '| Col1 | Col2 |\n| --- |',
+    '- ',
+    '|',
+    '**unterminated bold',
+  ];
+
+  for (const sample of samples) {
+    const html = renderToStaticMarkup(React.createElement(QiMarkdown, { text: sample }));
+    assert.equal(typeof html, 'string');
+  }
+});
+
+test('QiMarkdown renders matching [n] citations as buttons and non-matching as plain text', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(QiMarkdown, {
+      text: 'Revenue grew [1] while guidance held [9].',
+      sourceCount: 2,
+    })
+  );
+  assert.equal(html.includes('<button'), true);
+  assert.equal(html.includes('Jump to source [1]'), true);
+  assert.equal(html.includes('Jump to source [9]'), false);
+});
+
+test('SourcesSection numbers rows [1]..[N] when expanded', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(SourcesSection, {
+      expanded: true,
+      links: [
+        { title: 'Reuters', url: 'https://reuters.com/1' },
+        { title: 'Bloomberg', url: 'https://bloomberg.com/2' },
+      ],
+    })
+  );
+  assert.equal(html.includes('[1]'), true);
+  assert.equal(html.includes('[2]'), true);
+});
+
+test('MessageView preserves whitespace-pre-wrap for format="plain"', () => {
+  const plainMsg: QIMessage = {
+    id: 'p1',
+    role: 'qi',
+    format: 'plain',
+    text: 'LIVE MARKET NEWS DISPATCH\n=========================',
+    createdAt: '2026-12-08T18:29:00.000Z',
+  };
+  const html = renderToStaticMarkup(React.createElement(MessageView, { answer: plainMsg }));
+  assert.equal(html.includes('whitespace-pre-wrap'), true);
+});
