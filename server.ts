@@ -13,7 +13,7 @@ import {
   normalizeGroundingSources,
   insertInlineCitations,
 } from "./src/server/qiGrounding";
-import { scoreGpNewsRelevance } from "./src/utils/gpNewsRelevance";
+import { scoreArticleForTicker } from "./src/utils/gpNewsRelevance";
 import {
   QiNewsItem,
   QiNewsPayload,
@@ -1167,7 +1167,7 @@ export async function runExistingApiFallback(params: {
   screen?: string;
   ticker?: string;
   fredKey?: string;
-}): Promise<{ output: string; links: Array<{ title: string; url: string }> }> {
+}): Promise<{ output: string; links: Array<{ title: string; url: string }>; payload?: QiNewsPayload }> {
   const { command = "", screen = "", ticker = "", fredKey = "" } = params;
   const cmdLower = command.toLowerCase();
   let tickers = extractTickersFromCommand(command, screen === "DES" || screen === "ANR" ? ticker : undefined);
@@ -1330,10 +1330,10 @@ export async function runExistingApiFallback(params: {
 
         let relevance: QiNewsItem["relevance"] = "general";
         if (primaryTicker) {
-          const score = scoreGpNewsRelevance(
+          const score = scoreArticleForTicker(
             {
               title: item.title,
-              publisher: item.publisher,
+              source: item.publisher,
               relatedTickers: item.relatedTickers,
               url: item.link,
             },
@@ -1461,8 +1461,12 @@ export async function runExistingApiFallback(params: {
 
 // REST endpoints
 app.post("/api/qi/news-summary", express.json({ limit: "32kb" }), async (req, res) => {
+  const payloadBytes = Buffer.byteLength(JSON.stringify(req.body || {}), "utf8");
+  if (payloadBytes > 32 * 1024) {
+    return res.status(413).json({ error: "Payload too large" });
+  }
   const parsed = validateNewsSummaryInput(req.body);
-  if (!parsed.ok) {
+  if (parsed.ok === false) {
     return res.status(400).json({ error: parsed.error });
   }
   const ai = getAiClient();
@@ -1529,13 +1533,13 @@ app.post("/api/terminal/analyze", async (req, res) => {
   const isDirectNewsQuery = shouldRouteToNews(command || "", screen);
   if (isDirectNewsQuery) {
     try {
-      const liveNews = await buildLiveDataFallback(command || "", ticker, screen);
+      const liveNews = await runExistingApiFallback({ command: command || "", ticker, screen });
       return res.json({
         success: true,
         output: liveNews.output,
         format: "plain",
         links: liveNews.links,
-        payload: (liveNews as any).payload,
+        payload: liveNews.payload,
         headlines: [],
         modelUsed: "yahoo-finance-news",
         timestamp: new Date().toISOString(),

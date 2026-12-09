@@ -133,7 +133,10 @@ test('generateNewsSummary handles fallback, timeout, error, no-items, and cache'
       },
     },
   };
-  const errRes = await generateNewsSummary({ ticker: 'NVDA', topic: 'NVDA', items }, { aiClient: failAi, cache: new Map() });
+  const errRes = await generateNewsSummary(
+    { ticker: 'NVDA', topic: 'NVDA', items },
+    { aiClient: failAi, cache: new Map(), providerOverride: 'none' }
+  );
   assert.equal(errRes.source, 'fallback');
 });
 

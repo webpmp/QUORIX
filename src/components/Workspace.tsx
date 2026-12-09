@@ -4107,9 +4107,20 @@ export default function Workspace({
               )}
             </div>
             {(() => {
+              type QiMsgShape = {
+                sender: 'user' | 'terminal';
+                text: string;
+                format?: 'markdown' | 'plain';
+                links?: any[];
+                payload?: any;
+                provider?: 'gemini' | 'local' | 'fallback';
+                grounded?: boolean;
+                limitReached?: boolean;
+                createdAt?: string;
+              };
               type DisplayEntry =
-                | { type: 'standalone-terminal'; message: { sender: 'user' | 'terminal'; text: string; links?: any[] } }
-                | { type: 'qa'; question: { text: string }; answer?: { text: string; links?: any[] }; isPending?: boolean };
+                | { type: 'standalone-terminal'; message: QiMsgShape }
+                | { type: 'qa'; question: QiMsgShape; answer?: QiMsgShape; isPending?: boolean };
 
               const entries: DisplayEntry[] = [];
               for (let i = 0; i < messages.length; i++) {
