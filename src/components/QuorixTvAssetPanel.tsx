@@ -338,8 +338,8 @@ const DEFAULT_GEOMETRIC_PALETTE: NetworkGeometricPalette = {
 const NETWORK_GEOMETRIC_PALETTES: Record<string, NetworkGeometricPalette> = {
   'cnbc television': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
   'cnbc': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
-  'bloomberg television': { primary: '#0E1117', secondary: '#0055FF', primaryOpacity: 0.09 },
-  'bloomberg': { primary: '#0E1117', secondary: '#0055FF', primaryOpacity: 0.09 },
+  'bloomberg television': { primary: '#3A18A4', secondary: '#6B52CC', primaryOpacity: 0.13 },
+  'bloomberg': { primary: '#3A18A4', secondary: '#6B52CC', primaryOpacity: 0.13 },
   'reuters': { primary: '#18191B', secondary: '#FF8000', primaryOpacity: 0.09 },
   'yahoo finance': { primary: '#121318', secondary: '#6000D3', primaryOpacity: 0.11 },
   'schwab network': { primary: '#04247B', secondary: '#009DDB', primaryOpacity: 0.11 },
