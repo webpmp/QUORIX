@@ -509,19 +509,7 @@ export async function runQiProviderChain(params: {
           geminiUnavailable,
         };
       }
-    } catch (err: any) {
-      if (id === 'gemini') {
-        if (GeminiQuotaBreaker.isQuotaError(err)) {
-          params.breaker.recordQuotaError(err);
-          limitReached = true;
-        } else {
-          const kind = params.breaker.recordNonQuotaError(err);
-          geminiUnavailable = true;
-          const status = err?.status ?? err?.code ?? 'error';
-          const msg = String(err?.message || err || '').replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]');
-          console.error(`[QI GEMINI] outcome=${kind} status=${status} model=${GEMINI_MODEL} msg=${msg.slice(0, 160)}`);
-        }
-      }
+    } catch {
       // Continue to next provider
     }
   }

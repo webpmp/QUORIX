@@ -2442,7 +2442,6 @@ export default function Workspace({
           {/* Insider Trading (3spread SEC Form 3/4/5) */}
           {isInsiderTradingEligible(
             selectedTicker,
-  hasResearchedTicker = false,
             gpInstrumentMeta?.symbol === (selectedTicker || '').trim().toUpperCase()
               ? gpInstrumentMeta.instrumentType
               : null
