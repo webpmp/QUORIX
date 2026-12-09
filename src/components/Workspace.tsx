@@ -64,8 +64,10 @@ import { QuorixTvDiscovery } from './QuorixTvDiscovery';
 import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
 import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
 import {
+  deriveUpNextTvVideoId,
   findNextTvVideo,
   isRecentlyPublishedVideo,
+  selectNextChannelQueueVideo,
   type QuorixTvBroadcasterSection,
   type QuorixTvFeedResponse,
   type QuorixTvVideo,
@@ -926,6 +928,7 @@ export default function Workspace({
     }
   });
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
+  const [cycleWatchedByScope, setCycleWatchedByScope] = useState<Record<string, string[]>>({});
   const [watchedTvVideoIds, setWatchedTvVideoIds] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem('quorix_tv_watched_videos');
@@ -1123,18 +1126,44 @@ export default function Workspace({
 
     if (!selectedTvVideo) return;
     markTvVideoWatched(selectedTvVideo.videoId);
-    const next = findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds);
-    if (next) {
-      setSelectedChannelIndex(next.channelIdx);
+    const isFiltered = activeNewsHubFilterTickers.length > 0;
+    const scopeKey = isFiltered
+      ? `filtered:${activeNewsHubFilterTickers.map((t) => t.trim().toUpperCase()).sort().join(',')}`
+      : selectedTvVideo.broadcasterId;
+    const scopeSet = new Set<string>(cycleWatchedByScope[scopeKey] ?? Array.from(watchedTvVideoIds));
+    const playingChannelIdx = quorixTvBroadcasters.findIndex(
+      (b) => b.id === selectedTvVideo.broadcasterId
+    );
+    const queueVideos = isFiltered
+      ? quorixTvBroadcasters
+          .flatMap((b) => b.videos)
+          .filter((v) =>
+            activeNewsHubFilterTickers.some((t) =>
+              `${v.title} ${v.broadcasterName}`.toUpperCase().includes(t.toUpperCase())
+            )
+          )
+      : playingChannelIdx !== -1
+        ? quorixTvBroadcasters[playingChannelIdx].videos
+        : [];
+    const { video: nextVideo, startNewCycle } = selectNextChannelQueueVideo({
+      queueVideos,
+      currentVideo: selectedTvVideo,
+      cycleWatchedIds: scopeSet,
+    });
+    setCycleWatchedByScope((prev) => ({
+      ...prev,
+      [scopeKey]: startNewCycle
+        ? [selectedTvVideo.videoId]
+        : Array.from(new Set([...(prev[scopeKey] ?? Array.from(watchedTvVideoIds)), selectedTvVideo.videoId])),
+    }));
+    if (nextVideo) {
+      const nextChIdx = quorixTvBroadcasters.findIndex((b) => b.id === nextVideo.broadcasterId);
+      if (nextChIdx !== -1) setSelectedChannelIndex(nextChIdx);
       setPlayIntroOnSelect(false);
       setPlayingTvVideoId(null);
-      setSelectedTvVideo(next.video);
+      setSelectedTvVideo(nextVideo);
     }
   };
-  const upNextTvVideoId = React.useMemo(() => {
-    if (!selectedTvVideo) return null;
-    return findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds)?.video.videoId ?? null;
-  }, [quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds]);
   const [tvCols, setTvCols] = useState<number>(() => {
     if (typeof window === 'undefined') return 4;
     if (window.matchMedia('(min-width: 1024px)').matches) return 4;
@@ -3187,35 +3216,19 @@ export default function Workspace({
                 ? selectedTvVideo.broadcasterName
                 : 'ALL CHANNELS'
               : activeChannel?.name;
-            const upNextTvVideoId: string | null = (() => {
-              if (!selectedTvVideo || selectedTvVideo.broadcastStatus === 'live') return null;
-              if (isFilteredMode && filteredChannel) {
-                const list = filteredChannel.videos;
-                if (list.length <= 1) return null;
-                const idx = list.findIndex((v) => v.videoId === selectedTvVideo.videoId);
-                const next = list[idx === -1 ? 0 : (idx + 1) % list.length];
-                return next && next.videoId !== selectedTvVideo.videoId ? next.videoId : null;
-              }
-              const playingChannelIdx = quorixTvBroadcasters.findIndex(
-                (b) => b.id === selectedTvVideo.broadcasterId
-              );
-              if (playingChannelIdx === -1) return null;
-              const playingChannel = quorixTvBroadcasters[playingChannelIdx];
-              const currentVideoIdx = playingChannel.videos.findIndex(
-                (v) => v.videoId === selectedTvVideo.videoId
-              );
-              if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
-                return playingChannel.videos[currentVideoIdx + 1].videoId;
-              }
-              for (let offset = 1; offset <= quorixTvBroadcasters.length; offset++) {
-                const idx = (playingChannelIdx + offset) % quorixTvBroadcasters.length;
-                const ch = quorixTvBroadcasters[idx];
-                if (ch && ch.videos.length > 0 && ch.videos[0].videoId !== selectedTvVideo.videoId) {
-                  return ch.videos[0].videoId;
-                }
-              }
-              return null;
-            })();
+            const cycleScopeKey = isFilteredMode
+              ? `filtered:${activeNewsHubFilterTickers.map((t) => t.trim().toUpperCase()).sort().join(',')}`
+              : (filteredChannel?.id ?? selectedTvVideo?.broadcasterId ?? '');
+            const effectiveCycleWatchedIds = new Set<string>(
+              cycleWatchedByScope[cycleScopeKey] ?? Array.from(watchedTvVideoIds)
+            );
+            const upNextTvVideoId = deriveUpNextTvVideoId({
+              isFilteredMode,
+              filteredVideos: filteredChannel?.videos,
+              broadcasters: quorixTvBroadcasters,
+              currentVideo: selectedTvVideo,
+              watchedVideoIds: effectiveCycleWatchedIds,
+            });
 
             const handleSelectChannel = (nextIndex: number) => {
               setSelectedChannelIndex(nextIndex);

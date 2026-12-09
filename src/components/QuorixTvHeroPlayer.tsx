@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
-import { type QuorixTvVideo } from './quorixTvTypes';
+import { hasValidFinancialAssets, type QuorixTvVideo } from './quorixTvTypes';
 import { QuorixTvAssetPanel } from './QuorixTvAssetPanel';
 import type { QuorixTvAsset, ProgressiveTranscriptAsset } from '../server/quorixTvAssetService';
 
@@ -701,10 +701,33 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   }, [layoutSettled, video.videoId]);
 
   const showSidebarToggle = !floating && !introActive && youtubeReady && !youtubeError;
-  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && (assets.length > 0 || userOpenedEmpty);
+  const hasValidAssets = hasValidFinancialAssets(assets);
+  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && hasValidAssets;
+  const [sidebarTransitionComplete, setSidebarTransitionComplete] = useState(false);
+
+  useEffect(() => {
+    if (!panelOpen) {
+      setSidebarTransitionComplete(false);
+      return;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const isMobile =
+      typeof window !== 'undefined' &&
+      !window.matchMedia?.('(min-width: 768px)').matches;
+    if (reducedMotion || isMobile) {
+      setSidebarTransitionComplete(true);
+    }
+  }, [panelOpen, video.videoId]);
 
   return (
     <div
+      onTransitionEnd={(e) => {
+        if (e.target === e.currentTarget && e.propertyName === 'padding-right' && panelOpen) {
+          setSidebarTransitionComplete(true);
+        }
+      }}
       className={
         floating
           ? 'bg-black overflow-hidden relative w-full'
@@ -812,6 +835,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           message={assetMessage}
           activeMentionSymbol={activeMentionSymbol}
           isPlaying={isPlayerPlaying}
+          revealReady={sidebarTransitionComplete}
           onSelectAsset={(sym) => onNavigateGp?.(sym)}
         />
       )}

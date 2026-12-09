@@ -249,6 +249,9 @@ const KNOWN_SINGLE_WORD_COMPANIES = new Set([
 ]);
 
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
+  google: 'Alphabet',
+  'google llc': 'Alphabet',
+  'google inc': 'Alphabet',
   spacex: 'Space Exploration Technologies',
   cerebras: 'Cerebras Systems',
   'cerebras systems': 'Cerebras Systems',
@@ -396,6 +399,11 @@ function isTimePeriodReference(
       !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3])) &&
       !isTimePeriodReference(text, m.index, m[0], sym, Boolean(m[3]))
     ) {
+      // Skip geographic abbreviations after a comma (e.g., "WASHINGTON, DC", "Austin, TX")
+      // or "Washington DC" without a comma
+      const beforeToken = text.slice(Math.max(0, m.index - 24), m.index);
+      if (/[A-Za-z]{2,},\s*$/.test(beforeToken)) continue;
+      if (sym === 'DC' && /\bWashington\s+$/i.test(beforeToken)) continue;
       add(sym, 'explicit_ticker', m[0]);
     }
   }
@@ -664,11 +672,22 @@ export async function identifyAssetsFromMetadata(
       .filter((line) => !/https?:\/\/|subscribe|follow us|podcast|newsletter|@/i.test(line))
       .slice(0, 6)
       .join(' ');
-    const descCandidates = extractCandidateEntities(
-      stripPublisherBrandReferences(cleanDesc.slice(0, 800))
-    ).filter(
-      (c) => /^[A-Z]{2,5}$/.test(c) || Boolean(CRYPTO_ALIASES[c.toLowerCase()])
-    );
+    const descText = stripPublisherBrandReferences(cleanDesc.slice(0, 800));
+    const descWithProvenance = extractCandidatesWithProvenance(descText, 'description');
+    const descHasFinance = hasFinancialContext(descText);
+    const descCandidates = descWithProvenance
+      .filter((c) => {
+        if (CRYPTO_ALIASES[c.candidate.toLowerCase()]) return true;
+        if (c.method === 'explicit_ticker') {
+          // Explicitly formatted tickers ($TICKER, (TICKER), (EXCHANGE: TICKER)) are always allowed;
+          // bare uppercase 2-5 letter acronyms in descriptions require financial context.
+          const isExplicitlyFormatted =
+            c.excerpt.startsWith('$') || c.excerpt.startsWith('(') || c.excerpt.includes(':');
+          return isExplicitlyFormatted || descHasFinance;
+        }
+        return false;
+      })
+      .map((c) => c.candidate);
     const descAssets = await resolveCandidates(descCandidates, 'SECONDARY');
     for (const a of descAssets) {
       if (!merged.has(a.symbol)) merged.set(a.symbol, a);
