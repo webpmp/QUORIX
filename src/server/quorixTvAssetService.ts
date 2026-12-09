@@ -229,6 +229,9 @@ const AMBIGUOUS_ORDINARY_WORDS = new Set([
 const FINANCIAL_CONTEXT_RE =
   /\b(stock|stocks|shares|earnings|revenue|ceo|market|markets|ipo|merger|nasdaq|nyse|inc|corp|rally|rallied|slide|surge|drop|gains|guidance|quarter|valuation|invest|investor|investors|dividend|etf|fund)\b/i;
 
+const CORPORATE_SUBJECT_CONTEXT_RE =
+  /\b(ai|artificial intelligence|cloud|chip|chips|semiconductor|iphone|ipad|mac|macbook|ios|aws|prime|alexa|robot|robots|robotics|drone|drones|ev|evs|vehicle|vehicles|software|hardware|product|products|strategy|platform|app|apps|service|services|device|devices|tech|company|giant|maker|business|operations|launch|launches|launched|unveil|unveils|unveiled|announce|announces|announced|release|releases|released|build|builds|building|ship|ships|shipping|expand|expands|expanding|acquires|acquired|acquisition|antitrust|tariff|tariffs|supply chain|factory|factories|customers|users|subscribers|sales|growth|future|changing)\b/i;
+
 export function hasFinancialContext(text: string): boolean {
   return FINANCIAL_CONTEXT_RE.test(text);
 }
@@ -260,6 +263,8 @@ const NON_CORPORATE_CONTEXT_NOUNS = new Set([
   'committee', 'arena', 'stadium', 'center', 'senate', 'house', 'states',
   'intelligence', 'department', 'agency', 'commission', 'board', 'court',
   'university', 'college', 'hospital', 'airport', 'bridge', 'highway',
+  'rainforest', 'river', 'jungle', 'basin', 'tribe',
+  'pie', 'orchard', 'cider', 'juice', 'sauce', 'tree',
 ]);
 
 export interface CandidateWithProvenance {
@@ -409,17 +414,19 @@ function isTimePeriodReference(
   //    - Never arbitrary single capitalized words (eliminates Sunshine, Capitol, Jack, Hour, Hello, etc.)
   if (source === 'title' || source === 'transcript') {
     const words = text.replace(/[^\w\s&.-]/g, ' ').split(/[\s\-\/–—]+/).filter(Boolean);
-    const contextOk = hasFinancialContext(text);
+    const contextOk = hasFinancialContext(text) || CORPORATE_SUBJECT_CONTEXT_RE.test(text);
     for (let i = 0; i < words.length; i++) {
       const w1 = words[i];
       if (/^[A-Z][a-zA-Z0-9&.]{2,20}$/.test(w1) && !STOP_WORDS.has(w1.toLowerCase()) && !FALSE_POSITIVE_SYMBOLS.has(w1.toUpperCase())) {
         const w1Lower = w1.toLowerCase();
         const nextWordLower = i + 1 < words.length ? words[i + 1].toLowerCase().replace(/[^a-z]/g, '') : '';
+        const isPossessiveInTitle =
+          source === 'title' && new RegExp(`\\b${w1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)\\b`).test(text);
         if (
           (KNOWN_SINGLE_WORD_COMPANIES.has(w1Lower) || COMPANY_SEARCH_ALIASES[w1Lower]) &&
           !NON_CORPORATE_CONTEXT_NOUNS.has(nextWordLower)
         ) {
-          if (!(AMBIGUOUS_ORDINARY_WORDS.has(w1Lower) && !contextOk)) {
+          if (!(AMBIGUOUS_ORDINARY_WORDS.has(w1Lower) && !contextOk && !isPossessiveInTitle)) {
             add(w1, 'company_name', w1);
           }
         }
@@ -628,6 +635,7 @@ export function stripPublisherBrandReferences(text: string): string {
   const outlets =
     '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch)';
   return text
+    .replace(/\bFox\s+Business(?:'s|’s)?\b/gi, '')
     .replace(/\|\s*FT\b/gi, '')
     .replace(/\bFT\s+(?:Rethink|Edit|Weekend|Live|News|Journalism|Content|Video|Podcast|Opinion|Lex|Alphaville|Money|Markets|Tech|Film|Series)\b/gi, '')
     .replace(/\b(?:The\s+)?FT(?:['’]s)?\b(?=\s+(?:journalism|content|correspondent|reporter|editor|columnist|video|podcast|newsletter|subscription)|['’]s\b)/gi, '')
@@ -990,7 +998,7 @@ export async function selectTranscriptAssetEvidence(
   const evidenceBySymbol = new Map<string, TranscriptEvidenceRecord>();
 
   for (const seg of segments) {
-    const candidates = extractCandidatesWithProvenance(seg.text, 'transcript');
+    const candidates = extractCandidatesWithProvenance(stripPublisherBrandReferences(seg.text), 'transcript');
     for (const c of candidates) {
       const key = `${c.method}:${c.candidate.toLowerCase()}`;
       let resolved: IdentifiedAssetRaw | null;
@@ -1032,7 +1040,12 @@ export function filterIncidentalTranscriptEvidence(
   if (totalSegments < 20 || !hasPrimaryMetadataAsset) {
     return records;
   }
-  return records.filter((r) => r.asset.relevance !== 'MENTIONED' || (r.mentionCount ?? 1) >= 3);
+  return records.filter(
+    (r) =>
+      r.asset.relevance !== 'MENTIONED' ||
+      r.asset.category === 'CRYPTO' ||
+      (r.mentionCount ?? 1) >= 3
+  );
 }
 
 export async function getQuorixTvProgressiveTranscriptAssets(

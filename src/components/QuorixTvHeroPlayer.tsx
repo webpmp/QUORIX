@@ -131,10 +131,24 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     }
   });
   const [userOpenedEmpty, setUserOpenedEmpty] = useState<boolean>(false);
-  const [assetStatus, setAssetStatus] = useState<'idle' | 'loading' | 'ok' | 'unavailable' | 'error'>('idle');
-  const [assets, setAssets] = useState<QuorixTvAsset[]>([]);
-  const [assetMessage, setAssetMessage] = useState<string | undefined>(undefined);
+  const [assetState, setAssetState] = useState<{
+    videoId: string;
+    status: 'idle' | 'loading' | 'ok' | 'unavailable' | 'error';
+    assets: QuorixTvAsset[];
+    message?: string;
+  }>({
+    videoId: video.videoId,
+    status: 'idle',
+    assets: [],
+    message: undefined,
+  });
+  const isCurrentVideoAssetState = assetState.videoId === video.videoId;
+  const assetStatus = isCurrentVideoAssetState ? assetState.status : 'idle';
+  const assets = isCurrentVideoAssetState ? assetState.assets : [];
+  const assetMessage = isCurrentVideoAssetState ? assetState.message : undefined;
   const pendingTranscriptAssetsRef = useRef<ProgressiveTranscriptAsset[]>([]);
+  const activeVideoIdRef = useRef<string>(video.videoId);
+  activeVideoIdRef.current = video.videoId;
   const isPlayingRef = useRef<boolean>(initialPlaying);
   const pendingAutoplayRef = useRef<boolean>(initialPlaying);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
@@ -156,8 +170,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   useEffect(() => {
     setUserOpenedEmpty(false);
     pendingTranscriptAssetsRef.current = [];
+    const targetVideoId = video.videoId;
     try {
-      const raw = sessionStorage.getItem(`quorix_tv_assets_${video.videoId}`);
+      const raw = sessionStorage.getItem(`quorix_tv_assets_${targetVideoId}`);
       if (raw) {
         const parsed = JSON.parse(raw) as {
           status?: 'ok' | 'unavailable';
@@ -165,32 +180,39 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           message?: string;
         };
         if (parsed && (parsed.status === 'ok' || parsed.status === 'unavailable') && Array.isArray(parsed.assets)) {
-          setAssetStatus(parsed.status);
-          setAssets(parsed.assets);
-          setAssetMessage(parsed.message);
+          setAssetState({
+            videoId: targetVideoId,
+            status: parsed.status,
+            assets: parsed.assets,
+            message: parsed.message,
+          });
           return;
         }
       }
     } catch {
       // ignore storage errors
     }
-    setAssetStatus('idle');
-    setAssets([]);
-    setAssetMessage(undefined);
+    setAssetState({
+      videoId: targetVideoId,
+      status: 'idle',
+      assets: [],
+      message: undefined,
+    });
   }, [video.videoId]);
 
   // Persist asset state per video so unmount/remount preserves ticker contents and order
   useEffect(() => {
-    if (assetStatus !== 'ok' && assetStatus !== 'unavailable') return;
+    if (assetState.videoId !== video.videoId) return;
+    if (assetState.status !== 'ok' && assetState.status !== 'unavailable') return;
     try {
       sessionStorage.setItem(
         `quorix_tv_assets_${video.videoId}`,
-        JSON.stringify({ status: assetStatus, assets, message: assetMessage })
+        JSON.stringify({ status: assetState.status, assets: assetState.assets, message: assetState.message })
       );
     } catch {
       // ignore storage errors
     }
-  }, [video.videoId, assetStatus, assets, assetMessage]);
+  }, [video.videoId, assetState]);
 
   // Two-stage asset identification: title-first (instant), then transcript+AI (background)
   useEffect(() => {
@@ -199,13 +221,16 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     }
 
     const controller = new AbortController();
+    const requestVideoId = video.videoId;
     let hasTitleAssets = false;
-    setAssetStatus('loading');
-    setAssets([]);
-    setAssetMessage(undefined);
+    setAssetState((prev) =>
+      prev.videoId === requestVideoId && prev.status === 'idle'
+        ? { ...prev, status: 'loading' }
+        : prev
+    );
 
     const params = new URLSearchParams({
-      videoId: video.videoId,
+      videoId: requestVideoId,
       title: video.title || '',
     });
 
@@ -213,11 +238,23 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     fetch(`/api/quorix-tv/assets/title?${params.toString()}`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeVideoIdRef.current !== requestVideoId) return;
         if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
           hasTitleAssets = true;
-          setAssets(data.assets);
-          setAssetStatus('ok');
+          setAssetState((prev) => {
+            if (prev.videoId !== requestVideoId) return prev;
+            const map = new Map<string, QuorixTvAsset>();
+            for (const a of prev.assets) map.set(a.symbol, a);
+            for (const a of data.assets as QuorixTvAsset[]) {
+              if (!map.has(a.symbol)) map.set(a.symbol, a);
+            }
+            return {
+              videoId: requestVideoId,
+              status: 'ok',
+              assets: Array.from(map.values()),
+              message: undefined,
+            };
+          });
         }
       })
       .catch(() => {
@@ -228,35 +265,44 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     fetch(`/api/quorix-tv/assets?${params.toString()}`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeVideoIdRef.current !== requestVideoId) return;
         if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
-          setAssets((prev) => {
-            if (prev.length === 0) return data.assets;
+          setAssetState((prev) => {
+            if (prev.videoId !== requestVideoId) return prev;
             const map = new Map<string, QuorixTvAsset>();
-            for (const a of prev) map.set(a.symbol, a);
+            for (const a of prev.assets) map.set(a.symbol, a);
             for (const a of data.assets as QuorixTvAsset[]) {
               if (!map.has(a.symbol)) map.set(a.symbol, a);
             }
-            return Array.from(map.values());
+            return {
+              videoId: requestVideoId,
+              status: 'ok',
+              assets: Array.from(map.values()),
+              message: undefined,
+            };
           });
-          setAssetStatus('ok');
-          setAssetMessage(undefined);
         } else if (!hasTitleAssets) {
-          setAssets((prev) => {
-            if (prev.length > 0) return prev;
-            setAssetStatus('unavailable');
-            setAssetMessage(undefined);
-            return prev;
+          setAssetState((prev) => {
+            if (prev.videoId !== requestVideoId || prev.assets.length > 0) return prev;
+            return {
+              videoId: requestVideoId,
+              status: 'unavailable',
+              assets: [],
+              message: undefined,
+            };
           });
         }
       })
       .catch((err) => {
-        if (err?.name === 'AbortError' || hasTitleAssets) return;
-        setAssets((prev) => {
-          if (prev.length > 0) return prev;
-          setAssetStatus('unavailable');
-          setAssetMessage(undefined);
-          return prev;
+        if (err?.name === 'AbortError' || activeVideoIdRef.current !== requestVideoId || hasTitleAssets) return;
+        setAssetState((prev) => {
+          if (prev.videoId !== requestVideoId || prev.assets.length > 0) return prev;
+          return {
+            videoId: requestVideoId,
+            status: 'unavailable',
+            assets: [],
+            message: undefined,
+          };
         });
       });
 
@@ -264,7 +310,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     fetch(`/api/quorix-tv/assets/transcript?${params.toString()}`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || activeVideoIdRef.current !== requestVideoId) return;
         if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
           pendingTranscriptAssetsRef.current = data.assets;
         }
@@ -293,8 +339,11 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         .then((r) => r.json())
         .then((data) => {
           if (controller.signal.aborted || !data?.quotes) return;
-          setAssets((prev) =>
-            prev.map((a) => {
+          setAssetState((prev) => {
+            if (prev.videoId !== video.videoId) return prev;
+            return {
+              ...prev,
+              assets: prev.assets.map((a) => {
               const q = data.quotes[a.symbol];
               if (
                 !q ||
@@ -309,8 +358,9 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
                 return a;
               }
               return { ...a, ...q };
-            })
-          );
+            }),
+            };
+          });
         })
         .catch(() => {
           // Preserve previous valid quotes on temporary refresh failure
@@ -505,14 +555,21 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           if (isPlayingRef.current) {
             const eligibleSymbols = new Set(eligible.map((e) => e.symbol));
             const allTranscriptSymbols = new Set(pendingTranscriptAssetsRef.current.map((t) => t.symbol));
-            setAssets((prev) => {
-              const base = prev.filter((p) => !allTranscriptSymbols.has(p.symbol) || eligibleSymbols.has(p.symbol));
+            setAssetState((prev) => {
+              if (prev.videoId !== video.videoId) return prev;
+              const base = prev.assets.filter(
+                (p) => !allTranscriptSymbols.has(p.symbol) || eligibleSymbols.has(p.symbol)
+              );
               const existing = new Set(base.map((p) => p.symbol));
               const additions = eligible.filter((e) => !existing.has(e.symbol));
-              if (additions.length === 0 && base.length === prev.length) return prev;
-              return [...base, ...additions];
+              if (additions.length === 0 && base.length === prev.assets.length) return prev;
+              return {
+                videoId: video.videoId,
+                status: eligible.length > 0 ? 'ok' : prev.status,
+                assets: [...base, ...additions],
+                message: prev.message,
+              };
             });
-            if (eligible.length > 0) setAssetStatus('ok');
           }
         }
       }
@@ -748,6 +805,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       {panelOpen && (
         <QuorixTvAssetPanel
           videoId={video.videoId}
+          broadcasterId={video.broadcasterId}
+          broadcasterName={video.broadcasterName}
           assets={assets}
           status={assetStatus === 'idle' ? 'loading' : assetStatus}
           message={assetMessage}
