@@ -196,7 +196,7 @@ test('runQiProviderChain respects QI_PROVIDER=local, none, QI_GROUNDING=off, and
   assert.equal(lastWantGrounding, false);
 });
 
-test('MessageView renders provenance lines for local and limitReached cases only', () => {
+test('MessageView renders provenance icons for local and limitReached cases', () => {
   const base: QIMessage = {
     id: 'm1',
     role: 'qi',
@@ -208,39 +208,21 @@ test('MessageView renders provenance lines for local and limitReached cases only
   const localNoSrc = renderToStaticMarkup(
     React.createElement(MessageView, { answer: { ...base, provider: 'local', grounded: false } })
   );
-  assert.equal(localNoSrc.includes('LOCAL MODEL · NO LIVE WEB SOURCES'), true);
-
-  const localWithSrc = renderToStaticMarkup(
-    React.createElement(MessageView, {
-      answer: {
-        ...base,
-        provider: 'local',
-        links: [{ title: 'Reuters', url: 'https://reuters.com/1' }],
-      },
-    })
-  );
-  assert.equal(localWithSrc.includes('LOCAL MODEL'), true);
-  assert.equal(localWithSrc.includes('NO LIVE WEB SOURCES'), false);
+  assert.equal(localNoSrc.includes('Model &amp; data details: LOCAL'), true);
+  assert.equal(localNoSrc.includes('DATA:'), false);
 
   const limitLocal = renderToStaticMarkup(
     React.createElement(MessageView, {
       answer: { ...base, provider: 'local', limitReached: true },
     })
   );
-  assert.equal(limitLocal.includes('GEMINI LIMIT REACHED · LOCAL MODEL'), true);
-
-  const limitFallback = renderToStaticMarkup(
-    React.createElement(MessageView, {
-      answer: { ...base, provider: 'fallback', limitReached: true },
-    })
-  );
-  assert.equal(limitFallback.includes('GEMINI LIMIT REACHED'), true);
+  assert.equal(limitLocal.includes('bg-[#ff9900]'), false);
 
   const geminiHtml = renderToStaticMarkup(
-    React.createElement(MessageView, { answer: { ...base, provider: 'gemini' } })
+    React.createElement(MessageView, { answer: { ...base, provider: 'gemini', modelId: 'gemini-4-hydrogen' } })
   );
-  assert.equal(geminiHtml.includes('LOCAL MODEL'), false);
-  assert.equal(geminiHtml.includes('LIMIT REACHED'), false);
+  assert.equal(geminiHtml.includes('Model &amp; data details: GEMINI gemini-4-hydrogen'), true);
+  assert.equal(geminiHtml.includes('bg-[#ff9900]'), false);
 });
 
 test('isStatusQuery matches provider/model + usage keywords and rejects non-status queries', () => {

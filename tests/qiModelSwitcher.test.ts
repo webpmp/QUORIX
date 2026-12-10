@@ -90,28 +90,19 @@ test('MessageView renders GEMINI · <modelId> and LOCAL · <modelId>', () => {
       answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash', grounded: true },
     })
   );
-  assert.equal(gemHtml.includes('GEMINI · gemini-2.5-flash'), true);
-  assert.equal(gemHtml.includes('NO LIVE WEB SOURCES'), false);
+  assert.equal(gemHtml.includes('Model &amp; data details: GEMINI gemini-2.5-flash'), true);
 
-  const gemNoSrcHtml = renderToStaticMarkup(
+  const limitLocal = renderToStaticMarkup(
     React.createElement(MessageView, {
-      answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash', grounded: false },
+      answer: {
+        ...base,
+        provider: 'local',
+        modelId: 'openai/gpt-oss-20b',
+        dataProviders: ['YAHOO'],
+        limitReached: true,
+      },
     })
   );
-  assert.equal(gemNoSrcHtml.includes('GEMINI · gemini-2.5-flash · NO LIVE WEB SOURCES'), true);
-
-  const gemDataHtml = renderToStaticMarkup(
-    React.createElement(MessageView, {
-      answer: { ...base, provider: 'gemini', modelId: 'gemini-4-hydrogen', dataProviders: ['FRED', 'YAHOO'], grounded: false },
-    })
-  );
-  assert.equal(gemDataHtml.includes('GEMINI · gemini-4-hydrogen · DATA: FRED, YAHOO'), true);
-  assert.equal(gemDataHtml.includes('NO LIVE WEB SOURCES'), false);
-
-  const locHtml = renderToStaticMarkup(
-    React.createElement(MessageView, {
-      answer: { ...base, provider: 'local', modelId: 'qwen3-4b' },
-    })
-  );
-  assert.equal(locHtml.includes('LOCAL · qwen3-4b'), true);
+  assert.equal(limitLocal.includes('Model &amp; data details: LOCAL openai/gpt-oss-20b · DATA: YAHOO'), true);
+  assert.equal(limitLocal.includes('bg-[#ff9900]'), false);
 });

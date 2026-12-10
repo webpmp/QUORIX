@@ -64,3 +64,15 @@ Run the automated typography and contrast check:
 npm run check:typography
 ```
 This check ensures no arbitrary `<12px` font classes or low-contrast gray text classes are introduced into the codebase.
+
+---
+
+## Quorix Intelligence (QI) Response UI
+
+- **Header & Badge (`src/components/MessageView.tsx`, `src/components/QiBadge.tsx`)**: Renders `QiBadge` + `QUORIX INTELLIGENCE` when complete, or a live typed status trace (`GET /api/qi/status/:requestId`, 2-minute expiry in `src/server/qiStatusTracker.ts`) with a `TRACE (N)` toggle.
+- **Skeleton Loaders (`QiSkeleton` in `src/components/MessageView.tsx`)**: Shapes for `generic`, `table`, `news`, `chart`, and `fundamentals` (`qi-skeleton-bar` in `src/index.css`, static under `prefers-reduced-motion`).
+- **Provenance & Details Modal (`src/components/MessageView.tsx`)**: Displays `Sparkles` (Gemini), `Cpu` (local), or `Database` (data-only) icon; clicking opens the details modal listing model, grounding, fallback reason, and data providers.
+- **Multi-Line List Spacing (`src/components/QiMarkdown.tsx`)**: Applies `qi-li-multiline` for wrapped list items.
+- **Inline Block Buttons (`src/components/QiBlockButton.tsx`)**:
+  - `toggle`: `px-2 py-0.5 rounded border text-xs font-mono font-bold uppercase`; active `bg-[#00ff00] text-black border-[#00ff00] font-extrabold`, inactive `bg-black border-[#333] text-zinc-400 hover:text-white`.
+  - `command`: matches `src/components/CommandPanel.tsx` (`bg-black border-[#3a3a3a] text-[#ff9900] hover:bg-[#111] hover:border-[#ff9900]`).

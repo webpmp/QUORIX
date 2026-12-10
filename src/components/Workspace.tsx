@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { MessageView, QIMessage } from './MessageView';
+import { MessageView, QIMessage, TraceStep } from './MessageView';
+import { QiBadge } from './QiBadge';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
 import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
+import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
+import { fetchFndFundamentals } from '../utils/fundamentalsClient';
+import { buildQiFundamentalsPayload, type QiFundamentalsPayload } from '../utils/qiFundamentals';
+import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
+import type { QiChartPayload } from './QiChartBlock';
 import type { QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
@@ -110,6 +116,7 @@ interface WorkspaceProps {
   onRefreshEconomics?: () => void;
   onRefreshCurrencies?: () => void;
   onExecuteCommand: (cmd: string) => void;
+  onRunTerminalCommand?: (cmd: string) => void;
   onSelectScreen?: (screenCode: string) => void;
   onSelectTicker?: (ticker: string) => void;
   onFilterNewsTicker?: (ticker: string) => void;
@@ -352,6 +359,7 @@ export default function Workspace({
   onRefreshEconomics,
   onRefreshCurrencies,
   onExecuteCommand,
+  onRunTerminalCommand,
   onSelectScreen,
   onSelectTicker,
   onFilterNewsTicker,
@@ -398,6 +406,99 @@ export default function Workspace({
 
   const [qiModelPrefs, setQiModelPrefs] = useState<QiModelPrefs>(() => loadQiModelPrefs());
   const [qiModelsData, setQiModelsData] = useState<QiModelsResponse | null>(null);
+  const [activeTickers, setActiveTickers] = useState<string[]>([]);
+  const [qiPendingStatus, setQiPendingStatus] = useState<string>('STARTING');
+  const [qiTraceSteps, setQiTraceSteps] = useState<TraceStep[]>([]);
+  const qiStatusQueueRef = useRef<{ current: string; lastShownAt: number }>({ current: 'STARTING', lastShownAt: 0 });
+  const chartSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
+  const fndSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
+  const chartPeriodCacheRef = useRef<Map<string, QiChartPayload>>(new Map());
+
+  const makeChartPeriodHandler = (targetMsg: any) => async (sym: string, period: QiChartPeriod) => {
+    const seq = (chartSwitchSeqRef.current.get(targetMsg) ?? 0) + 1;
+    chartSwitchSeqRef.current.set(targetMsg, seq);
+
+    // Seed cache with the initial payload if not yet cached
+    const initialPayload = targetMsg?.payload as QiChartPayload | undefined;
+    if (initialPayload?.type === 'chart' && initialPayload.series?.length >= 2) {
+      const initKey = `${initialPayload.ticker}:${initialPayload.period}`;
+      if (!chartPeriodCacheRef.current.has(initKey)) {
+        chartPeriodCacheRef.current.set(initKey, initialPayload);
+      }
+    }
+
+    const cacheKey = `${sym}:${period}`;
+    const cached = chartPeriodCacheRef.current.get(cacheKey);
+    if (cached) {
+      if (chartSwitchSeqRef.current.get(targetMsg) !== seq) return;
+      setMessages((prev) =>
+        prev.map((m) => (m === targetMsg ? { ...m, text: cached.caption, payload: cached } : m))
+      );
+      return;
+    }
+
+    const res = await fetch(`/api/market/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(period)}`);
+    if (!res.ok) {
+      throw new Error(`Couldn't load ${period} chart for ${sym} (${res.status}).`);
+    }
+    const json = await res.json();
+    const raw: any[] = Array.isArray(json?.history) ? json.history : Array.isArray(json?.data) ? json.data : [];
+    const sorted = [...raw].sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    const series = sorted
+      .map((p) => ({
+        time: typeof p.time === 'string' ? p.time : new Date((Number(p.timestamp) || 0) * 1000).toISOString(),
+        close: Number(p.close),
+        high: typeof p.high === 'number' ? p.high : undefined,
+        low: typeof p.low === 'number' ? p.low : undefined,
+      }))
+      .filter((p) => Number.isFinite(p.close));
+    if (series.length < 2) {
+      throw new Error(period === '1D' ? `No intraday data for ${sym} right now.` : `No ${period} data for ${sym} right now.`);
+    }
+    if (chartSwitchSeqRef.current.get(targetMsg) !== seq) return;
+    const first = series[0].close;
+    const last = series[series.length - 1].close;
+    const pct = ((last - first) / first) * 100;
+    const periodHigh = Math.max(...series.map((p) => p.high ?? p.close));
+    const periodLow = Math.min(...series.map((p) => p.low ?? p.close));
+    const caption = `${sym} ${period}: $${first.toFixed(2)} -> $${last.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%), High $${periodHigh.toFixed(2)}, Low $${periodLow.toFixed(2)}`;
+    const nextPayload: QiChartPayload = {
+      type: 'chart',
+      ticker: sym,
+      period,
+      periodNote: undefined,
+      series,
+      caption,
+      source: 'YAHOO',
+    };
+    chartPeriodCacheRef.current.set(cacheKey, nextPayload);
+    setMessages((prev) =>
+      prev.map((m) => (m === targetMsg ? { ...m, text: caption, payload: nextPayload } : m))
+    );
+  };
+
+  const makeFundamentalsPeriodHandler = (targetMsg: any) => async (sym: string, periodType: QiFundamentalsPeriod) => {
+    const seq = (fndSwitchSeqRef.current.get(targetMsg) ?? 0) + 1;
+    fndSwitchSeqRef.current.set(targetMsg, seq);
+    const json = await fetchFndFundamentals(sym, periodType);
+    if (fndSwitchSeqRef.current.get(targetMsg) !== seq) return;
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m !== targetMsg) return m;
+        const prevPayload = m.payload as QiFundamentalsPayload | undefined;
+        const cardReqs = (prevPayload?.cards || [{ id: 'chart-revenue-earnings', focuses: ['revenue'] }]).map((c) => ({
+          id: c.id,
+          focuses: c.focuses,
+        }));
+        const nextPayload = buildQiFundamentalsPayload(sym, periodType, cardReqs, json);
+        return {
+          ...m,
+          text: nextPayload.cards.map((c) => c.caption).join(' '),
+          payload: nextPayload,
+        };
+      })
+    );
+  };
 
   const fetchQiModels = useCallback(async (forceRefresh = false) => {
     try {
@@ -2019,9 +2120,40 @@ export default function Workspace({
     const trimmed = promptText.trim();
     if (!trimmed) return;
 
+    const history = buildQiHistory(messages);
     setExamplesExpanded(false);
     setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
     setIsAiLoading(true);
+    setQiPendingStatus('STARTING');
+    setQiTraceSteps([]);
+    qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: Date.now() };
+    const reqId = `qi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const warnTimer = setTimeout(() => {
+      if (qiStatusQueueRef.current.current === 'STARTING') {
+        console.warn(`[QI STATUS] no steps received for ${reqId}`);
+      }
+    }, 3000);
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const sRes = await fetch(`/api/qi/status/${encodeURIComponent(reqId)}`);
+        if (!sRes.ok) return;
+        const sData = await sRes.json();
+        if (Array.isArray(sData?.steps) && sData.steps.length > 0) {
+          setQiTraceSteps(sData.steps);
+        }
+        const nextLabel = sData?.current;
+        if (nextLabel && nextLabel !== qiStatusQueueRef.current.current) {
+          const now = Date.now();
+          if (now - qiStatusQueueRef.current.lastShownAt >= 600) {
+            qiStatusQueueRef.current = { current: nextLabel, lastShownAt: now };
+            setQiPendingStatus(nextLabel);
+          }
+        }
+      } catch {
+        // Silent fallback to PLANNING
+      }
+    }, 300);
 
     // Analysing input
     try {
@@ -2031,10 +2163,16 @@ export default function Workspace({
         body: JSON.stringify({
           command: trimmed,
           context: { currentTicker: selectedTicker },
+          history,
+          activeTickers,
           modelPrefs: qiModelPrefs,
+          requestId: reqId,
         })
       });
       const data = await response.json();
+      if (Array.isArray(data.resolvedTickers) && data.resolvedTickers.length > 0) {
+        setActiveTickers((prev) => updateActiveTickers(prev, data.resolvedTickers));
+      }
       
       setMessages((prev) => [
         ...prev,
@@ -2050,7 +2188,9 @@ export default function Workspace({
           grounded: data.grounded,
           limitReached: data.limitReached,
           geminiUnavailable: data.geminiUnavailable,
-          noModelAvailable: data.noModelAvailable
+          noModelAvailable: data.noModelAvailable,
+          elapsedMs: data.elapsedMs,
+          fallbackReason: data.fallbackReason
         }
       ]);
     } catch {
@@ -2062,6 +2202,8 @@ export default function Workspace({
         }
       ]);
     } finally {
+      clearInterval(pollTimer);
+      clearTimeout(warnTimer);
       setIsAiLoading(false);
     }
   };
@@ -4021,8 +4163,9 @@ export default function Workspace({
         <div className="bg-[#050505] border border-[#333] rounded flex flex-col flex-1 min-h-0 animate-fade-in shadow-xl overflow-hidden">
           
           <div className="border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider flex items-center">
-              QUORIX INTELLIGENCE
+            <span className="text-white text-md font-bold uppercase tracking-wider flex items-center gap-2">
+              <QiBadge />
+              <span>QUORIX INTELLIGENCE</span>
             </span>
             <ModelSwitcher
               prefs={qiModelPrefs}
@@ -4166,6 +4309,8 @@ export default function Workspace({
                 limitReached?: boolean;
                 geminiUnavailable?: boolean;
                 noModelAvailable?: boolean;
+                elapsedMs?: number;
+                fallbackReason?: string;
                 createdAt?: string;
               };
               type DisplayEntry =
@@ -4224,8 +4369,14 @@ export default function Workspace({
               limitReached: entry.message.limitReached,
               geminiUnavailable: entry.message.geminiUnavailable,
               noModelAvailable: entry.message.noModelAvailable,
+              elapsedMs: entry.message.elapsedMs,
+              fallbackReason: entry.message.fallbackReason,
               createdAt: entry.message.createdAt || '',
             }}
+            onChangeChartPeriod={makeChartPeriodHandler(entry.message)}
+            onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
+            onChangeFundamentalsPeriod={makeFundamentalsPeriodHandler(entry.message)}
+            onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
             onRefreshNews={async (q) => {
               try {
                 const res = await fetch('/api/terminal/analyze', {
@@ -4273,6 +4424,8 @@ export default function Workspace({
             limitReached: entry.answer.limitReached,
             geminiUnavailable: entry.answer.geminiUnavailable,
             noModelAvailable: entry.answer.noModelAvailable,
+            elapsedMs: entry.answer.elapsedMs,
+            fallbackReason: entry.answer.fallbackReason,
             createdAt: entry.answer.createdAt || '',
           }
         : undefined;
@@ -4283,6 +4436,12 @@ export default function Workspace({
           question={questionMsg}
           answer={answerMsg}
           isPending={entry.isPending}
+          pendingStatus={entry.isPending ? qiPendingStatus : undefined}
+          traceSteps={entry.isPending ? qiTraceSteps : undefined}
+          onChangeChartPeriod={entry.answer ? makeChartPeriodHandler(entry.answer) : async () => {}}
+          onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
+          onChangeFundamentalsPeriod={entry.answer ? makeFundamentalsPeriodHandler(entry.answer) : async () => {}}
+          onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
           onRefreshNews={async (q) => {
             try {
               const res = await fetch('/api/terminal/analyze', {

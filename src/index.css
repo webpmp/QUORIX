@@ -236,3 +236,103 @@ select::-ms-expand {
     animation: none;
   }
 }
+
+/* QI Thinking Indicator Pill */
+@property --qi-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes qi-rotate-glow {
+  to {
+    --qi-angle: 360deg;
+  }
+}
+
+@keyframes qi-shimmer {
+  0% {
+    background-position: -150% 0;
+  }
+  100% {
+    background-position: 150% 0;
+  }
+}
+
+.qi-thinking-pill {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(#0a0a0a, #0a0a0a) padding-box,
+    conic-gradient(from var(--qi-angle), #333 0deg, #ff9900 90deg, #3498db 180deg, #333 270deg, #333 360deg) border-box;
+  animation: qi-rotate-glow 4s linear infinite;
+}
+
+.qi-thinking-shimmer {
+  background: linear-gradient(90deg, #a1a1aa 0%, #ffffff 50%, #a1a1aa 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: qi-shimmer 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qi-thinking-pill {
+    animation: none;
+    border-color: #ff9900;
+    background: #0a0a0a;
+  }
+  .qi-thinking-shimmer {
+    animation: none;
+    background: none;
+    color: #d4d4d8;
+  }
+}
+
+/* QI Live Trace */
+@keyframes qi-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.2; }
+}
+
+.qi-cursor-blink {
+  animation: qi-blink 1s step-end infinite;
+}
+
+.qi-trace-active {
+  box-shadow: inset 2px 0 8px -2px rgba(52, 152, 219, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qi-cursor-blink {
+    animation: none;
+    opacity: 1;
+  }
+  .qi-trace-active {
+    box-shadow: none;
+  }
+}
+
+/* Multi-line list item spacing */
+.qi-li-multiline {
+  margin-bottom: 0.75em;
+}
+
+/* Skeleton loader shimmer */
+@keyframes qi-skel-sweep {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.qi-skeleton-bar {
+  background: linear-gradient(90deg, #18181b 25%, #27272a 50%, #18181b 75%);
+  background-size: 200% 100%;
+  animation: qi-skel-sweep 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qi-skeleton-bar {
+    animation: none;
+    background: #18181b;
+  }
+}

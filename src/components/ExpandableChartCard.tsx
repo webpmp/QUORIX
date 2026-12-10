@@ -5,7 +5,9 @@ export interface ExpandableChartCardProps {
   title: string;
   subtitle?: string;
   isExpanded: boolean;
-  onToggleExpand: () => void;
+  onToggleExpand?: () => void;
+  /** Compact read-only mode (used inline in QI): hides the EXPAND/COLLAPSE control. */
+  readOnly?: boolean;
   children: React.ReactNode;
   legend?: React.ReactNode;
   rightAction?: React.ReactNode;
@@ -21,6 +23,7 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
   children,
   legend,
   rightAction,
+  readOnly = false,
   className = '',
 }) => {
   return (
@@ -42,6 +45,7 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             {rightAction}
+            {!readOnly && onToggleExpand && (
             <button
               type="button"
               onClick={onToggleExpand}
@@ -55,6 +59,7 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
             >
               {isExpanded ? 'COLLAPSE' : 'EXPAND'}
             </button>
+            )}
           </div>
         </div>
 

@@ -211,3 +211,49 @@ Detailed reference documentation is maintained in the `docs/` directory:
 ├── tests/                     # Automated test suites
 └── docs/                      # Architectural, module, and API registration documentation
 ```
+
+---
+
+## Quorix Intelligence (QI)
+
+Quorix Intelligence (`ASK` / `QI`) is the terminal's natural-language assistant (`POST /api/terminal/analyze` in `server.ts`, rendered by `src/components/MessageView.tsx`).
+
+### Model Modes & Provider Setup
+- **Modes (`auto`, `gemini`, `local`, `off`)** (`src/server/qiModelRegistry.ts`, `src/components/ModelSwitcher.tsx`):
+  - `auto` (default): follows `QI_PROVIDER_ORDER` (default `gemini,local`), trying Gemini grounded → Yahoo headlines → Gemini ungrounded → local LLM → honest no-model message.
+  - `gemini`: Gemini only (grounded then ungrounded failover).
+  - `local`: Local OpenAI-compatible LLM only (no web grounding).
+  - `off`: Deterministic data/inline blocks only; open-ended model queries return `"AI answers are turned off"` with a pointer to the model switcher.
+- **Environment variables** (`server.ts`, `src/server/qiProviders/index.ts`, `src/server/qiModelRegistry.ts`):
+  - `GEMINI_API_KEY` (or `API_KEY`), `GEMINI_FALLBACK_MODELS` (default `gemini-3.8-flash`)
+  - `QI_PROVIDER_ORDER` (default `gemini,local`), `QI_PROVIDER` (`auto` | `gemini` | `local` | `none`), `QI_GROUNDING` (`auto` | `off`)
+  - `LOCAL_LLM_BASE_URL` (default `http://localhost:1234/v1`), `LOCAL_LLM_MODEL`, `LOCAL_LLM_API_KEY` (default `lm-studio`), `LOCAL_LLM_TIMEOUT_MS` (default `45000`)
+- **Quota breakers** (`src/server/qiProviders/index.ts`): `GeminiQuotaBreaker` tracks generate and grounding quotas separately per model, opening on `429` and respecting `retryAfter`.
+- **No-model messages**: When `off`, returns `"AI answers are turned off"`; when `auto`/`gemini`/`local` fail, lists the providers tried and why each failed (`NO AI MODEL AVAILABLE`).
+
+### Data-First Answers & Scoped Context
+- **Data tools** (`src/server/qiData/`): Quotes (Alpaca → Alpha Vantage → Yahoo), fundamentals (`3SPREAD` via `fetchCompanyFundamentals` in `src/server/threeSpreadService.ts`), macro series (`FRED`), and news (`Yahoo Finance` + `NewsAPI` + `NewsData`).
+- **Scoped context**: Macro and ticker context is injected only when the query involves rates/inflation/economy or a named ticker (`src/server/qiData/`).
+- **Numeric grounding check**: `checkNumericGrounding` (`src/server/qiGrounding.ts`) verifies model-cited numbers against fetched data.
+
+### Inline Blocks (No Model Call)
+- **News (`QiNewsBlock` / `NewsResponse`)**: Triggered by news/headline queries (`shouldRouteToNews` in `src/utils/qiQueryClassifier.ts`).
+- **Price Chart (`src/components/QiChartBlock.tsx`)**: Triggered by price chart cues (`1D`, `1W`, `1M`, `3M`, `6M`, `1Y`; `YTD` maps to `1Y` with a note). Fetches `/api/market/history?symbol=...&interval=...`, caches per `(ticker, period)` in `Workspace.tsx`, and provides a `GP <TICKER>` command button (`Run GP <TICKER> in the terminal`).
+- **Fundamentals (`src/components/QiFundamentalsBlock.tsx`)**: Triggered by fundamentals metric terms (`revenue`, `sales`, `earnings`, `net income`, `eps`, `margins`, `fcf`, `debt`, `fundamentals`, `financials`; metric words win over generic `chart`). Reuses `FundamentalsChartCard` from `src/components/FundamentalsPanel.tsx` in compact `readOnly` mode, fed by `3SPREAD` (`/api/financials/fundamentals`, 6h cache), with `ANNUAL` / `QUARTERLY` toggle and `FND <TICKER>` command button.
+
+### Conversation Context & Capability List
+- **History & tickers** (`src/utils/qiConversationContext.ts`): `buildQiHistory` caps at 6 messages, trims assistant text to 1200 chars, and enforces a 3000-char total cap. `updateActiveTickers` keeps up to 5 recent tickers (up to 3 used per data plan) and resolves reference words (`their`, `it`, `the company`); missing tickers prompt `"Which company or ticker do you mean?"`.
+- **Capability awareness** (`QI_SYSTEM_INSTRUCTION` in `src/server/qiGrounding.ts`): Lists `GP <ticker>`, `DES <ticker>`, `ANR <ticker>`, `FND <ticker>`, `INST <ticker>`, `SCR`, `NEWS`, and forbids claiming `"I don't have access"` to charts, financial statements, or price data.
+
+### INST 13F Holdings
+- `INST <ticker>` (`src/components/InstitutionalActivityScreen.tsx`, `src/server/threeSpreadService.ts`) displays Form 13F institutional ownership, position changes, multi-period accumulation, manager profiles, and House Congressional Trading (`CONGRESS` tab) powered by `THREESPREAD_API_KEY`.
+
+### Dev Notes
+- Dev server runs via `npm run dev` (`tsx watch server.ts`); restart after adding or changing routes.
+- Tests & checks: `npm test` (**71/71** passing across 14 test files + `verify-terminal-commands.ts`) and `npm run check:typography` (**100** repo-wide baseline violations, 0 new violations).
+
+### Known Limitations
+- Conversations are not persisted across page reloads.
+- One ticker per inline chart or fundamentals request; no multi-ticker chart comparison.
+- Local model (`LM Studio`) answers can take 20–40 seconds.
+- No ticker badge UI in QI message headers yet.

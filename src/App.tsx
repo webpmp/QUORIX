@@ -786,6 +786,10 @@ export default function App() {
           }}
           onRefreshEconomics={() => fetchFredEconomics(true)}
           onRefreshCurrencies={() => fetchFredCurrencies(true)}
+          onRunTerminalCommand={(cmd) => {
+            setCurrentCommand(cmd);
+            executeCommand(cmd);
+          }}
           onExecuteCommand={(cmd) => {
             const trimmed = cmd.trim();
             const prefixMatch = extractRecognizedCommandPrefix(trimmed);

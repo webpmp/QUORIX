@@ -39,6 +39,7 @@ export const LOCAL_SYSTEM_INSTRUCTION = [
 export interface QiGenerateRequest {
   system: string;
   prompt: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
   model?: string;
   thinkingPurpose?: 'answer' | 'summary';
   timeoutMs?: number;
@@ -64,9 +65,13 @@ export interface QiProvider {
 
 export function sanitizeLocalOutput(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
+  // Remove <think>...</think> and any unclosed <think>
   let cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/gi, '');
+
+  // Remove leaked harmony/tool-call control tokens (e.g. <|channel|>commentary to=GP <|constrain|>json<|message|>...)
+  cleaned = cleaned.replace(/<\|channel\|>[\s\S]*$/gi, '').replace(/<\|[^|>]+\|>/g, '');
 
   // Remove trailing Sources / References sections
   cleaned = cleaned.replace(/\n+(?:#{1,3}\s*)?(?:sources|references)\s*:?[\s\S]*$/i, '');
@@ -264,10 +269,20 @@ export function createGeminiProvider(aiClient: any): QiProvider {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         let response: any;
+        const contentsPayload =
+          Array.isArray(req.history) && req.history.length > 0
+            ? [
+                ...req.history.map((h) => ({
+                  role: h.role === 'assistant' ? 'model' : 'user',
+                  parts: [{ text: h.text }],
+                })),
+                { role: 'user', parts: [{ text: req.prompt }] },
+              ]
+            : req.prompt;
         try {
           const aiPromise = aiClient.models.generateContent({
             model: usedModel,
-            contents: req.prompt,
+            contents: contentsPayload,
             config,
           });
           const timeoutPromise = new Promise<never>((_, reject) => {
@@ -379,6 +394,9 @@ export function createLocalProvider(options?: {
             model: usedModel,
             messages: [
               { role: 'system', content: req.system },
+              ...(Array.isArray(req.history)
+                ? req.history.map((h) => ({ role: h.role, content: h.text }))
+                : []),
               { role: 'user', content: req.prompt },
             ],
             temperature: req.temperature ?? 0.2,
@@ -418,6 +436,7 @@ export async function runQiProviderChain(params: {
   localSystem: string;
   geminiPrompt: string;
   localPrompt: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
   localSources?: GroundingSource[];
   geminiModel?: string;
   localModel?: string;
@@ -472,6 +491,7 @@ export async function runQiProviderChain(params: {
           const res = await provider.generate({
             system: params.geminiSystem,
             prompt: params.geminiPrompt,
+            history: params.history,
             model: candidateModel,
             wantGrounding: candidateGrounding,
             timeoutMs: params.timeoutMs,
@@ -514,6 +534,7 @@ export async function runQiProviderChain(params: {
         const res = await provider.generate({
           system: params.localSystem,
           prompt: params.localPrompt,
+          history: params.history,
           model: params.localModel,
           wantGrounding: false,
           timeoutMs: params.timeoutMs,

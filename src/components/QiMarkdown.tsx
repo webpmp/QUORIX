@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { isSafeHttpUrl } from './MessageView';
 
 export interface QiMarkdownProps {
@@ -8,12 +8,12 @@ export interface QiMarkdownProps {
 }
 
 const NUMERIC_CELL_RE =
-  /^\s*[-+(]?[$€£¥]?\d[\d,.]*%?\)?(?:[BMKT]|x)?\s*$/i;
+  /^\s*[-+(]?[$€£¥]?\d[\d,.]*%?\s*\)?(?:\s*(?:[BMKT]|billion|million|trillion|thousand|x|×))?\s*$/i;
 
 export function isNumericCell(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed) return false;
-  return NUMERIC_CELL_RE.test(trimmed);
+  const stripped = value.trim().replace(/^[*_`]+|[*_`]+$/g, '').trim();
+  if (!stripped) return false;
+  return NUMERIC_CELL_RE.test(stripped);
 }
 
 function renderInline(
@@ -142,6 +142,68 @@ function renderInline(
   return nodes;
 }
 
+const QiListBlock: React.FC<{
+  items: Array<{ indent: number; marker: string; content: string }>;
+  isOrdered: boolean;
+  sourceCount: number;
+  onCitationClick?: (index: number) => void;
+  blockKey: number;
+}> = ({ items, isOrdered, sourceCount, onCitationClick, blockKey }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [multilineSet, setMultilineSet] = useState<Set<number>>(() => new Set());
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const next = new Set<number>();
+      const rows = el.querySelectorAll<HTMLElement>('[data-qi-li]');
+      rows.forEach((row, idx) => {
+        const style = window.getComputedStyle(row);
+        const lh = parseFloat(style.lineHeight) || 20;
+        if (row.getBoundingClientRect().height > lh * 1.45) {
+          next.add(idx);
+        }
+      });
+      setMultilineSet((prev) => {
+        if (prev.size === next.size && Array.from(prev).every((v) => next.has(v))) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [items]);
+
+  return (
+    <div ref={containerRef} className="my-2 space-y-1 text-[13px]">
+      {items.map((item, idx) => (
+        <div
+          key={idx}
+          data-qi-li={idx}
+          className={`flex items-start gap-2 ${item.indent ? 'pl-5' : ''} ${
+            multilineSet.has(idx) ? 'qi-li-multiline' : ''
+          }`}
+        >
+          <span className="text-zinc-400 select-none shrink-0 font-mono">
+            {isOrdered && !item.indent ? item.marker : '•'}
+          </span>
+          <span className="flex-1 min-w-0 break-words">
+            {renderInline(item.content, sourceCount, onCitationClick, `li-${blockKey}-${idx}`)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
 function parseTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
   return trimmed.split('|').map((cell) => cell.trim());
@@ -262,11 +324,20 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
           <table className="w-full border-collapse text-left font-mono">
             <thead>
               <tr className="border-b border-[#333] bg-[#0d0d0d] text-xs text-zinc-300 uppercase tracking-wider">
-                {headers.map((h, hIdx) => (
-                  <th key={hIdx} className="px-2.5 py-1.5 font-bold whitespace-nowrap">
-                    {renderInline(h, sourceCount, onCitationClick, `th-${blockKey}-${hIdx}`)}
-                  </th>
-                ))}
+                {headers.map((h, hIdx) => {
+                  const numCount = rows.filter((r) => isNumericCell(r[hIdx] ?? '')).length;
+                  const isNumericCol = rows.length > 0 && numCount > rows.length / 2;
+                  return (
+                    <th
+                      key={hIdx}
+                      className={`px-2.5 py-1.5 font-bold whitespace-nowrap ${
+                        isNumericCol ? 'text-right' : 'text-left'
+                      }`}
+                    >
+                      {renderInline(h, sourceCount, onCitationClick, `th-${blockKey}-${hIdx}`)}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1f1f1f] text-[13px] text-zinc-300">
@@ -274,12 +345,13 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
                 <tr key={rIdx} className="hover:bg-[#0d0d0d]">
                   {headers.map((_, cIdx) => {
                     const cell = row[cIdx] ?? '';
-                    const numeric = isNumericCell(cell);
+                    const numCount = rows.filter((r) => isNumericCell(r[cIdx] ?? '')).length;
+                    const isNumericCol = rows.length > 0 && numCount > rows.length / 2;
                     return (
                       <td
                         key={cIdx}
-                        className={`px-2.5 py-1.5 whitespace-nowrap ${
-                          numeric ? 'text-right tabular-nums' : 'text-left'
+                        className={`px-2.5 py-1.5 align-top ${
+                          isNumericCol ? 'text-right tabular-nums whitespace-nowrap' : 'text-left break-words'
                         }`}
                       >
                         {renderInline(cell, sourceCount, onCitationClick, `td-${blockKey}-${rIdx}-${cIdx}`)}
@@ -312,21 +384,14 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       }
 
       blocks.push(
-        <div key={`b-${blockKey++}`} className="my-2 space-y-1 text-[13px]">
-          {items.map((item, idx) => (
-            <div
-              key={idx}
-              className={`flex items-start gap-2 ${item.indent ? 'pl-5' : ''}`}
-            >
-              <span className="text-zinc-400 select-none shrink-0 font-mono">
-                {isOrdered && !item.indent ? item.marker : '•'}
-              </span>
-              <span className="flex-1 min-w-0 break-words">
-                {renderInline(item.content, sourceCount, onCitationClick, `li-${blockKey}-${idx}`)}
-              </span>
-            </div>
-          ))}
-        </div>
+        <QiListBlock
+          key={`b-${blockKey++}`}
+          items={items}
+          isOrdered={isOrdered}
+          sourceCount={sourceCount}
+          onCitationClick={onCitationClick}
+          blockKey={blockKey}
+        />
       );
       continue;
     }

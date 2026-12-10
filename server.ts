@@ -39,6 +39,8 @@ import {
   buildQiDataPlan,
   checkNumericGrounding,
 } from "./src/server/qiData";
+import { qiStatusTracker } from "./src/server/qiStatusTracker";
+import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
 
 const qiQuotaBreaker = new GeminiQuotaBreaker(
@@ -51,9 +53,13 @@ import {
   NEWS_QUERY_RE,
   ANR_QUERY_RE,
   DES_QUERY_RE,
+  classifyVisualIntent,
   isStatusQuery,
+  parseChartQuery,
+  parseFundamentalsQuery,
   shouldRouteToNews,
 } from "./src/utils/qiQueryClassifier";
+import { loadQiFundamentals } from "./src/server/qiFundamentals";
 import {
   filterRotationCandidates,
   parseNewsdataRateLimit,
@@ -923,10 +929,13 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
 
   // 4. Lowercase ticker-like tokens directly after command verbs / prepositions (e.g. "describe nvda", "nvda vs amd")
   const verbPatterns = [
-    /\b(?:describe|analyze|summarise|summarize|about|quote|price|target|rating|ratings|overview|des|anr|gp|hp)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:describe|analyze|summarise|summarize|about|quote|price|target|rating|ratings|overview|des|anr|gp|hp|fnd)\s+([a-zA-Z]{1,5})\b/gi,
     /\b(?:compare)\s+([a-zA-Z]{1,5})\s+(?:and|vs\.?|versus|with|to)\s+([a-zA-Z]{1,5})\b/gi,
     /\b([a-zA-Z]{1,5})\s+(?:vs\.?|versus|and)\s+([a-zA-Z]{1,5})\b/gi,
-    /\bnews\s+(?:on|for|about)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:news|chart|revenue|sales|earnings|margins?|fcf|fundamentals|financials)\s+(?:on|for|about|of)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:for|of)\s+([a-zA-Z]{1,5})\b/gi,
+    /\bshow\s+me\s+(?:a\s+|the\s+)?([a-zA-Z]{1,5})\b/gi,
+    /\b([a-zA-Z]{1,5})\s+(?:fundamentals|financials|revenue|sales|earnings|margins?|fcf|cash\s+flow|debt|chart|price|stock|share)\b/gi,
   ];
   for (const re of verbPatterns) {
     for (const m of command.matchAll(re)) {
@@ -1469,6 +1478,14 @@ export async function runExistingApiFallback(params: {
 }
 
 // REST endpoints
+app.get("/api/qi/status/:requestId", (req, res) => {
+  const entry = qiStatusTracker.get(req.params.requestId);
+  if (!entry) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  return res.json(entry);
+});
+
 app.get("/api/qi/models", async (req, res) => {
   const ai = getAiClient();
   const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
@@ -1503,7 +1520,7 @@ app.post("/api/qi/news-summary", express.json({ limit: "32kb" }), async (req, re
 });
 
 app.post("/api/terminal/analyze", async (req, res) => {
-  const { command, context, ticker, screen, modelPrefs } = req.body;
+  const { command, context, ticker, screen, modelPrefs, requestId, history, activeTickers } = req.body;
   const ai = getAiClient();
   const hasModelPrefs = modelPrefs && typeof modelPrefs === "object" && Object.keys(modelPrefs).length > 0;
   const modelsInfo = hasModelPrefs
@@ -1671,9 +1688,225 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
+  // 1c. Visual intent (price chart, fundamentals, clarify, unsupported) — no model call
+  const visualIntent = classifyVisualIntent(cmdStr);
+  console.log(
+    `[QI INTENT] type=${visualIntent.kind === "none" ? "other" : visualIntent.kind} cards=${visualIntent.kind === "fundamentals" ? visualIntent.cardIds.join(",") : "none"} period=${visualIntent.kind === "fundamentals" ? visualIntent.periodType : visualIntent.kind === "price" ? visualIntent.period : "none"} rule=${visualIntent.rule}`
+  );
+  if (visualIntent.kind === "clarify" || visualIntent.kind === "unsupported") {
+    const explicitVisTickers = extractTickersFromCommand(cmdStr, ticker);
+    const { tickers: visTickers, unresolvedReference } = resolveQueryTickers(
+      cmdStr,
+      explicitVisTickers,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    if (unresolvedReference || visTickers.length === 0) {
+      return res.json({
+        success: true,
+        output: "Which company or ticker do you mean?",
+        format: "plain",
+        links: [],
+        headlines: [],
+        resolvedTickers: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    const sym = visTickers[0];
+    const msg =
+      visualIntent.kind === "clarify"
+        ? `Do you want the price chart or the ${visualIntent.metricLabel} chart for ${sym}?`
+        : `I can chart ${sym}'s price, revenue & earnings, margins, cash flow, or financial health. Which one?`;
+    return res.json({
+      success: true,
+      output: msg,
+      format: "plain",
+      links: [],
+      resolvedTickers: [sym],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // Inline price chart query (no model call)
+  const chartQuery = parseChartQuery(cmdStr);
+  if (chartQuery.isChart) {
+    const explicitChartTickers = extractTickersFromCommand(cmdStr, ticker);
+    const { tickers: chartTickers, unresolvedReference } = resolveQueryTickers(
+      cmdStr,
+      explicitChartTickers,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    if (unresolvedReference || chartTickers.length === 0) {
+      return res.json({
+        success: true,
+        output: "Which company or ticker do you mean?",
+        format: "plain",
+        links: [],
+        headlines: [],
+        resolvedTickers: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    const targetSym = chartTickers[0];
+    const rangeMap: Record<string, { range: string; interval: string }> = {
+      "1D": { range: "1d", interval: "5m" },
+      "1W": { range: "5d", interval: "15m" },
+      "1M": { range: "1mo", interval: "1d" },
+      "3M": { range: "3mo", interval: "1d" },
+      "6M": { range: "6mo", interval: "1d" },
+      "1Y": { range: "1y", interval: "1d" },
+    };
+    const { range, interval } = rangeMap[chartQuery.period] || rangeMap["1M"];
+    try {
+      const yUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(mapToYahooSymbol(targetSym))}?range=${range}&interval=${interval}`;
+      const yRes = await fetch(yUrl, { headers: { "User-Agent": YAHOO_UA } });
+      if (!yRes.ok) throw new Error(`HTTP ${yRes.status}`);
+      const yData = await yRes.json();
+      const result = yData?.chart?.result?.[0];
+      const timestamps: number[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
+      const quote = result?.indicators?.quote?.[0] || {};
+      const closes: Array<number | null> = Array.isArray(quote.close) ? quote.close : [];
+      const highs: Array<number | null> = Array.isArray(quote.high) ? quote.high : [];
+      const lows: Array<number | null> = Array.isArray(quote.low) ? quote.low : [];
+      const series = timestamps
+        .map((ts, i) => ({
+          time: new Date(ts * 1000).toISOString(),
+          close: closes[i],
+          high: highs[i] ?? undefined,
+          low: lows[i] ?? undefined,
+        }))
+        .filter((p): p is { time: string; close: number; high: number | undefined; low: number | undefined } => typeof p.close === "number");
+      if (series.length < 2) throw new Error("Insufficient chart points");
+      const first = series[0].close;
+      const last = series[series.length - 1].close;
+      const pct = ((last - first) / first) * 100;
+      const periodHigh = Math.max(...series.map((p) => p.high ?? p.close));
+      const periodLow = Math.min(...series.map((p) => p.low ?? p.close));
+      const caption = `${targetSym} ${chartQuery.period}: $${first.toFixed(2)} -> $${last.toFixed(2)} (${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%), High $${periodHigh.toFixed(2)}, Low $${periodLow.toFixed(2)}`;
+      return res.json({
+        success: true,
+        output: caption,
+        format: "plain",
+        links: [{ title: `Yahoo Finance: ${targetSym}`, domain: "finance.yahoo.com", url: `https://finance.yahoo.com/quote/${encodeURIComponent(mapToYahooSymbol(targetSym))}` }],
+        dataProviders: ["YAHOO"],
+        resolvedTickers: [targetSym],
+        payload: {
+          type: "chart",
+          ticker: targetSym,
+          period: chartQuery.period,
+          ...(chartQuery.periodNote ? { periodNote: chartQuery.periodNote } : {}),
+          series,
+          caption,
+          source: "YAHOO",
+        },
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      return res.json({
+        success: true,
+        output: `Couldn't load price history for ${targetSym} right now. Try GP ${targetSym}.`,
+        format: "plain",
+        links: [],
+        resolvedTickers: [targetSym],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
+
+  // 1d. Inline fundamentals query (no model call)
+  const fndQuery = parseFundamentalsQuery(cmdStr);
+  if (fndQuery.isFundamentals) {
+    const explicitFndTickers = extractTickersFromCommand(cmdStr, ticker);
+    const { tickers: fndTickers, unresolvedReference } = resolveQueryTickers(
+      cmdStr,
+      explicitFndTickers,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    if (unresolvedReference || fndTickers.length === 0) {
+      return res.json({
+        success: true,
+        output: "Which company or ticker do you mean?",
+        format: "plain",
+        links: [],
+        headlines: [],
+        resolvedTickers: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    const targetSym = fndTickers[0];
+    qiStatusTracker.emit(requestId, `FUNDAMENTALS · ${targetSym} · 3SPREAD`);
+    const fndStarted = Date.now();
+    const fnd = await loadQiFundamentals(targetSym, fndQuery.periodType, fndQuery.cards);
+    console.log(
+      `[QI FUNDAMENTALS] ticker=${targetSym} period=${fndQuery.periodType} cards=${fndQuery.cardIds.join(",")} source=3SPREAD path=fetchCompanyFundamentals ok=${fnd.ok}${fnd.ok ? ` periods=${fnd.payload.periods.length}` : ` reason="${(fnd as { ok: false; reason: string }).reason}"`} ms=${Date.now() - fndStarted}`
+    );
+    if (!fnd.ok) {
+      return res.json({
+        success: true,
+        output: fnd.output,
+        format: "plain",
+        links: [],
+        resolvedTickers: [targetSym],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return res.json({
+      success: true,
+      output: fnd.output,
+      format: "plain",
+      links: [{ title: `3spread financials: ${targetSym} (FND ${targetSym})`, domain: "3spread.com", url: "https://3spread.com" }],
+      dataProviders: ["3SPREAD"],
+      resolvedTickers: [targetSym],
+      payload: fnd.payload,
+      provider: "fallback",
+      grounded: false,
+      elapsedMs: Date.now() - fndStarted,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
-  const cmdTickers = extractTickersFromCommand(cmdStr, ticker);
-  const dataPlan = buildQiDataPlan(cmdStr, cmdTickers, screen);
+  qiStatusTracker.emit(requestId, "PLANNING");
+  const explicitTickers = extractTickersFromCommand(cmdStr, ticker);
+  const { tickers: cmdTickers, unresolvedReference } = resolveQueryTickers(
+    cmdStr,
+    explicitTickers,
+    Array.isArray(activeTickers) ? activeTickers : []
+  );
+  if (unresolvedReference) {
+    return res.json({
+      success: true,
+      output: "Which company or ticker do you mean?",
+      format: "plain",
+      links: [],
+      headlines: [],
+      resolvedTickers: [],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+  const effectiveCmd =
+    explicitTickers.length === 0 && cmdTickers.length > 0
+      ? `${cmdStr} ${cmdTickers.join(" ")}`
+      : cmdStr;
+  const dataPlan = buildQiDataPlan(effectiveCmd, cmdTickers, screen);
+  if (dataPlan.length > 0) {
+    qiStatusTracker.emit(requestId, `PLANNED · ${dataPlan.map((t) => t.toUpperCase()).join(" · ")}`);
+  }
   const hasTickerOrDataIntent = dataPlan.length > 0;
   const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
 
@@ -1700,6 +1933,8 @@ app.post("/api/terminal/analyze", async (req, res) => {
     (eff.mode === "local" || !ai || qiQuotaBreaker.isOpen(eff.geminiModel));
 
   if (needsLocalContext) {
+    const tickerPart = cmdTickers.length > 0 ? `${cmdTickers.join(", ")} · ` : "";
+    qiStatusTracker.emit(requestId, `DATA PULLED · ${tickerPart}${dataProviders.join(", ") || "YAHOO"}`);
     try {
       const ctxData = await runExistingApiFallback({
         command: cmdStr || ticker || "",
@@ -1755,6 +1990,14 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
+  if (wantGrounding && eff.mode !== "local" && eff.mode !== "none" && eff.grounding !== "off" && !qiQuotaBreaker.isGroundingOpen(eff.geminiModel)) {
+    qiStatusTracker.emit(requestId, "SEARCHING THE WEB");
+  } else if (eff.mode === "local") {
+    const resolvedLocalModel = eff.localModel || (await createLocalProvider().getModelId?.().catch(() => null)) || "local";
+    qiStatusTracker.emit(requestId, `ASKING LOCAL · ${resolvedLocalModel}`);
+  } else if (eff.mode !== "none") {
+    qiStatusTracker.emit(requestId, `ASKING GEMINI · ${eff.geminiModel}`);
+  }
   let { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
     providers: {
       gemini: ai ? createGeminiProvider(ai) : undefined,
@@ -1771,6 +2014,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     localSystem: LOCAL_SYSTEM_INSTRUCTION,
     geminiPrompt: prompt,
     localPrompt,
+    history: Array.isArray(history) ? history.slice(-6) : undefined,
     localSources,
   });
 
@@ -1834,6 +2078,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
   if (chainRes) {
     // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
     if (needsLocalContext && dataPlan.length > 0 && localPrompt) {
+      qiStatusTracker.emit(requestId, "CHECKING NUMBERS");
       const numCheck = checkNumericGrounding(chainRes.text, localPrompt);
       if (!numCheck.ok) {
         console.log(
@@ -1873,9 +2118,12 @@ app.post("/api/terminal/analyze", async (req, res) => {
       provider: chainRes.providerId,
       modelId: chainRes.modelId,
       dataProviders,
+      resolvedTickers: cmdTickers,
       grounded: chainRes.grounded,
       limitReached,
       geminiUnavailable,
+      elapsedMs: Date.now() - startedAt,
+      ...(limitReached ? { fallbackReason: "GEMINI LIMIT REACHED" } : geminiUnavailable ? { fallbackReason: "GEMINI UNAVAILABLE" } : {}),
       modelUsed: chainRes.modelId || (chainRes.providerId === "gemini" ? eff.geminiModel : "local-llm"),
       timestamp: new Date().toISOString(),
     });
