@@ -123,6 +123,9 @@ test('QiFundamentalsBlock renders FND card in compact read-only mode (no EXPAND 
   const html = renderToStaticMarkup(
     React.createElement(MessageView, {
       answer: msg,
+      onChangeChartPeriod: async () => {},
+      onOpenInGp: () => {},
+      onChangeFundamentalsPeriod: async () => {},
       onOpenInFnd: () => {},
     })
   );

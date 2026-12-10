@@ -7,16 +7,23 @@ export type { QiFundamentalsPayload };
 
 export const QiFundamentalsBlock: React.FC<{
   payload: QiFundamentalsPayload;
-  onChangePeriodType?: (ticker: string, periodType: FundamentalsPeriodType) => Promise<void>;
-  onOpenInFnd?: (ticker: string) => void;
+  onChangePeriodType: (ticker: string, periodType: FundamentalsPeriodType) => Promise<void>;
+  onOpenInFnd: (ticker: string) => void;
 }> = ({ payload, onChangePeriodType, onOpenInFnd }) => {
   const [loading, setLoading] = useState(false);
+  const [errorInfo, setErrorInfo] = useState<{ message: string; periodType: FundamentalsPeriodType } | null>(null);
 
-  const handleToggle = async (next: FundamentalsPeriodType) => {
-    if (!onChangePeriodType || loading || next === payload.periodType) return;
+  const handleToggle = async (next: FundamentalsPeriodType, isRetry = false) => {
+    if (loading || (!isRetry && next === payload.periodType)) return;
     setLoading(true);
+    setErrorInfo(null);
     try {
       await onChangePeriodType(payload.ticker, next);
+    } catch (err: any) {
+      setErrorInfo({
+        message: err?.message || `Couldn't load ${next} fundamentals.`,
+        periodType: next,
+      });
     } finally {
       setLoading(false);
     }
@@ -45,19 +52,18 @@ export const QiFundamentalsBlock: React.FC<{
               {pt.toUpperCase()}
             </button>
           ))}
-          {onOpenInFnd && (
-            <button
-              type="button"
-              onClick={() => onOpenInFnd(payload.ticker)}
-              className="px-2 py-0.5 rounded text-xs font-bold uppercase border border-[#333] bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] transition-colors cursor-pointer"
-            >
-              OPEN IN FND
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => onOpenInFnd(payload.ticker)}
+            className="px-2 py-0.5 rounded text-xs font-bold uppercase border border-[#333] bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            OPEN IN FND
+          </button>
         </div>
       </div>
 
-      <div className="space-y-3">
+      <div className={`space-y-3 transition-opacity ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
         {payload.cards.map((card, idx) => (
           <div key={`${card.id}-${idx}`} className="space-y-1.5">
             {card.hasData && payload.periods.length > 0 ? (
@@ -82,6 +88,18 @@ export const QiFundamentalsBlock: React.FC<{
           </div>
         ))}
       </div>
+      {errorInfo && (
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-400">
+          <span className="truncate">{errorInfo.message}</span>
+          <button
+            type="button"
+            onClick={() => handleToggle(errorInfo.periodType, true)}
+            className="px-1.5 py-0.5 rounded border border-red-500/50 text-red-300 hover:text-white hover:border-red-400 font-bold uppercase cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
     </div>
   );
 };

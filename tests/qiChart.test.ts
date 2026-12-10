@@ -58,12 +58,17 @@ test('QiChartBlock renders compact SVG chart, period buttons, OPEN IN GP, and ca
   const html = renderToStaticMarkup(
     React.createElement(MessageView, {
       answer: msg,
+      onChangeChartPeriod: async () => {},
       onOpenInGp: () => {},
+      onChangeFundamentalsPeriod: async () => {},
+      onOpenInFnd: () => {},
     })
   );
 
   assert.equal(html.includes('AMD · 1M PRICE CHART'), true);
   assert.equal(html.includes('<polyline'), true);
+  assert.equal(html.includes('>1W<'), true);
+  assert.equal(html.includes('>5D<'), false);
   assert.equal(html.includes('OPEN IN GP'), true);
   assert.equal(html.includes('AMD 1M: $140.00 -&gt; $152.00'), true);
   assert.equal(html.includes('Data sources:'), false); // chart block renders SourcesSection, no model icon

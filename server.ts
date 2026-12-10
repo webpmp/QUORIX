@@ -1709,7 +1709,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     const targetSym = chartTickers[0];
     const rangeMap: Record<string, { range: string; interval: string }> = {
       "1D": { range: "1d", interval: "5m" },
-      "5D": { range: "5d", interval: "15m" },
+      "1W": { range: "5d", interval: "15m" },
       "1M": { range: "1mo", interval: "1d" },
       "3M": { range: "3mo", interval: "1d" },
       "6M": { range: "6mo", interval: "1d" },

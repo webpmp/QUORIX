@@ -18,14 +18,15 @@ export interface QiChartPayload {
   source: string;
 }
 
-const PERIODS: QiChartPeriod[] = ['1D', '5D', '1M', '3M', '6M', '1Y'];
+const PERIODS: QiChartPeriod[] = ['1D', '1W', '1M', '3M', '6M', '1Y'];
 
 export const QiChartBlock: React.FC<{
   payload: QiChartPayload;
-  onChangePeriod?: (ticker: string, period: QiChartPeriod) => Promise<void>;
-  onOpenInGp?: (ticker: string) => void;
+  onChangePeriod: (ticker: string, period: QiChartPeriod) => Promise<void>;
+  onOpenInGp: (ticker: string) => void;
 }> = ({ payload, onChangePeriod, onOpenInGp }) => {
   const [loadingPeriod, setLoadingPeriod] = useState<QiChartPeriod | null>(null);
+  const [errorInfo, setErrorInfo] = useState<{ message: string; period: QiChartPeriod } | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const pts = payload.series || [];
   const closes = pts.map((p) => p.close);
@@ -60,11 +61,17 @@ export const QiChartBlock: React.FC<{
 
   const yTicks = [maxVal, minVal + span / 2, minVal];
 
-  const handlePeriod = async (p: QiChartPeriod) => {
-    if (!onChangePeriod || loadingPeriod || p === payload.period) return;
+  const handlePeriod = async (p: QiChartPeriod, isRetry = false) => {
+    if (loadingPeriod || (!isRetry && p === payload.period)) return;
     setLoadingPeriod(p);
+    setErrorInfo(null);
     try {
       await onChangePeriod(payload.ticker, p);
+    } catch (err: any) {
+      setErrorInfo({
+        message: err?.message || `Couldn't load ${p} chart.`,
+        period: p,
+      });
     } finally {
       setLoadingPeriod(null);
     }
@@ -85,8 +92,9 @@ export const QiChartBlock: React.FC<{
               key={p}
               type="button"
               disabled={Boolean(loadingPeriod)}
+              aria-pressed={payload.period === p}
               onClick={() => handlePeriod(p)}
-              className={`px-1.5 py-0.5 rounded border text-xs font-bold cursor-pointer ${
+              className={`px-1.5 py-0.5 rounded border text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 payload.period === p
                   ? 'bg-[#00ff00] text-black border-[#00ff00] font-extrabold'
                   : 'border-[#333] text-zinc-400 hover:text-white'
@@ -95,19 +103,22 @@ export const QiChartBlock: React.FC<{
               {p}
             </button>
           ))}
-          {onOpenInGp && (
-            <button
-              type="button"
-              onClick={() => onOpenInGp(payload.ticker)}
-              className="ml-1 px-2 py-0.5 rounded border border-[#3498db]/50 text-[#3498db] hover:border-[#3498db] text-xs font-bold uppercase tracking-wider cursor-pointer"
-            >
-              OPEN IN GP
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={Boolean(loadingPeriod)}
+            onClick={() => onOpenInGp(payload.ticker)}
+            className="ml-1 px-2 py-0.5 rounded border border-[#3498db]/50 text-[#3498db] hover:border-[#3498db] text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            OPEN IN GP
+          </button>
         </div>
       </div>
 
-      <div className="relative w-full h-[175px] rounded border border-[#333] bg-[#010101] p-1">
+      <div
+        className={`relative w-full h-[175px] rounded border border-[#333] bg-[#010101] p-1 transition-opacity ${
+          loadingPeriod ? 'opacity-60 pointer-events-none' : ''
+        }`}
+      >
         {pts.length >= 2 ? (
           <svg
             viewBox={`0 0 ${width} ${height}`}
@@ -173,6 +184,19 @@ export const QiChartBlock: React.FC<{
           </div>
         )}
       </div>
+
+      {errorInfo && (
+        <div role="alert" className="flex items-center justify-between gap-2 text-xs text-red-400">
+          <span className="truncate">{errorInfo.message}</span>
+          <button
+            type="button"
+            onClick={() => handlePeriod(errorInfo.period, true)}
+            className="px-1.5 py-0.5 rounded border border-red-500/50 text-red-300 hover:text-white hover:border-red-400 font-bold uppercase cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="text-xs text-zinc-300">
         {payload.caption}

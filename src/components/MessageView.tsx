@@ -174,10 +174,10 @@ export interface MessageViewProps {
   pendingStatus?: string;
   traceSteps?: TraceStep[];
   onRefreshNews?: (query: string) => Promise<boolean>;
-  onChangeChartPeriod?: (ticker: string, period: QiChartPeriod) => Promise<void>;
-  onOpenInGp?: (ticker: string) => void;
-  onChangeFundamentalsPeriod?: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
-  onOpenInFnd?: (ticker: string) => void;
+  onChangeChartPeriod: (ticker: string, period: QiChartPeriod) => Promise<void>;
+  onOpenInGp: (ticker: string) => void;
+  onChangeFundamentalsPeriod: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
+  onOpenInFnd: (ticker: string) => void;
 }
 
 const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fundamentals' }> = ({ shape }) => (

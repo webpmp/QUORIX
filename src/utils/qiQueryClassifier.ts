@@ -37,7 +37,7 @@ export function isStatusQuery(command: string): boolean {
   return STATUS_PROVIDER_RE.test(cmd) && STATUS_USAGE_RE.test(cmd);
 }
 
-export type QiChartPeriod = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y';
+export type QiChartPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y';
 
 export const CHART_INTENT_RE =
   /\b(chart|graph|plot|price\s+history|how\s+has\s+.+\s+performed|over\s+the\s+past)\b/i;
@@ -55,7 +55,7 @@ export function parseChartQuery(command: string): {
     return { isChart: true, period: '1D' };
   }
   if (/\b(5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week)\b/i.test(cmd)) {
-    return { isChart: true, period: '5D' };
+    return { isChart: true, period: '1W' };
   }
   if (/\b(3\s*m|3\s*months?|three\s+months?|quarter)\b/i.test(cmd)) {
     return { isChart: true, period: '3M' };
