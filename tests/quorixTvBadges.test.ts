@@ -96,6 +96,11 @@ function run() {
     workspaceSrc.includes("localStorage.getItem('quorix_tv_watched_videos')"),
     'Workspace.tsx must persist watched video IDs in localStorage'
   );
+  assert.ok(
+    workspaceSrc.includes('const playingChannel = selectedTvVideo') &&
+      workspaceSrc.includes('filteredVideos: upNextQueueVideos'),
+    'Workspace.tsx must derive UP NEXT from the playing channel queue rather than the browsed channel'
+  );
 
   // 4. Verify badge priority in QuorixTvDiscovery.tsx (NOW PLAYING > UP NEXT > Watched, plus NEW)
   const discoverySrc = fs.readFileSync(

@@ -3359,15 +3359,21 @@ export default function Workspace({
                 ? selectedTvVideo.broadcasterName
                 : 'ALL CHANNELS'
               : activeChannel?.name;
+            const playingChannel = selectedTvVideo
+              ? quorixTvBroadcasters.find((b) => b.id === selectedTvVideo.broadcasterId)
+              : undefined;
+            const upNextQueueVideos = isFilteredMode
+              ? filteredChannel?.videos
+              : (playingChannel?.videos ?? filteredChannel?.videos);
             const cycleScopeKey = isFilteredMode
               ? `filtered:${activeNewsHubFilterTickers.map((t) => t.trim().toUpperCase()).sort().join(',')}`
-              : (filteredChannel?.id ?? selectedTvVideo?.broadcasterId ?? '');
+              : (selectedTvVideo?.broadcasterId ?? filteredChannel?.id ?? '');
             const effectiveCycleWatchedIds = new Set<string>(
               cycleWatchedByScope[cycleScopeKey] ?? Array.from(watchedTvVideoIds)
             );
             const upNextTvVideoId = deriveUpNextTvVideoId({
               isFilteredMode,
-              filteredVideos: filteredChannel?.videos,
+              filteredVideos: upNextQueueVideos,
               broadcasters: quorixTvBroadcasters,
               currentVideo: selectedTvVideo,
               watchedVideoIds: effectiveCycleWatchedIds,
