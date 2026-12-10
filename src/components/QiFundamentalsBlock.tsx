@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FundamentalsChartCard } from './FundamentalsPanel';
+import { QiBlockButton } from './QiBlockButton';
 import type { FundamentalsPeriodType } from '../utils/fundamentalsCards';
 import type { QiFundamentalsPayload } from '../utils/qiFundamentals';
 
@@ -37,31 +38,27 @@ export const QiFundamentalsBlock: React.FC<{
         </span>
         <div className="flex items-center gap-1.5">
           {(['annual', 'quarterly'] as const).map((pt) => (
-            <button
+            <QiBlockButton
               key={pt}
-              type="button"
+              variant="toggle"
+              active={payload.periodType === pt}
               disabled={loading}
               aria-pressed={payload.periodType === pt}
               onClick={() => handleToggle(pt)}
-              className={`px-2 py-0.5 rounded text-xs font-bold uppercase border transition-colors cursor-pointer ${
-                payload.periodType === pt
-                  ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                  : 'bg-black text-zinc-400 border-[#333] hover:text-white hover:border-zinc-500'
-              }`}
             >
               {pt.toUpperCase()}
-            </button>
+            </QiBlockButton>
           ))}
-          <button
-            type="button"
+          <QiBlockButton
+            variant="command"
             disabled={loading}
             title={`Run FND ${payload.ticker} in the terminal`}
             aria-label={`Run FND ${payload.ticker} in the terminal`}
             onClick={() => onOpenInFnd(payload.ticker)}
-            className="px-2 py-0.5 rounded text-xs font-bold uppercase border border-[#333] bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="ml-1 tracking-wider"
           >
             FND {payload.ticker}
-          </button>
+          </QiBlockButton>
         </div>
       </div>
 

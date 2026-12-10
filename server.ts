@@ -53,6 +53,7 @@ import {
   NEWS_QUERY_RE,
   ANR_QUERY_RE,
   DES_QUERY_RE,
+  classifyVisualIntent,
   isStatusQuery,
   parseChartQuery,
   parseFundamentalsQuery,
@@ -928,10 +929,13 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
 
   // 4. Lowercase ticker-like tokens directly after command verbs / prepositions (e.g. "describe nvda", "nvda vs amd")
   const verbPatterns = [
-    /\b(?:describe|analyze|summarise|summarize|about|quote|price|target|rating|ratings|overview|des|anr|gp|hp)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:describe|analyze|summarise|summarize|about|quote|price|target|rating|ratings|overview|des|anr|gp|hp|fnd)\s+([a-zA-Z]{1,5})\b/gi,
     /\b(?:compare)\s+([a-zA-Z]{1,5})\s+(?:and|vs\.?|versus|with|to)\s+([a-zA-Z]{1,5})\b/gi,
     /\b([a-zA-Z]{1,5})\s+(?:vs\.?|versus|and)\s+([a-zA-Z]{1,5})\b/gi,
-    /\bnews\s+(?:on|for|about)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:news|chart|revenue|sales|earnings|margins?|fcf|fundamentals|financials)\s+(?:on|for|about|of)\s+([a-zA-Z]{1,5})\b/gi,
+    /\b(?:for|of)\s+([a-zA-Z]{1,5})\b/gi,
+    /\bshow\s+me\s+(?:a\s+|the\s+)?([a-zA-Z]{1,5})\b/gi,
+    /\b([a-zA-Z]{1,5})\s+(?:fundamentals|financials|revenue|sales|earnings|margins?|fcf|cash\s+flow|debt|chart|price|stock|share)\b/gi,
   ];
   for (const re of verbPatterns) {
     for (const m of command.matchAll(re)) {
@@ -1684,7 +1688,49 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
-  // 1c. Inline price chart query (no model call)
+  // 1c. Visual intent (price chart, fundamentals, clarify, unsupported) — no model call
+  const visualIntent = classifyVisualIntent(cmdStr);
+  console.log(
+    `[QI INTENT] type=${visualIntent.kind === "none" ? "other" : visualIntent.kind} cards=${visualIntent.kind === "fundamentals" ? visualIntent.cardIds.join(",") : "none"} period=${visualIntent.kind === "fundamentals" ? visualIntent.periodType : visualIntent.kind === "price" ? visualIntent.period : "none"} rule=${visualIntent.rule}`
+  );
+  if (visualIntent.kind === "clarify" || visualIntent.kind === "unsupported") {
+    const explicitVisTickers = extractTickersFromCommand(cmdStr, ticker);
+    const { tickers: visTickers, unresolvedReference } = resolveQueryTickers(
+      cmdStr,
+      explicitVisTickers,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    if (unresolvedReference || visTickers.length === 0) {
+      return res.json({
+        success: true,
+        output: "Which company or ticker do you mean?",
+        format: "plain",
+        links: [],
+        headlines: [],
+        resolvedTickers: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    const sym = visTickers[0];
+    const msg =
+      visualIntent.kind === "clarify"
+        ? `Do you want the price chart or the ${visualIntent.metricLabel} chart for ${sym}?`
+        : `I can chart ${sym}'s price, revenue & earnings, margins, cash flow, or financial health. Which one?`;
+    return res.json({
+      success: true,
+      output: msg,
+      format: "plain",
+      links: [],
+      resolvedTickers: [sym],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // Inline price chart query (no model call)
   const chartQuery = parseChartQuery(cmdStr);
   if (chartQuery.isChart) {
     const explicitChartTickers = extractTickersFromCommand(cmdStr, ticker);

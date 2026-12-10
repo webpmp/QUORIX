@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseFundamentalsQuery, parseChartQuery } from '../src/utils/qiQueryClassifier';
+import { parseFundamentalsQuery, parseChartQuery, classifyVisualIntent } from '../src/utils/qiQueryClassifier';
+import { resolveQueryTickers } from '../src/utils/qiConversationContext';
 import { buildQiFundamentalsPayload } from '../src/utils/qiFundamentals';
 import { loadQiFundamentals } from '../src/server/qiFundamentals';
 import { MessageView, QIMessage } from '../src/components/MessageView';
@@ -142,4 +143,58 @@ test('QiFundamentalsBlock renders FND card in compact read-only mode (no EXPAND 
 test('QI_SYSTEM_INSTRUCTION includes FND <ticker> and inline fundamentals awareness', () => {
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('FND <ticker>'), true);
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('financial statements'), true);
+});
+
+test('classifyVisualIntent table-driven matrix: metric words win over generic chart', () => {
+  const fundCases: Array<[string, string[], 'annual' | 'quarterly']> = [
+    ['show me revenue chart for NVDA', ['chart-revenue-earnings'], 'annual'],
+    ['NVDA revenue chart', ['chart-revenue-earnings'], 'annual'],
+    ['chart NVDA revenue', ['chart-revenue-earnings'], 'annual'],
+    ['graph of NVDA sales', ['chart-revenue-earnings'], 'annual'],
+    ['NVDA earnings chart', ['chart-revenue-earnings'], 'annual'],
+    ['NVDA revenue for the past month', ['chart-revenue-earnings'], 'annual'],
+    ['NVDA quarterly revenue chart', ['chart-revenue-earnings'], 'quarterly'],
+    ['show me NVDA profit margins', ['chart-profitability'], 'annual'],
+    ['NVDA free cash flow trend', ['chart-cash-flow'], 'annual'],
+    ['NVDA debt levels', ['chart-financial-health'], 'annual'],
+    ['show me NVDA fundamentals', ['chart-revenue-earnings', 'chart-profitability'], 'annual'],
+    ['NVDA revenue and margins', ['chart-revenue-earnings', 'chart-profitability'], 'annual'],
+  ];
+  for (const [input, expectedCards, expectedPeriod] of fundCases) {
+    const res = classifyVisualIntent(input);
+    assert.equal(res.kind, 'fundamentals', `Expected fundamentals for: ${input}`);
+    if (res.kind === 'fundamentals') {
+      assert.deepEqual(res.cardIds, expectedCards, `Cards mismatch for: ${input}`);
+      assert.equal(res.periodType, expectedPeriod, `Period mismatch for: ${input}`);
+    }
+  }
+
+  const priceCases: Array<[string, string, boolean]> = [
+    ['show me a chart for AMD', '1M', false],
+    ['AMD price chart past 3 months', '3M', false],
+    ['plot NVDA over the last year', '1Y', false],
+    ['how has NVDA performed this year', '1Y', true],
+  ];
+  for (const [input, expectedPeriod, expectNote] of priceCases) {
+    const res = classifyVisualIntent(input);
+    assert.equal(res.kind, 'price', `Expected price for: ${input}`);
+    if (res.kind === 'price') {
+      assert.equal(res.period, expectedPeriod, `Period mismatch for: ${input}`);
+      assert.equal(Boolean(res.periodNote), expectNote, `YTD note mismatch for: ${input}`);
+    }
+  }
+
+  assert.equal(classifyVisualIntent('when does NVDA report earnings').kind, 'none');
+  assert.equal(classifyVisualIntent('NVDA next earnings date').kind, 'none');
+
+  const clarify = classifyVisualIntent('price chart and revenue for NVDA');
+  assert.equal(clarify.kind, 'clarify');
+  if (clarify.kind === 'clarify') assert.equal(clarify.metricLabel, 'revenue');
+
+  assert.equal(classifyVisualIntent('chart NVDA market share').kind, 'unsupported');
+
+  // Ticker resolution with activeTickers
+  assert.equal(resolveQueryTickers('show me the revenue chart', [], []).tickers.length, 0);
+  assert.deepEqual(resolveQueryTickers('show me their revenue', [], ['NVDA']).tickers, ['NVDA']);
+  assert.deepEqual(resolveQueryTickers('and their price chart', [], ['NVDA']).tickers, ['NVDA']);
 });

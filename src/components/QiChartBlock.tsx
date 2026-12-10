@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { QiChartPeriod } from '../utils/qiQueryClassifier';
+import { QiBlockButton } from './QiBlockButton';
 
 export interface QiChartPoint {
   time: string;
@@ -90,32 +91,28 @@ export const QiChartBlock: React.FC<{
           {PERIODS.map((p) => {
             const isActive = (loadingPeriod ?? payload.period) === p;
             return (
-              <button
+              <QiBlockButton
                 key={p}
-                type="button"
+                variant="toggle"
+                active={isActive}
                 disabled={Boolean(loadingPeriod)}
                 aria-pressed={isActive}
                 onClick={() => handlePeriod(p)}
-                className={`px-1.5 py-0.5 rounded border text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  isActive
-                    ? 'bg-[#00ff00] text-black border-[#00ff00] font-extrabold'
-                    : 'border-[#333] text-zinc-400 hover:text-white'
-                }`}
               >
                 {p}
-              </button>
+              </QiBlockButton>
             );
           })}
-          <button
-            type="button"
+          <QiBlockButton
+            variant="command"
             disabled={Boolean(loadingPeriod)}
             title={`Run GP ${payload.ticker} in the terminal`}
             aria-label={`Run GP ${payload.ticker} in the terminal`}
             onClick={() => onOpenInGp(payload.ticker)}
-            className="ml-1 px-2 py-0.5 rounded border border-[#3498db]/50 text-[#3498db] hover:border-[#3498db] text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="ml-1 tracking-wider"
           >
             GP {payload.ticker}
-          </button>
+          </QiBlockButton>
         </div>
       </div>
 

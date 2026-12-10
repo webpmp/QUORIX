@@ -40,40 +40,50 @@ export function isStatusQuery(command: string): boolean {
 export type QiChartPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y';
 
 export const CHART_INTENT_RE =
-  /\b(chart|graph|plot|price\s+history|how\s+has\s+.+\s+performed|over\s+the\s+past)\b/i;
+  /\b(chart|graph|plot|price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+.+\s+(?:performed|traded|done)|over\s+the\s+(?:past|last))\b/i;
+
+const EXPLICIT_PRICE_PHRASE_RE = /\b(price\s+chart|stock\s+price|share\s+price|price\s+history)\b/i;
+const GENERIC_CHART_WORD_RE = /\b(chart|graph|plot)\b/i;
+const PRICE_CUE_OR_PERIOD_RE =
+  /\b(price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+.+\s+(?:performed|traded|done)|over\s+the\s+(?:past|last)|1\s*d|1\s*day|today|intraday|5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week|1\s*m|1\s*month|3\s*m|3\s*months?|three\s+months?|6\s*m|6\s*months?|six\s+months?|1\s*y|1\s*year|past\s+year|last\s+year|one\s+year|12\s*m|ytd|year\s+to\s+date|this\s+year)\b/i;
+const UNSUPPORTED_CHART_SUBJECT_RE =
+  /\b(market\s+share|insider\s+trades?|holdings?|options?|short\s+interest|valuation|pe\s+ratio|dividends?)\b/i;
+
+export function parseChartPeriod(cmd: string): { period: QiChartPeriod; periodNote?: string } {
+  if (/\b(1\s*d|1\s*day|today|intraday)\b/i.test(cmd)) {
+    return { period: '1D' };
+  }
+  if (/\b(5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week)\b/i.test(cmd)) {
+    return { period: '1W' };
+  }
+  if (/\b(3\s*m|3\s*months?|three\s+months?|quarter)\b/i.test(cmd)) {
+    return { period: '3M' };
+  }
+  if (/\b(6\s*m|6\s*months?|six\s+months?)\b/i.test(cmd)) {
+    return { period: '6M' };
+  }
+  if (/\b(1\s*y|1\s*year|past\s+year|last\s+year|one\s+year|12\s*m)\b/i.test(cmd)) {
+    return { period: '1Y' };
+  }
+  if (/\b(ytd|year\s+to\s+date|this\s+year)\b/i.test(cmd)) {
+    return {
+      period: '1Y',
+      periodNote: 'Showing 1Y (nearest supported period for YTD)',
+    };
+  }
+  return { period: '1M' };
+}
 
 export function parseChartQuery(command: string): {
   isChart: boolean;
   period: QiChartPeriod;
   periodNote?: string;
 } {
-  const cmd = (command || '').trim();
-  if (!cmd || !CHART_INTENT_RE.test(cmd)) {
+  const intent = classifyVisualIntent(command);
+  if (intent.kind !== 'price') {
     return { isChart: false, period: '1M' };
   }
-  if (/\b(1\s*d|1\s*day|today|intraday)\b/i.test(cmd)) {
-    return { isChart: true, period: '1D' };
-  }
-  if (/\b(5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week)\b/i.test(cmd)) {
-    return { isChart: true, period: '1W' };
-  }
-  if (/\b(3\s*m|3\s*months?|three\s+months?|quarter)\b/i.test(cmd)) {
-    return { isChart: true, period: '3M' };
-  }
-  if (/\b(6\s*m|6\s*months?|six\s+months?)\b/i.test(cmd)) {
-    return { isChart: true, period: '6M' };
-  }
-  if (/\b(1\s*y|1\s*year|past\s+year|one\s+year|12\s*m)\b/i.test(cmd)) {
-    return { isChart: true, period: '1Y' };
-  }
-  if (/\b(ytd|year\s+to\s+date)\b/i.test(cmd)) {
-    return {
-      isChart: true,
-      period: '1Y',
-      periodNote: 'Showing 1Y (nearest supported period for YTD)',
-    };
-  }
-  return { isChart: true, period: '1M' };
+  return { isChart: true, period: intent.period, ...(intent.periodNote ? { periodNote: intent.periodNote } : {}) };
 }
 
 // Card ids are the real FND card ids (see src/utils/fundamentalsCards.ts).
@@ -83,19 +93,85 @@ export type QiFundamentalsPeriod = 'annual' | 'quarterly';
 export type { QiFundamentalsCardRequest };
 
 export const FUNDAMENTALS_INTENT_RE =
-  /\b(revenue|sales|earnings|net\s+income|eps|margins?|free\s+cash\s+flow|fcf|fundamentals|financials)\b/i;
+  /\b(revenue|sales|top\s+line|earnings\s+per\s+share|earnings|net\s+income|income|profit\s+margins?|profitability|profit|eps|margins?|free\s+cash\s+flow|fcf|cash\s+flow|operating\s+cash\s+flow|capex|debt|leverage|balance\s+sheet|current\s+ratio|financial\s+health|liquidity|fundamentals|financials)\b/i;
 
 // Phrases that mention a metric word but are not asking for the statement series.
 const FUNDAMENTALS_EXCLUDE_RE =
-  /\b(earnings\s+(?:call|calls|date|dates|report|release|surprise|preview|season|transcript)|explain|analy[sz]e|why)\b/i;
+  /\b(earnings\s+(?:call|calls|date|dates|report|release|surprise|preview|season|transcript)|when\s+does\s+.+\s+report|next\s+earnings|explain|analy[sz]e|why)\b/i;
 
-const FOCUS_PATTERNS: Array<{ focus: FundamentalsFocus; re: RegExp }> = [
-  { focus: 'revenue', re: /\b(revenue|sales)\b/i },
-  { focus: 'netIncome', re: /\b(earnings|net\s+income)\b/i },
-  { focus: 'eps', re: /\beps\b/i },
-  { focus: 'margins', re: /\bmargins?\b/i },
-  { focus: 'fcf', re: /\b(free\s+cash\s+flow|fcf)\b/i },
+const FOCUS_PATTERNS: Array<{ focus: FundamentalsFocus; label: string; re: RegExp }> = [
+  { focus: 'revenue', label: 'revenue', re: /\b(revenue|sales|top\s+line)\b/i },
+  { focus: 'margins', label: 'margins', re: /\b(profit\s+margins?|gross\s+margin|operating\s+margin|margins?|profitability)\b/i },
+  { focus: 'netIncome', label: 'earnings', re: /\b(earnings|net\s+income|income|profit(?!\s+margin))\b/i },
+  { focus: 'eps', label: 'EPS', re: /\b(eps|earnings\s+per\s+share)\b/i },
+  { focus: 'fcf', label: 'cash flow', re: /\b(free\s+cash\s+flow|fcf|operating\s+cash\s+flow|cash\s+flow|capex)\b/i },
+  { focus: 'health', label: 'financial health', re: /\b(debt|leverage|balance\s+sheet|current\s+ratio|financial\s+health|liquidity)\b/i },
 ];
+
+export type VisualIntent =
+  | { kind: 'fundamentals'; periodType: QiFundamentalsPeriod; cardIds: QiFundamentalsCardId[]; cards: QiFundamentalsCardRequest[]; metricLabel: string; rule: number }
+  | { kind: 'price'; period: QiChartPeriod; periodNote?: string; rule: number }
+  | { kind: 'clarify'; metricLabel: string; rule: number }
+  | { kind: 'unsupported'; rule: number }
+  | { kind: 'none'; rule: number };
+
+export function classifyVisualIntent(command: string): VisualIntent {
+  const cmd = (command || '').trim();
+  if (!cmd || COMPARE_QUERY_RE.test(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd)) {
+    return { kind: 'none', rule: 0 };
+  }
+
+  // Rule 2: Earnings dates/calls/reports are not charts.
+  if (FUNDAMENTALS_EXCLUDE_RE.test(cmd)) {
+    return { kind: 'none', rule: 2 };
+  }
+
+  const hasFundMetric = FUNDAMENTALS_INTENT_RE.test(cmd);
+  const hasExplicitPrice = EXPLICIT_PRICE_PHRASE_RE.test(cmd);
+
+  if (hasFundMetric) {
+    const cards: QiFundamentalsCardRequest[] = [];
+    let metricLabel = 'fundamentals';
+    for (const { focus, label, re } of FOCUS_PATTERNS) {
+      if (!re.test(cmd)) continue;
+      if (metricLabel === 'fundamentals') metricLabel = label;
+      const id = FOCUS_TO_CARD[focus];
+      const existing = cards.find((c) => c.id === id);
+      if (existing) existing.focuses.push(focus);
+      else if (cards.length < 3) cards.push({ id, focuses: [focus] });
+    }
+    if (cards.length === 0) {
+      cards.push(
+        { id: 'chart-revenue-earnings', focuses: ['revenue'] },
+        { id: 'chart-profitability', focuses: ['margins'] }
+      );
+    }
+
+    // Rule 5: Both explicit price phrase and fundamentals metric -> clarify.
+    if (hasExplicitPrice) {
+      return { kind: 'clarify', metricLabel, rule: 5 };
+    }
+
+    // Rule 1 + 3: Fundamentals metric wins over generic chart/period words.
+    const periodType: QiFundamentalsPeriod = /\b(quarter|quarters|quarterly|by\s+quarter|last\s+4\s+quarters|per\s+quarter)\b/i.test(cmd)
+      ? 'quarterly'
+      : 'annual';
+    return { kind: 'fundamentals', periodType, cardIds: cards.map((c) => c.id), cards, metricLabel, rule: 1 };
+  }
+
+  // Rule 6: Unsupported chart request (generic chart/graph/plot with non-price, non-metric subject).
+  if (GENERIC_CHART_WORD_RE.test(cmd) && UNSUPPORTED_CHART_SUBJECT_RE.test(cmd) && !PRICE_CUE_OR_PERIOD_RE.test(cmd)) {
+    return { kind: 'unsupported', rule: 6 };
+  }
+
+  // Rule 4: Price chart when there is a price cue.
+  if (CHART_INTENT_RE.test(cmd)) {
+    const { period, periodNote } = parseChartPeriod(cmd);
+    return { kind: 'price', period, ...(periodNote ? { periodNote } : {}), rule: 4 };
+  }
+
+  return { kind: 'none', rule: 0 };
+}
 
 export function parseFundamentalsQuery(command: string): {
   isFundamentals: boolean;
@@ -103,38 +179,16 @@ export function parseFundamentalsQuery(command: string): {
   cardIds: QiFundamentalsCardId[];
   cards: QiFundamentalsCardRequest[];
 } {
-  const cmd = (command || '').trim();
-  if (
-    !cmd ||
-    !FUNDAMENTALS_INTENT_RE.test(cmd) ||
-    FUNDAMENTALS_EXCLUDE_RE.test(cmd) ||
-    EXPLICIT_NEWS_CUE_RE.test(cmd) ||
-    COMPARE_QUERY_RE.test(cmd)
-  ) {
+  const intent = classifyVisualIntent(command);
+  if (intent.kind !== 'fundamentals') {
     return { isFundamentals: false, periodType: 'annual', cardIds: [], cards: [] };
   }
-
-  const periodType: QiFundamentalsPeriod = /\b(quarter|quarters|quarterly|qoq)\b/i.test(cmd)
-    ? 'quarterly'
-    : 'annual';
-
-  const cards: QiFundamentalsCardRequest[] = [];
-  for (const { focus, re } of FOCUS_PATTERNS) {
-    if (!re.test(cmd)) continue;
-    const id = FOCUS_TO_CARD[focus];
-    const existing = cards.find((c) => c.id === id);
-    if (existing) existing.focuses.push(focus);
-    else cards.push({ id, focuses: [focus] });
-  }
-  if (cards.length === 0) {
-    // "fundamentals" / "financials" with no metric: the two most useful FND cards.
-    cards.push(
-      { id: 'chart-revenue-earnings', focuses: ['revenue'] },
-      { id: 'chart-profitability', focuses: ['margins'] }
-    );
-  }
-
-  return { isFundamentals: true, periodType, cardIds: cards.map((c) => c.id), cards };
+  return {
+    isFundamentals: true,
+    periodType: intent.periodType,
+    cardIds: intent.cardIds,
+    cards: intent.cards,
+  };
 }
 
 export type QiQueryRoute = 'status' | 'chart' | 'fundamentals' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
