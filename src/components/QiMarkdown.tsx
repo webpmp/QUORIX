@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { isSafeHttpUrl } from './MessageView';
 
 export interface QiMarkdownProps {
@@ -141,6 +141,68 @@ function renderInline(
 
   return nodes;
 }
+
+const QiListBlock: React.FC<{
+  items: Array<{ indent: number; marker: string; content: string }>;
+  isOrdered: boolean;
+  sourceCount: number;
+  onCitationClick?: (index: number) => void;
+  blockKey: number;
+}> = ({ items, isOrdered, sourceCount, onCitationClick, blockKey }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [multilineSet, setMultilineSet] = useState<Set<number>>(() => new Set());
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const next = new Set<number>();
+      const rows = el.querySelectorAll<HTMLElement>('[data-qi-li]');
+      rows.forEach((row, idx) => {
+        const style = window.getComputedStyle(row);
+        const lh = parseFloat(style.lineHeight) || 20;
+        if (row.getBoundingClientRect().height > lh * 1.45) {
+          next.add(idx);
+        }
+      });
+      setMultilineSet((prev) => {
+        if (prev.size === next.size && Array.from(prev).every((v) => next.has(v))) {
+          return prev;
+        }
+        return next;
+      });
+    };
+
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [items]);
+
+  return (
+    <div ref={containerRef} className="my-2 space-y-1 text-[13px]">
+      {items.map((item, idx) => (
+        <div
+          key={idx}
+          data-qi-li={idx}
+          className={`flex items-start gap-2 ${item.indent ? 'pl-5' : ''} ${
+            multilineSet.has(idx) ? 'qi-li-multiline' : ''
+          }`}
+        >
+          <span className="text-zinc-400 select-none shrink-0 font-mono">
+            {isOrdered && !item.indent ? item.marker : '•'}
+          </span>
+          <span className="flex-1 min-w-0 break-words">
+            {renderInline(item.content, sourceCount, onCitationClick, `li-${blockKey}-${idx}`)}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 function parseTableRow(line: string): string[] {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
@@ -312,21 +374,14 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       }
 
       blocks.push(
-        <div key={`b-${blockKey++}`} className="my-2 space-y-1 text-[13px]">
-          {items.map((item, idx) => (
-            <div
-              key={idx}
-              className={`flex items-start gap-2 ${item.indent ? 'pl-5' : ''}`}
-            >
-              <span className="text-zinc-400 select-none shrink-0 font-mono">
-                {isOrdered && !item.indent ? item.marker : '•'}
-              </span>
-              <span className="flex-1 min-w-0 break-words">
-                {renderInline(item.content, sourceCount, onCitationClick, `li-${blockKey}-${idx}`)}
-              </span>
-            </div>
-          ))}
-        </div>
+        <QiListBlock
+          key={`b-${blockKey++}`}
+          items={items}
+          isOrdered={isOrdered}
+          sourceCount={sourceCount}
+          onCitationClick={onCitationClick}
+          blockKey={blockKey}
+        />
       );
       continue;
     }

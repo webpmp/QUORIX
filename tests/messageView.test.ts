@@ -90,7 +90,7 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   assert.equal(pairedHtml.includes('SOURCES (1)'), true);
 });
 
-test('MessageView pending state shows QI · WORKING with aria-live="polite"', () => {
+test('MessageView pending state shows live trace with QiBadge and no bare QI label', () => {
   const html = renderToStaticMarkup(
     React.createElement(MessageView, {
       question: {
@@ -102,7 +102,14 @@ test('MessageView pending state shows QI · WORKING with aria-live="polite"', ()
       isPending: true,
     })
   );
-  assert.equal(html.includes('QI · WORKING'), true);
+  assert.equal(html.includes('STARTING'), true);
+  assert.equal(html.includes('QUORIX INTELLIGENCE'), false);
+  assert.equal(html.includes('aria-busy="true"'), true);
+  assert.equal(html.includes('aria-hidden="true"'), true);
+  assert.equal(html.includes('qi-skeleton-bar'), true);
+  assert.equal(html.includes('<svg'), true);
   assert.equal(html.includes('aria-live="polite"'), true);
   assert.equal(html.includes('ANALYSING SEC'), false);
+  // Cursor follows label text in render order
+  assert.equal(html.indexOf('STARTING') < html.indexOf('qi-cursor-blink'), true);
 });

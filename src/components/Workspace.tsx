@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { MessageView, QIMessage } from './MessageView';
+import { MessageView, QIMessage, TraceStep } from './MessageView';
+import { QiBadge } from './QiBadge';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
 import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
+import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
 import type { QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
@@ -398,6 +400,10 @@ export default function Workspace({
 
   const [qiModelPrefs, setQiModelPrefs] = useState<QiModelPrefs>(() => loadQiModelPrefs());
   const [qiModelsData, setQiModelsData] = useState<QiModelsResponse | null>(null);
+  const [activeTickers, setActiveTickers] = useState<string[]>([]);
+  const [qiPendingStatus, setQiPendingStatus] = useState<string>('STARTING');
+  const [qiTraceSteps, setQiTraceSteps] = useState<TraceStep[]>([]);
+  const qiStatusQueueRef = useRef<{ current: string; lastShownAt: number }>({ current: 'STARTING', lastShownAt: 0 });
 
   const fetchQiModels = useCallback(async (forceRefresh = false) => {
     try {
@@ -2019,9 +2025,40 @@ export default function Workspace({
     const trimmed = promptText.trim();
     if (!trimmed) return;
 
+    const history = buildQiHistory(messages);
     setExamplesExpanded(false);
     setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
     setIsAiLoading(true);
+    setQiPendingStatus('STARTING');
+    setQiTraceSteps([]);
+    qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: Date.now() };
+    const reqId = `qi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const warnTimer = setTimeout(() => {
+      if (qiStatusQueueRef.current.current === 'STARTING') {
+        console.warn(`[QI STATUS] no steps received for ${reqId}`);
+      }
+    }, 3000);
+
+    const pollTimer = setInterval(async () => {
+      try {
+        const sRes = await fetch(`/api/qi/status/${encodeURIComponent(reqId)}`);
+        if (!sRes.ok) return;
+        const sData = await sRes.json();
+        if (Array.isArray(sData?.steps) && sData.steps.length > 0) {
+          setQiTraceSteps(sData.steps);
+        }
+        const nextLabel = sData?.current;
+        if (nextLabel && nextLabel !== qiStatusQueueRef.current.current) {
+          const now = Date.now();
+          if (now - qiStatusQueueRef.current.lastShownAt >= 600) {
+            qiStatusQueueRef.current = { current: nextLabel, lastShownAt: now };
+            setQiPendingStatus(nextLabel);
+          }
+        }
+      } catch {
+        // Silent fallback to PLANNING
+      }
+    }, 300);
 
     // Analysing input
     try {
@@ -2031,10 +2068,16 @@ export default function Workspace({
         body: JSON.stringify({
           command: trimmed,
           context: { currentTicker: selectedTicker },
+          history,
+          activeTickers,
           modelPrefs: qiModelPrefs,
+          requestId: reqId,
         })
       });
       const data = await response.json();
+      if (Array.isArray(data.resolvedTickers) && data.resolvedTickers.length > 0) {
+        setActiveTickers((prev) => updateActiveTickers(prev, data.resolvedTickers));
+      }
       
       setMessages((prev) => [
         ...prev,
@@ -2050,7 +2093,9 @@ export default function Workspace({
           grounded: data.grounded,
           limitReached: data.limitReached,
           geminiUnavailable: data.geminiUnavailable,
-          noModelAvailable: data.noModelAvailable
+          noModelAvailable: data.noModelAvailable,
+          elapsedMs: data.elapsedMs,
+          fallbackReason: data.fallbackReason
         }
       ]);
     } catch {
@@ -2062,6 +2107,8 @@ export default function Workspace({
         }
       ]);
     } finally {
+      clearInterval(pollTimer);
+      clearTimeout(warnTimer);
       setIsAiLoading(false);
     }
   };
@@ -4021,8 +4068,9 @@ export default function Workspace({
         <div className="bg-[#050505] border border-[#333] rounded flex flex-col flex-1 min-h-0 animate-fade-in shadow-xl overflow-hidden">
           
           <div className="border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider flex items-center">
-              QUORIX INTELLIGENCE
+            <span className="text-white text-md font-bold uppercase tracking-wider flex items-center gap-2">
+              <QiBadge />
+              <span>QUORIX INTELLIGENCE</span>
             </span>
             <ModelSwitcher
               prefs={qiModelPrefs}
@@ -4166,6 +4214,8 @@ export default function Workspace({
                 limitReached?: boolean;
                 geminiUnavailable?: boolean;
                 noModelAvailable?: boolean;
+                elapsedMs?: number;
+                fallbackReason?: string;
                 createdAt?: string;
               };
               type DisplayEntry =
@@ -4224,6 +4274,8 @@ export default function Workspace({
               limitReached: entry.message.limitReached,
               geminiUnavailable: entry.message.geminiUnavailable,
               noModelAvailable: entry.message.noModelAvailable,
+              elapsedMs: entry.message.elapsedMs,
+              fallbackReason: entry.message.fallbackReason,
               createdAt: entry.message.createdAt || '',
             }}
             onRefreshNews={async (q) => {
@@ -4273,6 +4325,8 @@ export default function Workspace({
             limitReached: entry.answer.limitReached,
             geminiUnavailable: entry.answer.geminiUnavailable,
             noModelAvailable: entry.answer.noModelAvailable,
+            elapsedMs: entry.answer.elapsedMs,
+            fallbackReason: entry.answer.fallbackReason,
             createdAt: entry.answer.createdAt || '',
           }
         : undefined;
@@ -4283,6 +4337,8 @@ export default function Workspace({
           question={questionMsg}
           answer={answerMsg}
           isPending={entry.isPending}
+          pendingStatus={entry.isPending ? qiPendingStatus : undefined}
+          traceSteps={entry.isPending ? qiTraceSteps : undefined}
           onRefreshNews={async (q) => {
             try {
               const res = await fetch('/api/terminal/analyze', {

@@ -34,7 +34,46 @@ export function isStatusQuery(command: string): boolean {
   return STATUS_PROVIDER_RE.test(cmd) && STATUS_USAGE_RE.test(cmd);
 }
 
-export type QiQueryRoute = 'status' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
+export type QiChartPeriod = '1D' | '5D' | '1M' | '3M' | '6M' | '1Y';
+
+export const CHART_INTENT_RE =
+  /\b(chart|graph|plot|price\s+history|how\s+has\s+.+\s+performed|over\s+the\s+past)\b/i;
+
+export function parseChartQuery(command: string): {
+  isChart: boolean;
+  period: QiChartPeriod;
+  periodNote?: string;
+} {
+  const cmd = (command || '').trim();
+  if (!cmd || !CHART_INTENT_RE.test(cmd)) {
+    return { isChart: false, period: '1M' };
+  }
+  if (/\b(1\s*d|1\s*day|today|intraday)\b/i.test(cmd)) {
+    return { isChart: true, period: '1D' };
+  }
+  if (/\b(5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week)\b/i.test(cmd)) {
+    return { isChart: true, period: '5D' };
+  }
+  if (/\b(3\s*m|3\s*months?|three\s+months?|quarter)\b/i.test(cmd)) {
+    return { isChart: true, period: '3M' };
+  }
+  if (/\b(6\s*m|6\s*months?|six\s+months?)\b/i.test(cmd)) {
+    return { isChart: true, period: '6M' };
+  }
+  if (/\b(1\s*y|1\s*year|past\s+year|one\s+year|12\s*m)\b/i.test(cmd)) {
+    return { isChart: true, period: '1Y' };
+  }
+  if (/\b(ytd|year\s+to\s+date)\b/i.test(cmd)) {
+    return {
+      isChart: true,
+      period: '1Y',
+      periodNote: 'Showing 1Y (nearest supported period for YTD)',
+    };
+  }
+  return { isChart: true, period: '1M' };
+}
+
+export type QiQueryRoute = 'status' | 'chart' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
 
 export function classifyQiQuery(
   command: string,
