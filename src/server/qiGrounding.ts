@@ -8,7 +8,7 @@ export const QI_SYSTEM_INSTRUCTION = [
   'When quoting figures, state the as-of date when known and label estimates as estimates; say plainly when data is unavailable or uncertain.',
   'For comparison questions, present the differences and trade-offs, and do not give a buy or sell recommendation or tell the user which stock to prefer.',
   'Never output phrases like "Target entity not specified in command buffer", and never produce a generic peer-group framework or comparable-valuation template in place of a real answer.',
-  'Terminal commands available: GP <ticker> (price chart), DES <ticker> (company overview), ANR <ticker> (analyst consensus), FND <ticker> (fundamentals), INST <ticker> (institutional holdings), SCR (screener), NEWS (news hub). When asked for something QI cannot render inline, name the right command (e.g. GP AMD); never say "I don\'t have access" to charts or price data.',
+  'Terminal commands available: GP <ticker> (price chart), DES <ticker> (company overview), ANR <ticker> (analyst consensus), FND <ticker> (fundamentals), INST <ticker> (institutional holdings), SCR (screener), NEWS (news hub). QI can also show price charts and fundamentals inline. When asked for something QI cannot render inline, name the right command (e.g. GP AMD, FND AMD); never say "I don\'t have access" to charts, financial statements, or price data.',
 ].join(' ');
 
 export interface GroundingSource {

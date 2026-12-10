@@ -8,7 +8,7 @@
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist",
-    "test": "tsx scripts/verify-terminal-commands.ts && tsx --test tests/serverSmoke.test.ts tests/qiChart.test.ts tests/qiConversationContext.test.ts tests/qiStatusTracker.test.ts tests/qiData.test.ts tests/qiModelSwitcher.test.ts tests/qiProviders.test.ts tests/qiNewsSummary.test.ts tests/qiNews.test.ts tests/qiGrounding.test.ts tests/qiMarkdown.test.ts tests/messageView.test.ts tests/conversationStarters.test.ts",
+    "test": "tsx scripts/verify-terminal-commands.ts && tsx --test tests/serverSmoke.test.ts tests/qiFundamentals.test.ts tests/qiChart.test.ts tests/qiConversationContext.test.ts tests/qiStatusTracker.test.ts tests/qiData.test.ts tests/qiModelSwitcher.test.ts tests/qiProviders.test.ts tests/qiNewsSummary.test.ts tests/qiNews.test.ts tests/qiGrounding.test.ts tests/qiMarkdown.test.ts tests/messageView.test.ts tests/conversationStarters.test.ts",
     "prebuild": "npm test",
     "lint": "npm test && tsc --noEmit",
     "check:typography": "node scripts/check-typography.mjs"

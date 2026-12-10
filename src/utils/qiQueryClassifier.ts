@@ -1,6 +1,9 @@
 export const MACRO_QUERY_RE =
   /\b(fred|macro|cpi|inflation|gdp|unemployment|fed|fomc|rate|rates|treasury|yield|yields|oil|crude|brent|wti|gold|commodity|commodities|fx|currency|currencies|polymarket)\b/i;
 
+import { FOCUS_TO_CARD, type FundamentalsCardId, type FundamentalsFocus } from './fundamentalsCards';
+import type { QiFundamentalsCardRequest } from './qiFundamentals';
+
 export const COMPARE_QUERY_RE = /\b(compare|vs\.?|versus)\b/i;
 
 export const NEWS_QUERY_RE = /\b(news|headline|headlines|movers|search the web|latest)\b/i;
@@ -73,7 +76,68 @@ export function parseChartQuery(command: string): {
   return { isChart: true, period: '1M' };
 }
 
-export type QiQueryRoute = 'status' | 'chart' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
+// Card ids are the real FND card ids (see src/utils/fundamentalsCards.ts).
+export type QiFundamentalsCardId = FundamentalsCardId;
+export type QiFundamentalsPeriod = 'annual' | 'quarterly';
+
+export type { QiFundamentalsCardRequest };
+
+export const FUNDAMENTALS_INTENT_RE =
+  /\b(revenue|sales|earnings|net\s+income|eps|margins?|free\s+cash\s+flow|fcf|fundamentals|financials)\b/i;
+
+// Phrases that mention a metric word but are not asking for the statement series.
+const FUNDAMENTALS_EXCLUDE_RE =
+  /\b(earnings\s+(?:call|calls|date|dates|report|release|surprise|preview|season|transcript)|explain|analy[sz]e|why)\b/i;
+
+const FOCUS_PATTERNS: Array<{ focus: FundamentalsFocus; re: RegExp }> = [
+  { focus: 'revenue', re: /\b(revenue|sales)\b/i },
+  { focus: 'netIncome', re: /\b(earnings|net\s+income)\b/i },
+  { focus: 'eps', re: /\beps\b/i },
+  { focus: 'margins', re: /\bmargins?\b/i },
+  { focus: 'fcf', re: /\b(free\s+cash\s+flow|fcf)\b/i },
+];
+
+export function parseFundamentalsQuery(command: string): {
+  isFundamentals: boolean;
+  periodType: QiFundamentalsPeriod;
+  cardIds: QiFundamentalsCardId[];
+  cards: QiFundamentalsCardRequest[];
+} {
+  const cmd = (command || '').trim();
+  if (
+    !cmd ||
+    !FUNDAMENTALS_INTENT_RE.test(cmd) ||
+    FUNDAMENTALS_EXCLUDE_RE.test(cmd) ||
+    EXPLICIT_NEWS_CUE_RE.test(cmd) ||
+    COMPARE_QUERY_RE.test(cmd)
+  ) {
+    return { isFundamentals: false, periodType: 'annual', cardIds: [], cards: [] };
+  }
+
+  const periodType: QiFundamentalsPeriod = /\b(quarter|quarters|quarterly|qoq)\b/i.test(cmd)
+    ? 'quarterly'
+    : 'annual';
+
+  const cards: QiFundamentalsCardRequest[] = [];
+  for (const { focus, re } of FOCUS_PATTERNS) {
+    if (!re.test(cmd)) continue;
+    const id = FOCUS_TO_CARD[focus];
+    const existing = cards.find((c) => c.id === id);
+    if (existing) existing.focuses.push(focus);
+    else cards.push({ id, focuses: [focus] });
+  }
+  if (cards.length === 0) {
+    // "fundamentals" / "financials" with no metric: the two most useful FND cards.
+    cards.push(
+      { id: 'chart-revenue-earnings', focuses: ['revenue'] },
+      { id: 'chart-profitability', focuses: ['margins'] }
+    );
+  }
+
+  return { isFundamentals: true, periodType, cardIds: cards.map((c) => c.id), cards };
+}
+
+export type QiQueryRoute = 'status' | 'chart' | 'fundamentals' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
 
 export function classifyQiQuery(
   command: string,

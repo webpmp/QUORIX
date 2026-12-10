@@ -4,7 +4,8 @@ import { QiMarkdown } from './QiMarkdown';
 import { NewsResponse } from './NewsResponse';
 import { QiNewsPayload } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
-import type { QiChartPeriod } from '../utils/qiQueryClassifier';
+import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
+import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
 import { QiBadge } from './QiBadge';
 
 export interface QILink {
@@ -175,9 +176,11 @@ export interface MessageViewProps {
   onRefreshNews?: (query: string) => Promise<boolean>;
   onChangeChartPeriod?: (ticker: string, period: QiChartPeriod) => Promise<void>;
   onOpenInGp?: (ticker: string) => void;
+  onChangeFundamentalsPeriod?: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
+  onOpenInFnd?: (ticker: string) => void;
 }
 
-const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' }> = ({ shape }) => (
+const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fundamentals' }> = ({ shape }) => (
   <div aria-hidden="true" className="space-y-3 py-1 max-h-[380px] overflow-hidden">
     <div className="h-3.5 w-48 rounded qi-skeleton-bar" />
     {shape === 'table' ? (
@@ -201,6 +204,21 @@ const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' }> = ({ shape }
           <div className="h-3 w-4/5 rounded qi-skeleton-bar" />
         </div>
       </>
+    ) : shape === 'fundamentals' ? (
+      <div className="space-y-3">
+        <div className="rounded border border-[#222] bg-[#050505] p-3 space-y-2">
+          <div className="h-3 w-40 rounded qi-skeleton-bar" />
+          <div className="h-[140px] flex items-end gap-3 pt-4 border-b border-[#1a1a1a] pb-2">
+            {[45, 70, 55, 85, 95].map((h, i) => (
+              <div key={i} className="flex-1 flex items-end gap-1 h-full">
+                <div className="flex-1 rounded-t qi-skeleton-bar" style={{ height: `${h}%` }} />
+                <div className="flex-1 rounded-t qi-skeleton-bar" style={{ height: `${Math.max(20, h - 25)}%` }} />
+              </div>
+            ))}
+          </div>
+          <div className="h-3 w-3/4 rounded qi-skeleton-bar" />
+        </div>
+      </div>
     ) : shape === 'news' ? (
       <div className="space-y-2.5">
         {Array.from({ length: 5 }).map((_, i) => (
@@ -230,6 +248,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
   onRefreshNews,
   onChangeChartPeriod,
   onOpenInGp,
+  onChangeFundamentalsPeriod,
+  onOpenInFnd,
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [traceExpanded, setTraceExpanded] = useState(false);
@@ -292,8 +312,9 @@ export const MessageView: React.FC<MessageViewProps> = ({
     setHighlightedSource(index);
   };
 
-  const skeletonShape: 'generic' | 'table' | 'news' | 'chart' = useMemo(() => {
+  const skeletonShape: 'generic' | 'table' | 'news' | 'chart' | 'fundamentals' = useMemo(() => {
     const allLabels = [targetStatus, ...traceSteps.map((s) => s.label)].join(' ');
+    if (/\bFUNDAMENTALS\b/.test(allLabels)) return 'fundamentals';
     if (/\bCHART\b/.test(allLabels)) return 'chart';
     if (/\b(QUOTE|OVERVIEW|EARNINGS)\b/.test(allLabels)) return 'table';
     if (/\bNEWS\b/.test(allLabels)) return 'news';
@@ -380,12 +401,40 @@ export const MessageView: React.FC<MessageViewProps> = ({
               payload={answer.payload as QiNewsPayload}
               onRefresh={onRefreshNews}
             />
+          ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+            <>
+              <QiFundamentalsBlock
+                payload={answer.payload as QiFundamentalsPayload}
+                onChangePeriodType={onChangeFundamentalsPeriod}
+                onOpenInFnd={onOpenInFnd}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
           ) : (answer.payload as QiChartPayload | undefined)?.type === 'chart' ? (
             <>
               <QiChartBlock
                 payload={answer.payload as QiChartPayload}
                 onChangePeriod={onChangeChartPeriod}
                 onOpenInGp={onOpenInGp}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+            <>
+              <QiFundamentalsBlock
+                payload={answer.payload as QiFundamentalsPayload}
+                onChangePeriodType={onChangeFundamentalsPeriod}
+                onOpenInFnd={onOpenInFnd}
               />
               <SourcesSection
                 links={answer.links}
@@ -402,7 +451,21 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   sourceCount={safeLinks.length}
                   onCitationClick={handleCitationClick}
                 />
-              ) : (
+              ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+            <>
+              <QiFundamentalsBlock
+                payload={answer.payload as QiFundamentalsPayload}
+                onChangePeriodType={onChangeFundamentalsPeriod}
+                onOpenInFnd={onOpenInFnd}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (
                 <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px]">
                   {answer.text}
                 </div>
@@ -414,30 +477,22 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 highlightedIndex={highlightedSource}
               />
               {(answer.provider === 'gemini' || answer.provider === 'local' || (answer.dataProviders && answer.dataProviders.length > 0)) && (
-                <div className="mt-2 flex items-center justify-end gap-2">
-                  {(answer.provider === 'gemini' || answer.provider === 'local') && (
-                    <button
-                      type="button"
-                      onClick={() => setDetailsModalSection('model')}
-                      aria-label={`Model details: ${answer.provider.toUpperCase()} ${answer.modelId || ''}`.trim()}
-                      title={`${answer.provider.toUpperCase()}${answer.modelId ? ` · ${answer.modelId}` : ''}`}
-                      className="inline-flex items-center justify-center p-1 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] cursor-pointer"
-                    >
-                      {answer.provider === 'gemini' ? <Sparkles size={13} /> : <Cpu size={13} />}
-                    </button>
-                  )}
-                  {answer.dataProviders && answer.dataProviders.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setDetailsModalSection('data')}
-                      aria-label={`Data sources: ${answer.dataProviders.join(', ')}`}
-                      title={`DATA · ${answer.dataProviders.join(', ')}`}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
-                    >
+                <div className="mt-2 flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setDetailsModalSection(answer.provider === 'gemini' || answer.provider === 'local' ? 'model' : 'data')}
+                    aria-label={`Model & data details: ${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                    title={`${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` · ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                    className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                  >
+                    {answer.provider === 'gemini' ? (
+                      <Sparkles size={12} />
+                    ) : answer.provider === 'local' ? (
+                      <Cpu size={12} />
+                    ) : (
                       <Database size={12} />
-                      <span>{answer.dataProviders.length}</span>
-                    </button>
-                  )}
+                    )}
+                  </button>
                 </div>
               )}
               {detailsModalSection && (
@@ -480,7 +535,21 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>
                       {answer.dataProviders && answer.dataProviders.length > 0 ? (
                         <div>Providers: {answer.dataProviders.join(', ')}</div>
-                      ) : (
+                      ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+            <>
+              <QiFundamentalsBlock
+                payload={answer.payload as QiFundamentalsPayload}
+                onChangePeriodType={onChangeFundamentalsPeriod}
+                onOpenInFnd={onOpenInFnd}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (
                         <div className="text-zinc-400">NO LIVE DATA USED</div>
                       )}
                       {safeLinks.length > 0 && (

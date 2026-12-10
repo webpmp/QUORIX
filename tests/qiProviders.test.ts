@@ -208,8 +208,8 @@ test('MessageView renders provenance icons for local and limitReached cases', ()
   const localNoSrc = renderToStaticMarkup(
     React.createElement(MessageView, { answer: { ...base, provider: 'local', grounded: false } })
   );
-  assert.equal(localNoSrc.includes('aria-label="Model details: LOCAL"'), true);
-  assert.equal(localNoSrc.includes('Data sources:'), false);
+  assert.equal(localNoSrc.includes('Model &amp; data details: LOCAL'), true);
+  assert.equal(localNoSrc.includes('DATA:'), false);
 
   const limitLocal = renderToStaticMarkup(
     React.createElement(MessageView, {
@@ -221,7 +221,7 @@ test('MessageView renders provenance icons for local and limitReached cases', ()
   const geminiHtml = renderToStaticMarkup(
     React.createElement(MessageView, { answer: { ...base, provider: 'gemini', modelId: 'gemini-4-hydrogen' } })
   );
-  assert.equal(geminiHtml.includes('aria-label="Model details: GEMINI gemini-4-hydrogen"'), true);
+  assert.equal(geminiHtml.includes('Model &amp; data details: GEMINI gemini-4-hydrogen'), true);
   assert.equal(geminiHtml.includes('bg-[#ff9900]'), false);
 });
 

@@ -65,9 +65,13 @@ export interface QiProvider {
 
 export function sanitizeLocalOutput(raw: string): string {
   if (!raw || typeof raw !== 'string') return '';
+  // Remove <think>...</think> and any unclosed <think>
   let cleaned = raw
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/<think>[\s\S]*$/gi, '');
+
+  // Remove leaked harmony/tool-call control tokens (e.g. <|channel|>commentary to=GP <|constrain|>json<|message|>...)
+  cleaned = cleaned.replace(/<\|channel\|>[\s\S]*$/gi, '').replace(/<\|[^|>]+\|>/g, '');
 
   // Remove trailing Sources / References sections
   cleaned = cleaned.replace(/\n+(?:#{1,3}\s*)?(?:sources|references)\s*:?[\s\S]*$/i, '');

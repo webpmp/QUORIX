@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { parseFundamentalsQuery, parseChartQuery } from '../src/utils/qiQueryClassifier';
+import { buildQiFundamentalsPayload } from '../src/utils/qiFundamentals';
+import { loadQiFundamentals } from '../src/server/qiFundamentals';
+import { MessageView, QIMessage } from '../src/components/MessageView';
+import { QI_SYSTEM_INSTRUCTION } from '../src/server/qiGrounding';
+import type { CompanyFundamentalsResponse } from '../src/types';
+
+const SHARED_AMD_FIXTURE: CompanyFundamentalsResponse = {
+  success: true,
+  symbol: 'AMD',
+  companyName: 'Advanced Micro Devices, Inc.',
+  periodType: 'annual',
+  currency: 'USD',
+  periods: [
+    {
+      periodLabel: 'FY2023',
+      fiscalYear: 2023,
+      fiscalQuarter: null,
+      periodEnd: '2023-12-30',
+      revenue: 22680000000,
+      netIncome: 854000000,
+      epsDiluted: 0.53,
+      grossMargin: 0.461,
+      operatingMargin: 0.018,
+      netMargin: 0.038,
+      roe: 0.015,
+      roic: 0.012,
+      cfo: 1667000000,
+      capex: 546000000,
+      fcf: 1121000000,
+      cashAndEquivalents: 3933000000,
+      totalDebt: 2468000000,
+      currentRatio: 2.51,
+      debtToEquity: 0.04,
+    },
+    {
+      periodLabel: 'FY2024',
+      fiscalYear: 2024,
+      fiscalQuarter: null,
+      periodEnd: '2024-12-28',
+      revenue: 25785000000,
+      netIncome: 1641000000,
+      epsDiluted: 1.0,
+      grossMargin: 0.494,
+      operatingMargin: 0.074,
+      netMargin: 0.064,
+      roe: 0.029,
+      roic: 0.024,
+      cfo: 3041000000,
+      capex: 636000000,
+      fcf: 2405000000,
+      cashAndEquivalents: 5132000000,
+      totalDebt: 2207000000,
+      currentRatio: 2.62,
+      debtToEquity: 0.04,
+    },
+  ],
+};
+
+test('parseFundamentalsQuery detects metrics, periodType, and real FND cardIds', () => {
+  const rev = parseFundamentalsQuery('show me AMD revenue');
+  assert.equal(rev.isFundamentals, true);
+  assert.equal(rev.periodType, 'annual');
+  assert.deepEqual(rev.cardIds, ['chart-revenue-earnings']);
+
+  const margins = parseFundamentalsQuery('AMD margins by quarter');
+  assert.equal(margins.isFundamentals, true);
+  assert.equal(margins.periodType, 'quarterly');
+  assert.deepEqual(margins.cardIds, ['chart-profitability']);
+
+  const fnd = parseFundamentalsQuery('show me NVDA fundamentals');
+  assert.equal(fnd.isFundamentals, true);
+  assert.equal(fnd.periodType, 'annual');
+  assert.deepEqual(fnd.cardIds, ['chart-revenue-earnings', 'chart-profitability']);
+
+  assert.equal(parseChartQuery('show me a 3 month chart for AMD').isChart, true);
+});
+
+test('QI fundamentals series equals FND series for the same ticker, metric, and period', async () => {
+  const fndFetcher = async (_ticker: string, _periodType: 'annual' | 'quarterly') => SHARED_AMD_FIXTURE;
+  const qiResult = await loadQiFundamentals(
+    'AMD',
+    'annual',
+    [{ id: 'chart-revenue-earnings', focuses: ['revenue'] }],
+    fndFetcher,
+    () => true
+  );
+
+  assert.equal(qiResult.ok, true);
+  if (!qiResult.ok) return;
+
+  assert.equal(qiResult.payload.source, '3SPREAD');
+  assert.deepEqual(qiResult.payload.periods, SHARED_AMD_FIXTURE.periods);
+  assert.deepEqual(
+    qiResult.payload.periods.map((p) => p.revenue),
+    SHARED_AMD_FIXTURE.periods.map((p) => p.revenue)
+  );
+  assert.equal(qiResult.payload.cards[0].caption.includes('AMD revenue FY2024: $25.8B'), true);
+});
+
+test('QiFundamentalsBlock renders FND card in compact read-only mode (no EXPAND button), toggle, OPEN IN FND, and caption', () => {
+  const payload = buildQiFundamentalsPayload(
+    'AMD',
+    'annual',
+    [{ id: 'chart-revenue-earnings', focuses: ['revenue'] }],
+    SHARED_AMD_FIXTURE
+  );
+
+  const msg: QIMessage = {
+    id: 'f1',
+    role: 'qi',
+    text: payload.cards[0].caption,
+    payload,
+    dataProviders: ['3SPREAD'],
+    provider: 'fallback',
+    createdAt: '2026-12-09T22:40:00Z',
+  };
+
+  const html = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      answer: msg,
+      onOpenInFnd: () => {},
+    })
+  );
+
+  assert.equal(html.includes('AMD · FUNDAMENTALS (ANNUAL)'), true);
+  assert.equal(html.includes('Revenue &amp; Earnings Trends'), true);
+  assert.equal(html.includes('OPEN IN FND'), true);
+  assert.equal(html.includes('EXPAND'), false);
+  assert.equal(html.includes('AMD revenue FY2024: $25.8B'), true);
+  assert.equal(html.includes('Model details:'), false);
+});
+
+test('QI_SYSTEM_INSTRUCTION includes FND <ticker> and inline fundamentals awareness', () => {
+  assert.equal(QI_SYSTEM_INSTRUCTION.includes('FND <ticker>'), true);
+  assert.equal(QI_SYSTEM_INSTRUCTION.includes('financial statements'), true);
+});

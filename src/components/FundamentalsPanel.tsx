@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useRef, useLayoutEffect } from 'react';
+import React, { useEffect, useState, useRef, useLayoutEffect, useId } from 'react';
+import {
+  FUNDAMENTALS_CARD_IDS,
+  FUNDAMENTALS_CARD_TITLES,
+  type FundamentalsCardId,
+} from '../utils/fundamentalsCards';
+import { fetchFndFundamentals } from '../utils/fundamentalsClient';
 import { Skeleton } from './Skeleton';
 import { BookOpen, RefreshCw, AlertCircle } from 'lucide-react';
 import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
@@ -8,6 +14,11 @@ import TerminalGlossaryButton from './TerminalGlossaryButton';
 
 interface FundamentalsPanelProps {
   symbol: string;
+}
+
+// Instance-unique SVG id (React useId, stripped to characters safe inside url(#...)).
+function useSvgId(prefix: string): string {
+  return `${prefix}-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 }
 
 // Custom hook to measure container DOM width and height via ResizeObserver
@@ -41,32 +52,9 @@ function useContainerDimensions() {
   return { ref, width: dimensions.width, height: dimensions.height };
 }
 
-export function formatCurrencyBillions(num: number | null): string {
-  if (num === null || num === undefined || Number.isNaN(num)) return 'N/A';
-  const abs = Math.abs(num);
-  const sign = num < 0 ? '-' : '';
-  if (abs >= 1e12) return `${sign}$${(abs / 1e12).toFixed(2)}T`;
-  if (abs >= 1e9) return `${sign}$${(abs / 1e9).toFixed(1)}B`;
-  if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
-  return `${sign}$${abs.toLocaleString()}`;
-}
-
-export function formatEps(num: number | null): string {
-  if (num === null || num === undefined || Number.isNaN(num)) return 'N/A';
-  const abs = Math.abs(num);
-  const sign = num < 0 ? '-' : '';
-  return `${sign}$${abs.toFixed(2)}`;
-}
-
-export function formatPercent(num: number | null): string {
-  if (num === null || num === undefined || Number.isNaN(num)) return 'N/A';
-  return `${(num * 100).toFixed(1)}%`;
-}
-
-export function formatRatio(num: number | null): string {
-  if (num === null || num === undefined || Number.isNaN(num)) return 'N/A';
-  return `${num.toFixed(2)}x`;
-}
+// Formatters live in a shared util so QI captions format numbers identically.
+import { formatCurrencyBillions, formatEps, formatPercent, formatRatio } from '../utils/fundamentalsFormat';
+export { formatCurrencyBillions, formatEps, formatPercent, formatRatio };
 
 // Helper to compute a padded domain [min, max] that includes zero and prevents 0-height ranges
 function computePaddedDomain(
@@ -184,15 +172,7 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/financials/fundamentals?symbol=${encodeURIComponent(symbol)}&periodType=${periodType}${
-          force ? '&force=true' : ''
-        }`
-      );
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || `Failed to load fundamentals for ${symbol}`);
-      }
+      const json = await fetchFndFundamentals(symbol, periodType, force);
       setData(json);
     } catch (err: any) {
       setError(err?.message || 'Failed to load company fundamentals');
@@ -296,127 +276,18 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pb-4">
-          {/* 1. REVENUE AND EARNINGS */}
-          {(!expandedChartId || expandedChartId === 'chart-revenue-earnings') && (
-          <ExpandableChartCard
-            id="chart-revenue-earnings"
-            title="Revenue & Earnings Trends"
-            isExpanded={expandedChartId === 'chart-revenue-earnings'}
-            onToggleExpand={() => toggleExpand('chart-revenue-earnings')}
-            legend={
-              <>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#3498db] rounded-xs" /> Revenue
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#2ecc71] rounded-xs" /> Net Income
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#f1c40f]" /> Diluted EPS
-                </span>
-              </>
-            }
-          >
-            <RevenueEarningsChart
-              periods={periods}
-              periodType={periodType}
-              symbol={symbol}
-              isExpanded={expandedChartId === 'chart-revenue-earnings'}
-            />
-          </ExpandableChartCard>
-          )}
-
-          {/* 2. PROFITABILITY */}
-          {(!expandedChartId || expandedChartId === 'chart-profitability') && (
-          <ExpandableChartCard
-            id="chart-profitability"
-            title="Profitability Margins & ROE"
-            isExpanded={expandedChartId === 'chart-profitability'}
-            onToggleExpand={() => toggleExpand('chart-profitability')}
-            legend={
-              <>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#3498db]" /> Gross Margin
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#e67e22]" /> Operating Margin
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#2ecc71]" /> Net Margin
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#9b59b6]" /> ROE
-                </span>
-              </>
-            }
-          >
-            <ProfitabilityChart
-              periods={periods}
-              periodType={periodType}
-              symbol={symbol}
-              isExpanded={expandedChartId === 'chart-profitability'}
-            />
-          </ExpandableChartCard>
-          )}
-
-          {/* 3. CASH FLOW */}
-          {(!expandedChartId || expandedChartId === 'chart-cash-flow') && (
-          <ExpandableChartCard
-            id="chart-cash-flow"
-            title="Cash Flow Dynamics"
-            isExpanded={expandedChartId === 'chart-cash-flow'}
-            onToggleExpand={() => toggleExpand('chart-cash-flow')}
-            legend={
-              <>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#1abc9c] rounded-xs" /> CFO
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#e74c3c] rounded-xs" /> Capex
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#00ff00] rounded-xs" /> Free Cash Flow
-                </span>
-              </>
-            }
-          >
-            <CashFlowChart
-              periods={periods}
-              periodType={periodType}
-              symbol={symbol}
-              isExpanded={expandedChartId === 'chart-cash-flow'}
-            />
-          </ExpandableChartCard>
-          )}
-
-          {/* 4. FINANCIAL HEALTH */}
-          {(!expandedChartId || expandedChartId === 'chart-financial-health') && (
-          <ExpandableChartCard
-            id="chart-financial-health"
-            title="Financial Health & Liquidity"
-            isExpanded={expandedChartId === 'chart-financial-health'}
-            onToggleExpand={() => toggleExpand('chart-financial-health')}
-            legend={
-              <>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#2ecc71] rounded-xs" /> Cash & Equiv
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2.5 h-2.5 bg-[#e74c3c] rounded-xs" /> Total Debt
-                </span>
-                <span className="inline-flex items-center gap-1 text-zinc-300">
-                  <span className="w-2 h-0.5 bg-[#3498db]" /> Current Ratio
-                </span>
-              </>
-            }
-          >
-            <FinancialHealthChart
-              periods={periods}
-              periodType={periodType}
-              symbol={symbol}
-              isExpanded={expandedChartId === 'chart-financial-health'}
-            />
-          </ExpandableChartCard>
+          {FUNDAMENTALS_CARD_IDS.map((cardId) =>
+            !expandedChartId || expandedChartId === cardId ? (
+              <FundamentalsChartCard
+                key={cardId}
+                cardId={cardId}
+                periods={periods}
+                periodType={periodType}
+                symbol={symbol}
+                isExpanded={expandedChartId === cardId}
+                onToggleExpand={() => toggleExpand(cardId)}
+              />
+            ) : null
           )}
         </div>
       )}
@@ -428,6 +299,97 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
         initialCode="DES"
       />
     </div>
+  );
+};
+
+
+// ---------------------------------------------------------------------------
+// FND CHART CARD — the single card renderer for the DES FUNDAMENTALS tab.
+// Also rendered inline by QI (QiFundamentalsBlock) in compact read-only mode
+// (readOnly: no EXPAND button, no glossary modal). Do not duplicate.
+// ---------------------------------------------------------------------------
+const LEGEND_SWATCH: Record<FundamentalsCardId, Array<{ color: string; label: string; line?: boolean }>> = {
+  'chart-revenue-earnings': [
+    { color: '#3498db', label: 'Revenue' },
+    { color: '#2ecc71', label: 'Net Income' },
+    { color: '#f1c40f', label: 'Diluted EPS', line: true },
+  ],
+  'chart-profitability': [
+    { color: '#3498db', label: 'Gross Margin', line: true },
+    { color: '#e67e22', label: 'Operating Margin', line: true },
+    { color: '#2ecc71', label: 'Net Margin', line: true },
+    { color: '#9b59b6', label: 'ROE', line: true },
+  ],
+  'chart-cash-flow': [
+    { color: '#1abc9c', label: 'CFO' },
+    { color: '#e74c3c', label: 'Capex' },
+    { color: '#00ff00', label: 'Free Cash Flow' },
+  ],
+  'chart-financial-health': [
+    { color: '#2ecc71', label: 'Cash & Equiv' },
+    { color: '#e74c3c', label: 'Total Debt' },
+    { color: '#3498db', label: 'Current Ratio', line: true },
+  ],
+};
+
+export interface FundamentalsChartCardProps {
+  cardId: FundamentalsCardId;
+  periods: FundamentalsPeriodItem[];
+  periodType: 'annual' | 'quarterly';
+  symbol: string;
+  isExpanded?: boolean;
+  onToggleExpand?: () => void;
+  /** Compact read-only mode for QI: no EXPAND button. */
+  readOnly?: boolean;
+  /** DOM id override so an inline copy does not duplicate the FND tab's card id. */
+  domId?: string;
+  className?: string;
+}
+
+export const FundamentalsChartCard: React.FC<FundamentalsChartCardProps> = ({
+  cardId,
+  periods,
+  periodType,
+  symbol,
+  isExpanded = false,
+  onToggleExpand,
+  readOnly = false,
+  domId,
+  className,
+}) => {
+  const chartProps = { periods, periodType, symbol, isExpanded };
+  return (
+    <ExpandableChartCard
+      id={domId || cardId}
+      title={FUNDAMENTALS_CARD_TITLES[cardId]}
+      isExpanded={isExpanded}
+      onToggleExpand={onToggleExpand}
+      readOnly={readOnly}
+      className={className}
+      legend={
+        <>
+          {LEGEND_SWATCH[cardId].map((item) => (
+            <span key={item.label} className="inline-flex items-center gap-1 text-zinc-300">
+              <span
+                className={item.line ? 'w-2 h-0.5' : 'w-2.5 h-2.5 rounded-xs'}
+                style={{ backgroundColor: item.color }}
+              />{' '}
+              {item.label}
+            </span>
+          ))}
+        </>
+      }
+    >
+      {cardId === 'chart-revenue-earnings' ? (
+        <RevenueEarningsChart {...chartProps} />
+      ) : cardId === 'chart-profitability' ? (
+        <ProfitabilityChart {...chartProps} />
+      ) : cardId === 'chart-cash-flow' ? (
+        <CashFlowChart {...chartProps} />
+      ) : (
+        <FinancialHealthChart {...chartProps} />
+      )}
+    </ExpandableChartCard>
   );
 };
 
@@ -486,6 +448,8 @@ const RevenueEarningsChart: React.FC<{
   isExpanded: boolean;
 }> = ({ periods, periodType, symbol }) => {
   const { ref, width, height } = useContainerDimensions();
+  // Unique per instance: FND and QI (or several QI answers) can be mounted at once.
+  const clipId = useSvgId('rev-eps-clip');
   const padding = { top: 20, right: 65, bottom: 32, left: 75 };
 
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
@@ -760,9 +724,9 @@ const RevenueEarningsChart: React.FC<{
 
         {/* EPS Line & Points */}
         {linePoints && (
-          <g clipPath="url(#rev-eps-clip)">
+          <g clipPath={`url(#${clipId})`}>
             <defs>
-              <clipPath id="rev-eps-clip">
+              <clipPath id={clipId}>
                 <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
               </clipPath>
             </defs>
@@ -833,6 +797,8 @@ const ProfitabilityChart: React.FC<{
   isExpanded: boolean;
 }> = ({ periods, periodType, symbol }) => {
   const { ref, width, height } = useContainerDimensions();
+  // Unique per instance: FND and QI (or several QI answers) can be mounted at once.
+  const clipId = useSvgId('prof-lines-clip');
   const padding = { top: 20, right: 30, bottom: 32, left: 65 };
 
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
@@ -1014,11 +980,11 @@ const ProfitabilityChart: React.FC<{
 
         {/* Lines */}
         <defs>
-          <clipPath id="prof-lines-clip">
+          <clipPath id={clipId}>
             <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
           </clipPath>
         </defs>
-        <g clipPath="url(#prof-lines-clip)">
+        <g clipPath={`url(#${clipId})`}>
           {grossPoints && <polyline fill="none" stroke="#3498db" strokeWidth="2" points={grossPoints} />}
           {opPoints && <polyline fill="none" stroke="#e67e22" strokeWidth="2" points={opPoints} />}
           {netPoints && <polyline fill="none" stroke="#2ecc71" strokeWidth="2" points={netPoints} />}
@@ -1437,6 +1403,8 @@ const FinancialHealthChart: React.FC<{
   isExpanded: boolean;
 }> = ({ periods, periodType, symbol }) => {
   const { ref, width, height } = useContainerDimensions();
+  // Unique per instance: FND and QI (or several QI answers) can be mounted at once.
+  const clipId = useSvgId('fh-ratio-clip');
   const padding = { top: 20, right: 55, bottom: 32, left: 75 };
 
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
@@ -1708,9 +1676,9 @@ const FinancialHealthChart: React.FC<{
 
         {/* Current Ratio Line */}
         {crPoints && (
-          <g clipPath="url(#fh-ratio-clip)">
+          <g clipPath={`url(#${clipId})`}>
             <defs>
-              <clipPath id="fh-ratio-clip">
+              <clipPath id={clipId}>
                 <rect x={padding.left} y={0} width={Math.max(0, innerW * animProgress)} height={height} />
               </clipPath>
             </defs>

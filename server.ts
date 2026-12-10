@@ -55,8 +55,10 @@ import {
   DES_QUERY_RE,
   isStatusQuery,
   parseChartQuery,
+  parseFundamentalsQuery,
   shouldRouteToNews,
 } from "./src/utils/qiQueryClassifier";
+import { loadQiFundamentals } from "./src/server/qiFundamentals";
 import {
   filterRotationCandidates,
   parseNewsdataRateLimit,
@@ -1772,6 +1774,62 @@ app.post("/api/terminal/analyze", async (req, res) => {
         timestamp: new Date().toISOString(),
       });
     }
+  }
+
+  // 1d. Inline fundamentals query (no model call)
+  const fndQuery = parseFundamentalsQuery(cmdStr);
+  if (fndQuery.isFundamentals) {
+    const explicitFndTickers = extractTickersFromCommand(cmdStr, ticker);
+    const { tickers: fndTickers, unresolvedReference } = resolveQueryTickers(
+      cmdStr,
+      explicitFndTickers,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    if (unresolvedReference || fndTickers.length === 0) {
+      return res.json({
+        success: true,
+        output: "Which company or ticker do you mean?",
+        format: "plain",
+        links: [],
+        headlines: [],
+        resolvedTickers: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    const targetSym = fndTickers[0];
+    qiStatusTracker.emit(requestId, `FUNDAMENTALS · ${targetSym} · 3SPREAD`);
+    const fndStarted = Date.now();
+    const fnd = await loadQiFundamentals(targetSym, fndQuery.periodType, fndQuery.cards);
+    console.log(
+      `[QI FUNDAMENTALS] ticker=${targetSym} period=${fndQuery.periodType} cards=${fndQuery.cardIds.join(",")} source=3SPREAD path=fetchCompanyFundamentals ok=${fnd.ok}${fnd.ok ? ` periods=${fnd.payload.periods.length}` : ` reason="${(fnd as { ok: false; reason: string }).reason}"`} ms=${Date.now() - fndStarted}`
+    );
+    if (!fnd.ok) {
+      return res.json({
+        success: true,
+        output: fnd.output,
+        format: "plain",
+        links: [],
+        resolvedTickers: [targetSym],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    }
+    return res.json({
+      success: true,
+      output: fnd.output,
+      format: "plain",
+      links: [{ title: `3spread financials: ${targetSym} (FND ${targetSym})`, domain: "3spread.com", url: "https://3spread.com" }],
+      dataProviders: ["3SPREAD"],
+      resolvedTickers: [targetSym],
+      payload: fnd.payload,
+      provider: "fallback",
+      grounded: false,
+      elapsedMs: Date.now() - fndStarted,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)

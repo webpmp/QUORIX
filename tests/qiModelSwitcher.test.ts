@@ -90,7 +90,7 @@ test('MessageView renders GEMINI · <modelId> and LOCAL · <modelId>', () => {
       answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash', grounded: true },
     })
   );
-  assert.equal(gemHtml.includes('aria-label="Model details: GEMINI gemini-2.5-flash"'), true);
+  assert.equal(gemHtml.includes('Model &amp; data details: GEMINI gemini-2.5-flash'), true);
 
   const limitLocal = renderToStaticMarkup(
     React.createElement(MessageView, {
@@ -103,7 +103,6 @@ test('MessageView renders GEMINI · <modelId> and LOCAL · <modelId>', () => {
       },
     })
   );
-  assert.equal(limitLocal.includes('aria-label="Model details: LOCAL openai/gpt-oss-20b"'), true);
-  assert.equal(limitLocal.includes('aria-label="Data sources: YAHOO"'), true);
+  assert.equal(limitLocal.includes('Model &amp; data details: LOCAL openai/gpt-oss-20b · DATA: YAHOO'), true);
   assert.equal(limitLocal.includes('bg-[#ff9900]'), false);
 });
