@@ -87,10 +87,26 @@ test('MessageView renders GEMINI · <modelId> and LOCAL · <modelId>', () => {
   };
   const gemHtml = renderToStaticMarkup(
     React.createElement(MessageView, {
-      answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash' },
+      answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash', grounded: true },
     })
   );
   assert.equal(gemHtml.includes('GEMINI · gemini-2.5-flash'), true);
+  assert.equal(gemHtml.includes('NO LIVE WEB SOURCES'), false);
+
+  const gemNoSrcHtml = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      answer: { ...base, provider: 'gemini', modelId: 'gemini-2.5-flash', grounded: false },
+    })
+  );
+  assert.equal(gemNoSrcHtml.includes('GEMINI · gemini-2.5-flash · NO LIVE WEB SOURCES'), true);
+
+  const gemDataHtml = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      answer: { ...base, provider: 'gemini', modelId: 'gemini-4-hydrogen', dataProviders: ['FRED', 'YAHOO'], grounded: false },
+    })
+  );
+  assert.equal(gemDataHtml.includes('GEMINI · gemini-4-hydrogen · DATA: FRED, YAHOO'), true);
+  assert.equal(gemDataHtml.includes('NO LIVE WEB SOURCES'), false);
 
   const locHtml = renderToStaticMarkup(
     React.createElement(MessageView, {

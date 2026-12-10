@@ -247,6 +247,9 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
             <div>Gemini key: {modelsData?.gemini.configured ? 'yes' : 'no'}</div>
             <div>Last outcome: {modelsData?.gemini.breaker.lastOutcome || 'none'}</div>
             <div>Breaker: {modelsData?.gemini.breaker.state || 'available'}</div>
+            {modelsData?.gemini.breaker.groundingState && modelsData.gemini.breaker.groundingState !== 'ok' && (
+              <div>GROUNDING: PAID PLAN ONLY (OR UNAVAILABLE ON THIS KEY)</div>
+            )}
             <div>LM Studio: {modelsData?.local.reachable ? 'yes' : 'no'}</div>
           </div>
 

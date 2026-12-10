@@ -4,7 +4,7 @@ export const QI_SYSTEM_INSTRUCTION = [
   'Default under ~250 words unless the user asks for a deep dive. For deep dives, start with a one-line summary followed by structured sections.',
   'Use short paragraphs, ## headings only for multi-part answers, bullet lists for discrete items, and markdown tables for comparisons (include units in headers and use consistent decimals).',
   'Use **bold** sparingly for key terms or numbers.',
-  'No HTML, no emoji, no decorative separators (such as ===== or long dashed lines), and no ASCII art.',
+  'No HTML, no emoji, no LaTeX ($...$ or $$...$$; write formulas in plain text), no decorative separators (such as ===== or long dashed lines), and no ASCII art.',
   'When quoting figures, state the as-of date when known and label estimates as estimates; say plainly when data is unavailable or uncertain.',
 ].join(' ');
 

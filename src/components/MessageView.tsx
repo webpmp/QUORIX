@@ -21,6 +21,7 @@ export interface QIMessage {
   payload?: unknown;
   provider?: 'gemini' | 'local' | 'fallback';
   modelId?: string;
+  dataProviders?: string[];
   grounded?: boolean;
   limitReached?: boolean;
   geminiUnavailable?: boolean;
@@ -241,25 +242,33 @@ export const MessageView: React.FC<MessageViewProps> = ({
               {(() => {
                 const prov = answer.provider;
                 const hasSources = safeLinks.length > 0;
+                const dataProvStr =
+                  answer.dataProviders && answer.dataProviders.length > 0
+                    ? ` · DATA: ${answer.dataProviders.join(', ')}`
+                    : '';
                 let label: string | null = null;
                 if (answer.noModelAvailable) {
                   label = 'NO AI MODEL AVAILABLE';
                 } else if (answer.limitReached && prov === 'local') {
-                  label = answer.modelId ? `GEMINI LIMIT REACHED · LOCAL · ${answer.modelId}` : 'GEMINI LIMIT REACHED · LOCAL MODEL';
+                  label = answer.modelId ? `GEMINI LIMIT REACHED · LOCAL · ${answer.modelId}${dataProvStr}` : `GEMINI LIMIT REACHED · LOCAL MODEL${dataProvStr}`;
                 } else if (answer.limitReached && prov === 'fallback') {
                   label = 'GEMINI LIMIT REACHED';
                 } else if (answer.geminiUnavailable && prov === 'local') {
-                  label = answer.modelId ? `GEMINI UNAVAILABLE · LOCAL · ${answer.modelId}` : 'GEMINI UNAVAILABLE · LOCAL MODEL';
+                  label = answer.modelId ? `GEMINI UNAVAILABLE · LOCAL · ${answer.modelId}${dataProvStr}` : `GEMINI UNAVAILABLE · LOCAL MODEL${dataProvStr}`;
                 } else if (answer.geminiUnavailable && prov === 'fallback') {
                   label = 'GEMINI UNAVAILABLE';
                 } else if (prov === 'local') {
                   if (answer.modelId) {
-                    label = hasSources ? `LOCAL · ${answer.modelId}` : `LOCAL · ${answer.modelId} · NO LIVE WEB SOURCES`;
+                    label = hasSources || dataProvStr
+                      ? `LOCAL · ${answer.modelId}${dataProvStr}`
+                      : `LOCAL · ${answer.modelId} · NO LIVE WEB SOURCES`;
                   } else {
-                    label = hasSources ? 'LOCAL MODEL' : 'LOCAL MODEL · NO LIVE WEB SOURCES';
+                    label = hasSources || dataProvStr ? `LOCAL MODEL${dataProvStr}` : 'LOCAL MODEL · NO LIVE WEB SOURCES';
                   }
                 } else if (prov === 'gemini' && answer.modelId) {
-                  label = `GEMINI · ${answer.modelId}`;
+                  label = answer.grounded || dataProvStr
+                    ? `GEMINI · ${answer.modelId}${dataProvStr}`
+                    : `GEMINI · ${answer.modelId} · NO LIVE WEB SOURCES`;
                 }
                 if (!label) return null;
                 return (

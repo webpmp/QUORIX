@@ -1560,10 +1560,13 @@ app.post("/api/terminal/analyze", async (req, res) => {
     Only provide factual news that fits current market conditions. Use Google Search grounding for real-time headlines.`;
   } else {
     // General terminal prompt or conversation (ASK / HELP)
+    const cmdTickersForCtx = extractTickersFromCommand(command || "", ticker);
+    const includeMacroCtx = MACRO_QUERY_RE.test(command || "");
+    const ctxSnippet =
+      cmdTickersForCtx.length > 0 ? ` Current terminal context: ${JSON.stringify(context || {})}.` : "";
     prompt = `You are interpreting a QUORIX terminal command/query: "${command}".
     If it represents a stock analysis, analyze it in a highly sophisticated financial context.
-    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.
-    Current terminal context: ${JSON.stringify(context || {})}.${fredContextSummary}`;
+    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.${ctxSnippet}${includeMacroCtx ? fredContextSummary : ""}`;
   }
 
   const startedAt = Date.now();
@@ -1601,6 +1604,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
       `- **QI_PROVIDER_ORDER:** ${eff.order}`,
       `- **Gemini key configured:** ${ai ? "yes" : "no"}`,
       `- **Gemini breaker:** ${qiQuotaBreaker.getStatus()}`,
+      `- **Gemini grounding:** ${qiQuotaBreaker.getGroundingStatus(eff.geminiModel)}`,
       `- **Last Gemini outcome:** ${qiQuotaBreaker.getLastOutcome()}`,
       `- **Local server reachable:** ${localReachable ? "yes" : "no"}`,
     ].join("\n");
@@ -1673,7 +1677,20 @@ app.post("/api/terminal/analyze", async (req, res) => {
   const hasTickerOrDataIntent = dataPlan.length > 0;
   const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
 
-  let localPrompt = `User query: "${cmdStr}"\nCurrent terminal context: ${JSON.stringify(context || {})}`;
+  const dataProviders: string[] = [];
+  if (dataPlan.includes("macro") || (MACRO_QUERY_RE.test(cmdStr) && fredContextSummary)) {
+    dataProviders.push("FRED");
+  }
+  if (
+    dataPlan.includes("quote") ||
+    dataPlan.includes("overview") ||
+    dataPlan.includes("earnings") ||
+    dataPlan.includes("analyst")
+  ) {
+    dataProviders.push("YAHOO");
+  }
+
+  let localPrompt = `User query: "${cmdStr}"${cmdTickers.length > 0 ? `\nCurrent terminal context: ${JSON.stringify(context || {})}` : ""}`;
   let localSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
 
   const needsLocalContext =
@@ -1738,7 +1755,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
-  const { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
+  let { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
     providers: {
       gemini: ai ? createGeminiProvider(ai) : undefined,
       local: screen === "DES" || screen === "ANR" ? undefined : createLocalProvider(),
@@ -1756,6 +1773,63 @@ app.post("/api/terminal/analyze", async (req, res) => {
     localPrompt,
     localSources,
   });
+
+  // Open-question ladder fallback when grounding was unavailable/failed:
+  // (b) try Yahoo news retrieval as numbered sources, else (c) model knowledge without grounding
+  if (!chainRes && dataPlan.length === 0 && eff.mode !== "none") {
+    let openNewsSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
+    let openPrompt = prompt;
+    try {
+      const newsRes = await fetchYahooSearch(cmdStr, 0, 5);
+      if (Array.isArray(newsRes?.news) && newsRes.news.length > 0) {
+        openNewsSources = newsRes.news
+          .filter((n: any) => n?.link)
+          .slice(0, 5)
+          .map((n: any) => {
+            const { publisher, domain } = derivePublisherAndDomain(n.link, n.publisher);
+            return { title: n.title || publisher, publisher, domain, url: n.link };
+          });
+        if (openNewsSources.length > 0) {
+          openPrompt =
+            `Answer "${cmdStr}" using ONLY these retrieved headlines (cite as [n]; say plainly what they do not cover):\n` +
+            openNewsSources.map((s, idx) => `[${idx + 1}] ${s.publisher}: ${s.title}`).join("\n");
+        }
+      }
+    } catch {
+      // ignore news retrieval errors
+    }
+
+    const ladderRes = await runQiProviderChain({
+      providers: {
+        gemini: ai ? createGeminiProvider(ai) : undefined,
+        local: createLocalProvider(),
+      },
+      breaker: qiQuotaBreaker,
+      providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+      providerOrder: eff.order,
+      groundingSetting: "off",
+      geminiModel: eff.geminiModel,
+      localModel: eff.localModel,
+      wantGrounding: false,
+      geminiSystem: systemInstruction,
+      localSystem: LOCAL_SYSTEM_INSTRUCTION,
+      geminiPrompt: openPrompt,
+      localPrompt: openPrompt,
+      localSources: openNewsSources,
+    });
+    console.log(
+      `[QI LADDER] step=open-ungrounded provider=${ladderRes.result?.providerId || "none"} result=${ladderRes.result ? "ok" : "failed"}`
+    );
+    if (ladderRes.result) {
+      chainRes = {
+        ...ladderRes.result,
+        sources: openNewsSources.length > 0 ? openNewsSources : ladderRes.result.sources,
+        grounded: openNewsSources.length > 0,
+      };
+      limitReached = ladderRes.limitReached;
+      geminiUnavailable = ladderRes.geminiUnavailable;
+    }
+  }
 
   if (chainRes) {
     // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
@@ -1794,10 +1868,11 @@ app.post("/api/terminal/analyze", async (req, res) => {
       success: true,
       output: chainRes.text,
       format: "markdown",
-      links: chainRes.sources,
+      links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
       headlines: [],
       provider: chainRes.providerId,
       modelId: chainRes.modelId,
+      dataProviders,
       grounded: chainRes.grounded,
       limitReached,
       geminiUnavailable,
@@ -1808,18 +1883,28 @@ app.post("/api/terminal/analyze", async (req, res) => {
 
   // 3. Deterministic fallback (only for data-intent queries; short message otherwise)
   if (!hasTickerOrDataIntent) {
-    const reason =
-      (process.env.QI_PROVIDER || "").toLowerCase() === "none"
-        ? "provider set to none"
-        : limitReached
-        ? "Gemini limit reached"
-        : "local model unreachable";
+    let outputMsg: string;
+    let reason: string;
+    if (eff.mode === "none") {
+      reason = "mode=none";
+      outputMsg = "AI answers are turned off. Use the MODEL switcher in the header to enable Gemini or Local.";
+    } else {
+      const tried: string[] = [];
+      if (eff.mode === "auto" || eff.mode === "gemini") {
+        tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus(eff.geminiModel) : "not configured"})`);
+      }
+      if (eff.mode === "auto" || eff.mode === "local") {
+        tried.push("Local (unreachable)");
+      }
+      reason = tried.join("; ");
+      outputMsg = `No AI model is available right now (tried: ${reason}). Try a command such as DES NVDA or check your provider settings.`;
+    }
     console.log(
       `[QI ANALYZE] route=catchall provider=fallback fallbacks=${reason} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
     );
     return res.json({
       success: true,
-      output: `No AI model is available right now (${reason}). Try a command such as DES NVDA or start LM Studio.`,
+      output: outputMsg,
       format: "plain",
       links: [],
       headlines: [],

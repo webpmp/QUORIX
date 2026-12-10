@@ -2046,6 +2046,7 @@ export default function Workspace({
           payload: data.payload,
           provider: data.provider,
           modelId: data.modelId,
+          dataProviders: data.dataProviders,
           grounded: data.grounded,
           limitReached: data.limitReached,
           geminiUnavailable: data.geminiUnavailable,
@@ -4160,6 +4161,7 @@ export default function Workspace({
                 payload?: any;
                 provider?: 'gemini' | 'local' | 'fallback';
                 modelId?: string;
+                dataProviders?: string[];
                 grounded?: boolean;
                 limitReached?: boolean;
                 geminiUnavailable?: boolean;
@@ -4217,6 +4219,7 @@ export default function Workspace({
               payload: entry.message.payload,
               provider: entry.message.provider,
               modelId: entry.message.modelId,
+              dataProviders: entry.message.dataProviders,
               grounded: entry.message.grounded,
               limitReached: entry.message.limitReached,
               geminiUnavailable: entry.message.geminiUnavailable,
@@ -4265,6 +4268,7 @@ export default function Workspace({
             payload: entry.answer.payload,
             provider: entry.answer.provider,
             modelId: entry.answer.modelId,
+            dataProviders: entry.answer.dataProviders,
             grounded: entry.answer.grounded,
             limitReached: entry.answer.limitReached,
             geminiUnavailable: entry.answer.geminiUnavailable,

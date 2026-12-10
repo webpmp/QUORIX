@@ -103,6 +103,24 @@ test('runQiProviderChain fails over from primary 429 to GEMINI_FALLBACK_MODELS',
   assert.equal(res.limitReached, true);
 });
 
+test('GeminiQuotaBreaker separates generate and grounding breakers', () => {
+  const breaker = new GeminiQuotaBreaker();
+  const t0 = Date.UTC(2026, 11, 8, 18, 0, 0);
+
+  assert.equal(breaker.isGroundingOpen('gemini-4-hydrogen', t0), false);
+  assert.equal(breaker.isOpen('gemini-4-hydrogen', t0), false);
+
+  // Grounding limit 0 / unsupported marks grounding open globally, but generate stays closed
+  breaker.recordGroundingError({ status: 429, message: 'limit: 0' }, 'gemini-4-hydrogen', t0);
+  assert.equal(breaker.isGroundingOpen('gemini-4-hydrogen', t0), true);
+  assert.equal(breaker.isGroundingOpen('gemini-3.8-flash', t0), true);
+  assert.equal(breaker.isOpen('gemini-4-hydrogen', t0), false);
+  assert.equal(
+    breaker.getGroundingStatus('gemini-4-hydrogen', t0),
+    "Search grounding: not available on this key's tier"
+  );
+});
+
 test('getGeminiThinkingLevel applies to Gemini 2.5+/3+/4+ only', () => {
   assert.equal(getGeminiThinkingLevel('gemini-4-hydrogen', 'answer'), 'LOW');
   assert.equal(getGeminiThinkingLevel('gemini-1.5-pro', 'answer'), undefined);
@@ -232,4 +250,39 @@ test('isStatusQuery matches provider/model + usage keywords and rejects non-stat
   assert.equal(isStatusQuery('Describe NVDA'), false);
   assert.equal(isStatusQuery('Latest news on AAPL'), false);
   assert.equal(isStatusQuery('Explain how CPI impacts 10Y yields'), false);
+});
+
+test('runQiProviderChain tries Gemini ungrounded when grounding is open, before local', async () => {
+  const breaker = new GeminiQuotaBreaker();
+  breaker.recordGroundingError({ status: 429, message: 'limit: 0' }, 'gemini-4-hydrogen');
+
+  let localCalled = false;
+  const fakeGemini: QiProvider = {
+    id: 'gemini',
+    isAvailable: async () => true,
+    generate: async (req) => {
+      assert.equal(req.wantGrounding, false);
+      return { text: 'Gemini ungrounded answer', sources: [], providerId: 'gemini', modelId: 'gemini-4-hydrogen', grounded: false };
+    },
+  };
+  const fakeLocal: QiProvider = {
+    id: 'local',
+    isAvailable: async () => true,
+    generate: async () => {
+      localCalled = true;
+      return { text: 'Local answer', sources: [], providerId: 'local', grounded: false };
+    },
+  };
+
+  const res = await runQiProviderChain({
+    providers: { gemini: fakeGemini, local: fakeLocal },
+    breaker,
+    wantGrounding: true,
+    geminiSystem: 'sys',
+    localSystem: 'sys',
+    geminiPrompt: 'p',
+    localPrompt: 'p',
+  });
+  assert.equal(res.result?.providerId, 'gemini');
+  assert.equal(localCalled, false);
 });

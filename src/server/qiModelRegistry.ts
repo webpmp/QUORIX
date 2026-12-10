@@ -41,6 +41,7 @@ export interface QiModelsResponse {
     reason?: string;
     breaker: {
       state: string;
+      groundingState?: string;
       lastOutcome: string;
     };
   };
@@ -112,9 +113,15 @@ export async function fetchGeminiModelsList(
     const sortMain = (a: string, b: string) => {
       if (a === 'gemini-4-hydrogen') return -1;
       if (b === 'gemini-4-hydrogen') return 1;
-      const aTagged = Object.prototype.hasOwnProperty.call(GEMINI_MODEL_TAGS, a);
-      const bTagged = Object.prototype.hasOwnProperty.call(GEMINI_MODEL_TAGS, b);
-      if (aTagged !== bTagged) return aTagged ? -1 : 1;
+      const rank = (id: string) => {
+        const tag = GEMINI_MODEL_TAGS[id];
+        if (tag === 'FREE TIER') return 0;
+        if (tag === 'PAID') return 1;
+        return 2;
+      };
+      const ra = rank(a);
+      const rb = rank(b);
+      if (ra !== rb) return ra - rb;
       return b.localeCompare(a);
     };
     models.sort(sortMain);
@@ -203,6 +210,7 @@ export async function buildQiModelsPayload(params: {
       ...(gem.reason ? { reason: gem.reason } : {}),
       breaker: {
         state: params.breaker.getStatus(),
+        groundingState: params.breaker.getGroundingStatus(GEMINI_MODEL),
         lastOutcome: params.breaker.getLastOutcome(),
       },
     },

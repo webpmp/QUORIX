@@ -95,7 +95,10 @@ export function filterInvalidCitations(text: string, maxSourceIndex: number): st
 
 export class GeminiQuotaBreaker {
   private globalAuthBlockedUntilMs = 0;
+  private globalGroundingUnsupportedUntilMs = 0;
+  private groundingReason = 'ok';
   private modelBlockedUntilMs = new Map<string, number>();
+  private modelGroundingBlockedUntilMs = new Map<string, number>();
   private modelDailyCount = new Map<string, number>();
   private dailyDateKey = '';
   private lastOutcome = 'none';
@@ -161,6 +164,38 @@ export class GeminiQuotaBreaker {
     }
     this.lastOutcome = `error (${status}) on ${modelId}`;
     return 'other';
+  }
+
+  isGroundingOpen(modelId = GEMINI_MODEL, nowMs = Date.now()): boolean {
+    if (this.globalAuthBlockedUntilMs > nowMs) return true;
+    if (this.globalGroundingUnsupportedUntilMs > nowMs) return true;
+    const blocked = this.modelGroundingBlockedUntilMs.get(modelId) || 0;
+    return blocked > nowMs;
+  }
+
+  recordGroundingError(err: any, modelId = GEMINI_MODEL, nowMs = Date.now()): void {
+    const status = err?.status ?? err?.code ?? 'error';
+    const msg = String(err?.message || err || '');
+    const isLimitZeroOrUnsupported =
+      /limit:\s*0|not\s+supported|unsupported|permission|403|400|404/i.test(msg) ||
+      status === 400 ||
+      status === 403 ||
+      status === 404;
+    if (isLimitZeroOrUnsupported) {
+      this.globalGroundingUnsupportedUntilMs = nowMs + 6 * 60 * 60 * 1000;
+      this.groundingReason = "Search grounding: not available on this key's tier";
+    } else {
+      this.modelGroundingBlockedUntilMs.set(modelId, nowMs + 6 * 60 * 60 * 1000);
+      this.groundingReason = 'daily limit reached, resets 00:00 Pacific';
+    }
+    this.lastOutcome = `grounding-unavailable (${status}) on ${modelId}`;
+  }
+
+  getGroundingStatus(modelId = GEMINI_MODEL, nowMs = Date.now()): string {
+    if (this.isGroundingOpen(modelId, nowMs)) {
+      return this.groundingReason;
+    }
+    return 'ok';
   }
 
   getLastOutcome(): string {
@@ -430,19 +465,26 @@ export async function runQiProviderChain(params: {
           limitReached = true;
           continue;
         }
+        const candidateGrounding =
+          effectiveGrounding && !params.breaker.isGroundingOpen(candidateModel);
         attemptedAny = true;
         try {
           const res = await provider.generate({
             system: params.geminiSystem,
             prompt: params.geminiPrompt,
             model: candidateModel,
-            wantGrounding: effectiveGrounding,
+            wantGrounding: candidateGrounding,
             timeoutMs: params.timeoutMs,
             temperature: params.temperature,
           });
           params.breaker.recordSuccess(candidateModel);
           return { result: res, limitReached, geminiUnavailable };
         } catch (err: any) {
+          if (candidateGrounding && (GeminiQuotaBreaker.isQuotaError(err) || err?.status === 400 || err?.status === 403 || err?.status === 404)) {
+            // Grounding failed: mark grounding unavailable ONLY (do not open generate breaker)
+            params.breaker.recordGroundingError(err, candidateModel);
+            continue;
+          }
           if (GeminiQuotaBreaker.isQuotaError(err)) {
             params.breaker.recordQuotaError(err, candidateModel);
             limitReached = true;

@@ -38,7 +38,11 @@ function renderInline(
   let partIdx = 0;
 
   // Pre-normalize nested-bracket link constructs like [[1]text](url) -> [text](url)
-  const normalizedText = text.replace(/\[\[(\d+)\]([^\]\n]+)\]\(([^)\s]+)\)/g, '[$2]($3)');
+  // and strip $...$ / $$...$$ LaTeX delimiters
+  const normalizedText = text
+    .replace(/\[\[(\d+)\]([^\]\n]+)\]\(([^)\s]+)\)/g, '[$2]($3)')
+    .replace(/\$\$([^$]+)\$\$/g, '$1')
+    .replace(/\$([^$\n]+)\$/g, '$1');
 
   while ((match = tokenRe.exec(normalizedText)) !== null) {
     if (match.index > lastIndex) {

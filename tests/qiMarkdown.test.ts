@@ -77,6 +77,14 @@ test('QiMarkdown escapes raw HTML and rejects unsafe link schemes', () => {
   );
   assert.equal(nestedHtml.includes('[[1]'), false);
   assert.equal(nestedHtml.includes('href="https://fred.stlouisfed.org/"'), true);
+
+  const latexHtml = renderToStaticMarkup(
+    React.createElement(QiMarkdown, {
+      text: 'Yield is $5.01\\%$ and formula $$x + y = z$$.',
+    })
+  );
+  assert.equal(latexHtml.includes('$'), false);
+  assert.equal(latexHtml.includes('5.01\\%'), true);
 });
 
 test('QiMarkdown handles partial and malformed markdown without throwing', () => {
