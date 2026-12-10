@@ -3516,7 +3516,7 @@ export default function Workspace({
                               <div
                                 role="listbox"
                                 aria-label="Select broadcaster channel"
-                                className="absolute left-0 top-full mt-1 z-50 min-w-full w-max max-h-[264px] overflow-y-auto rounded border border-[#262626] bg-[#0a0a0a] shadow-lg py-1.5"
+                                className="absolute left-0 top-full mt-1 z-50 min-w-full w-max max-w-[min(24rem,calc(100vw-2rem))] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#262626] bg-[#0a0a0a] shadow-lg py-1.5"
                               >
                                 {eligibleTvBroadcasters.map((b, idx) => {
                                   const isActive = idx === safeChannelIndex;
@@ -3545,7 +3545,7 @@ export default function Workspace({
                                         }
                                         setChannelDropdownOpen(false);
                                       }}
-                                      className={`w-full text-left px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider whitespace-nowrap transition-colors cursor-pointer ${
+                                      className={`w-full text-left px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider whitespace-normal break-words transition-colors cursor-pointer ${
                                         isActive
                                           ? 'text-[#38bdf8] bg-[#0c1622] font-bold'
                                           : 'text-zinc-300 hover:text-[#38bdf8] hover:bg-[#111827]'
