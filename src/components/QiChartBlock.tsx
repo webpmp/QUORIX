@@ -62,18 +62,18 @@ export const QiChartBlock: React.FC<{
   const yTicks = [maxVal, minVal + span / 2, minVal];
 
   const handlePeriod = async (p: QiChartPeriod, isRetry = false) => {
-    if (loadingPeriod || (!isRetry && p === payload.period)) return;
+    if (!isRetry && p === (loadingPeriod ?? payload.period)) return;
     setLoadingPeriod(p);
     setErrorInfo(null);
     try {
       await onChangePeriod(payload.ticker, p);
     } catch (err: any) {
       setErrorInfo({
-        message: err?.message || `Couldn't load ${p} chart.`,
+        message: err?.message || `Couldn't load ${p} chart for ${payload.ticker}.`,
         period: p,
       });
     } finally {
-      setLoadingPeriod(null);
+      setLoadingPeriod((cur) => (cur === p ? null : cur));
     }
   };
 
@@ -87,29 +87,34 @@ export const QiChartBlock: React.FC<{
           {payload.ticker} · {payload.period} PRICE CHART
         </span>
         <div className="flex items-center gap-1.5">
-          {PERIODS.map((p) => (
-            <button
-              key={p}
-              type="button"
-              disabled={Boolean(loadingPeriod)}
-              aria-pressed={payload.period === p}
-              onClick={() => handlePeriod(p)}
-              className={`px-1.5 py-0.5 rounded border text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                payload.period === p
-                  ? 'bg-[#00ff00] text-black border-[#00ff00] font-extrabold'
-                  : 'border-[#333] text-zinc-400 hover:text-white'
-              }`}
-            >
-              {p}
-            </button>
-          ))}
+          {PERIODS.map((p) => {
+            const isActive = (loadingPeriod ?? payload.period) === p;
+            return (
+              <button
+                key={p}
+                type="button"
+                disabled={Boolean(loadingPeriod)}
+                aria-pressed={isActive}
+                onClick={() => handlePeriod(p)}
+                className={`px-1.5 py-0.5 rounded border text-xs font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                  isActive
+                    ? 'bg-[#00ff00] text-black border-[#00ff00] font-extrabold'
+                    : 'border-[#333] text-zinc-400 hover:text-white'
+                }`}
+              >
+                {p}
+              </button>
+            );
+          })}
           <button
             type="button"
             disabled={Boolean(loadingPeriod)}
+            title={`Run GP ${payload.ticker} in the terminal`}
+            aria-label={`Run GP ${payload.ticker} in the terminal`}
             onClick={() => onOpenInGp(payload.ticker)}
             className="ml-1 px-2 py-0.5 rounded border border-[#3498db]/50 text-[#3498db] hover:border-[#3498db] text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            OPEN IN GP
+            GP {payload.ticker}
           </button>
         </div>
       </div>

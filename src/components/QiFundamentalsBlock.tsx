@@ -55,10 +55,12 @@ export const QiFundamentalsBlock: React.FC<{
           <button
             type="button"
             disabled={loading}
+            title={`Run FND ${payload.ticker} in the terminal`}
+            aria-label={`Run FND ${payload.ticker} in the terminal`}
             onClick={() => onOpenInFnd(payload.ticker)}
             className="px-2 py-0.5 rounded text-xs font-bold uppercase border border-[#333] bg-black text-zinc-300 hover:text-white hover:border-[#ff9900] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            OPEN IN FND
+            FND {payload.ticker}
           </button>
         </div>
       </div>

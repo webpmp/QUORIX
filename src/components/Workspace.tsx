@@ -116,6 +116,7 @@ interface WorkspaceProps {
   onRefreshEconomics?: () => void;
   onRefreshCurrencies?: () => void;
   onExecuteCommand: (cmd: string) => void;
+  onRunTerminalCommand?: (cmd: string) => void;
   onSelectScreen?: (screenCode: string) => void;
   onSelectTicker?: (ticker: string) => void;
   onFilterNewsTicker?: (ticker: string) => void;
@@ -358,6 +359,7 @@ export default function Workspace({
   onRefreshEconomics,
   onRefreshCurrencies,
   onExecuteCommand,
+  onRunTerminalCommand,
   onSelectScreen,
   onSelectTicker,
   onFilterNewsTicker,
@@ -410,24 +412,48 @@ export default function Workspace({
   const qiStatusQueueRef = useRef<{ current: string; lastShownAt: number }>({ current: 'STARTING', lastShownAt: 0 });
   const chartSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
   const fndSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
+  const chartPeriodCacheRef = useRef<Map<string, QiChartPayload>>(new Map());
 
   const makeChartPeriodHandler = (targetMsg: any) => async (sym: string, period: QiChartPeriod) => {
     const seq = (chartSwitchSeqRef.current.get(targetMsg) ?? 0) + 1;
     chartSwitchSeqRef.current.set(targetMsg, seq);
+
+    // Seed cache with the initial payload if not yet cached
+    const initialPayload = targetMsg?.payload as QiChartPayload | undefined;
+    if (initialPayload?.type === 'chart' && initialPayload.series?.length >= 2) {
+      const initKey = `${initialPayload.ticker}:${initialPayload.period}`;
+      if (!chartPeriodCacheRef.current.has(initKey)) {
+        chartPeriodCacheRef.current.set(initKey, initialPayload);
+      }
+    }
+
+    const cacheKey = `${sym}:${period}`;
+    const cached = chartPeriodCacheRef.current.get(cacheKey);
+    if (cached) {
+      if (chartSwitchSeqRef.current.get(targetMsg) !== seq) return;
+      setMessages((prev) =>
+        prev.map((m) => (m === targetMsg ? { ...m, text: cached.caption, payload: cached } : m))
+      );
+      return;
+    }
+
     const res = await fetch(`/api/market/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(period)}`);
-    if (!res.ok) throw new Error(`Couldn't load ${period} chart (${res.status}).`);
+    if (!res.ok) {
+      throw new Error(`Couldn't load ${period} chart for ${sym} (${res.status}).`);
+    }
     const json = await res.json();
-    const raw: any[] = Array.isArray(json?.data) ? json.data : [];
-    const series = raw
+    const raw: any[] = Array.isArray(json?.history) ? json.history : Array.isArray(json?.data) ? json.data : [];
+    const sorted = [...raw].sort((a, b) => (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0));
+    const series = sorted
       .map((p) => ({
-        time: typeof p.time === 'string' ? p.time : new Date((p.time || 0) * 1000).toISOString(),
+        time: typeof p.time === 'string' ? p.time : new Date((Number(p.timestamp) || 0) * 1000).toISOString(),
         close: Number(p.close),
         high: typeof p.high === 'number' ? p.high : undefined,
         low: typeof p.low === 'number' ? p.low : undefined,
       }))
       .filter((p) => Number.isFinite(p.close));
     if (series.length < 2) {
-      throw new Error(period === '1D' ? `No intraday data for ${sym}.` : `Insufficient ${period} data for ${sym}.`);
+      throw new Error(period === '1D' ? `No intraday data for ${sym} right now.` : `No ${period} data for ${sym} right now.`);
     }
     if (chartSwitchSeqRef.current.get(targetMsg) !== seq) return;
     const first = series[0].close;
@@ -436,24 +462,18 @@ export default function Workspace({
     const periodHigh = Math.max(...series.map((p) => p.high ?? p.close));
     const periodLow = Math.min(...series.map((p) => p.low ?? p.close));
     const caption = `${sym} ${period}: $${first.toFixed(2)} -> $${last.toFixed(2)} (${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%), High $${periodHigh.toFixed(2)}, Low $${periodLow.toFixed(2)}`;
+    const nextPayload: QiChartPayload = {
+      type: 'chart',
+      ticker: sym,
+      period,
+      periodNote: undefined,
+      series,
+      caption,
+      source: 'YAHOO',
+    };
+    chartPeriodCacheRef.current.set(cacheKey, nextPayload);
     setMessages((prev) =>
-      prev.map((m) => {
-        if (m !== targetMsg) return m;
-        const prevPayload = m.payload as QiChartPayload | undefined;
-        return {
-          ...m,
-          text: caption,
-          payload: {
-            ...(prevPayload || { type: 'chart', ticker: sym, source: 'YAHOO' }),
-            type: 'chart',
-            ticker: sym,
-            period,
-            periodNote: undefined,
-            series,
-            caption,
-          } satisfies QiChartPayload,
-        };
-      })
+      prev.map((m) => (m === targetMsg ? { ...m, text: caption, payload: nextPayload } : m))
     );
   };
 
@@ -4354,9 +4374,9 @@ export default function Workspace({
               createdAt: entry.message.createdAt || '',
             }}
             onChangeChartPeriod={makeChartPeriodHandler(entry.message)}
-            onOpenInGp={(sym) => onExecuteCommand(`GP ${sym}`)}
+            onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
             onChangeFundamentalsPeriod={makeFundamentalsPeriodHandler(entry.message)}
-            onOpenInFnd={(sym) => onExecuteCommand(`FND ${sym}`)}
+            onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
             onRefreshNews={async (q) => {
               try {
                 const res = await fetch('/api/terminal/analyze', {
@@ -4419,9 +4439,9 @@ export default function Workspace({
           pendingStatus={entry.isPending ? qiPendingStatus : undefined}
           traceSteps={entry.isPending ? qiTraceSteps : undefined}
           onChangeChartPeriod={entry.answer ? makeChartPeriodHandler(entry.answer) : async () => {}}
-          onOpenInGp={(sym) => onExecuteCommand(`GP ${sym}`)}
+          onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
           onChangeFundamentalsPeriod={entry.answer ? makeFundamentalsPeriodHandler(entry.answer) : async () => {}}
-          onOpenInFnd={(sym) => onExecuteCommand(`FND ${sym}`)}
+          onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
           onRefreshNews={async (q) => {
             try {
               const res = await fetch('/api/terminal/analyze', {

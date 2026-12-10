@@ -132,7 +132,8 @@ test('QiFundamentalsBlock renders FND card in compact read-only mode (no EXPAND 
 
   assert.equal(html.includes('AMD · FUNDAMENTALS (ANNUAL)'), true);
   assert.equal(html.includes('Revenue &amp; Earnings Trends'), true);
-  assert.equal(html.includes('OPEN IN FND'), true);
+  assert.equal(html.includes('FND AMD'), true);
+  assert.equal(html.includes('Run FND AMD in the terminal'), true);
   assert.equal(html.includes('EXPAND'), false);
   assert.equal(html.includes('AMD revenue FY2024: $25.8B'), true);
   assert.equal(html.includes('Model details:'), false);

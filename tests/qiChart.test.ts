@@ -69,7 +69,8 @@ test('QiChartBlock renders compact SVG chart, period buttons, OPEN IN GP, and ca
   assert.equal(html.includes('<polyline'), true);
   assert.equal(html.includes('>1W<'), true);
   assert.equal(html.includes('>5D<'), false);
-  assert.equal(html.includes('OPEN IN GP'), true);
+  assert.equal(html.includes('GP AMD'), true);
+  assert.equal(html.includes('Run GP AMD in the terminal'), true);
   assert.equal(html.includes('AMD 1M: $140.00 -&gt; $152.00'), true);
   assert.equal(html.includes('Data sources:'), false); // chart block renders SourcesSection, no model icon
   assert.equal(html.includes('Model details:'), false);
