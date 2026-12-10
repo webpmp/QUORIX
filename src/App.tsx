@@ -86,6 +86,7 @@ export default function App() {
   const [fredMacroMetrics, setFredMacroMetrics] = useState<FredMacroMetric[]>([]);
   const [fredReleases, setFredReleases] = useState<FredReleaseDate[]>([]);
   const [selectedTicker, setSelectedTicker] = useState<string>('AAPL');
+  const [hasResearchedTicker, setHasResearchedTicker] = useState<boolean>(false);
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
   const [selectedEcoCategory, setSelectedEcoCategory] = useState<string | null>(null);
   const [newsHubFilterTickers, setNewsHubFilterTickers] = useState<string[]>([]);
@@ -415,6 +416,7 @@ export default function App() {
       } else if (parsed.screen === 'INST') {
         // User explicitly submitted bare INST without a ticker: clear selectedTicker so it is not restored
         setSelectedTicker('');
+        setHasResearchedTicker(false);
         lastPrefilledCommandRef.current = 'INST';
         setCurrentCommand('INST');
       } else if (
@@ -432,6 +434,7 @@ export default function App() {
         }
         // User explicitly submitted bare screen command without a ticker: clear selectedTicker
         setSelectedTicker('');
+        setHasResearchedTicker(false);
         const prefix = parsed.screen === 'DES' && (parsed.subTab === 'FUNDAMENTALS' || (parsed.screen === 'DES' && activeDesTab === 'FUNDAMENTALS' && parsed.subTab !== 'OVERVIEW')) ? 'FND' : parsed.screen;
         lastPrefilledCommandRef.current = prefix;
         setCurrentCommand(prefix);
@@ -471,6 +474,7 @@ export default function App() {
         setNewsHubFilterTickers(tickersToFilter);
         if (tickersToFilter.length > 0) {
           setSelectedTicker(tickersToFilter[0]);
+          setHasResearchedTicker(true);
         }
         setActiveScreen('NEWS');
         setTickerCommandSubmissionSignal({ id: Date.now(), screen: 'NEWS', ticker });
@@ -497,6 +501,7 @@ export default function App() {
           setActiveDesTab('FUNDAMENTALS');
         }
         setSelectedTicker(ticker);
+        setHasResearchedTicker(true);
         setActiveScreen(targetScreen);
         setTickerCommandSubmissionSignal({ id: Date.now(), screen: targetScreen, ticker });
         if (targetScreen === 'CORR') {
@@ -524,6 +529,7 @@ export default function App() {
             setActiveDesTab('FUNDAMENTALS');
           }
           setSelectedTicker(resolvedSym);
+          setHasResearchedTicker(true);
           setActiveScreen(targetScreen);
           setTickerCommandSubmissionSignal({ id: Date.now(), screen: targetScreen, ticker: resolvedSym });
           if (targetScreen === 'CORR') {
@@ -669,6 +675,7 @@ export default function App() {
       ensureTickerSlot(sym, false);
     }
     setSelectedTicker(sym);
+    setHasResearchedTicker(true);
     fetchLiveQuote(sym, false, true);
     if (!['GP', 'HP', 'DES', 'ANR', 'INST', 'NEWS', 'POLY', 'UA'].includes(activeScreen)) {
       setActiveScreen('GP');
@@ -739,6 +746,7 @@ export default function App() {
         <Workspace
           activeScreen={activeScreen}
           selectedTicker={selectedTicker}
+          hasResearchedTicker={hasResearchedTicker}
           stocks={stocks}
           trackedTickers={trackedTickers}
           onToggleTrackTicker={(sym) => {

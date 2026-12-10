@@ -106,3 +106,62 @@ export function findNextTvVideo(
 
   return null;
 }
+
+export function selectNextChannelQueueVideo(params: {
+  queueVideos: QuorixTvVideo[] | undefined;
+  currentVideo: QuorixTvVideo | null;
+  cycleWatchedIds: Set<string>;
+}): { video: QuorixTvVideo | null; startNewCycle: boolean } {
+  const { queueVideos, currentVideo, cycleWatchedIds } = params;
+  if (!currentVideo || currentVideo.broadcastStatus === 'live') {
+    return { video: null, startNewCycle: false };
+  }
+  if (!queueVideos || queueVideos.length === 0) {
+    return { video: null, startNewCycle: false };
+  }
+
+  const recorded = queueVideos.filter((v) => v.broadcastStatus !== 'live');
+  const live = queueVideos.find((v) => v.broadcastStatus === 'live') ?? null;
+
+  const nextUnplayed = recorded.find(
+    (v) => v.videoId !== currentVideo.videoId && !cycleWatchedIds.has(v.videoId)
+  );
+  if (nextUnplayed) {
+    return { video: nextUnplayed, startNewCycle: false };
+  }
+
+  if (live && live.videoId !== currentVideo.videoId) {
+    return { video: live, startNewCycle: false };
+  }
+
+  const firstNextCycle = recorded.find((v) => v.videoId !== currentVideo.videoId) ?? null;
+  if (firstNextCycle) {
+    return { video: firstNextCycle, startNewCycle: true };
+  }
+
+  return { video: null, startNewCycle: false };
+}
+
+export function hasValidFinancialAssets(
+  assets: Array<{ symbol?: string | null }> | null | undefined
+): boolean {
+  if (!Array.isArray(assets) || assets.length === 0) return false;
+  return assets.some((a) => typeof a?.symbol === 'string' && a.symbol.trim().length > 0);
+}
+
+export function deriveUpNextTvVideoId(params: {
+  isFilteredMode: boolean;
+  filteredVideos: QuorixTvVideo[] | undefined;
+  broadcasters: QuorixTvBroadcasterSection[];
+  currentVideo: QuorixTvVideo | null;
+  watchedVideoIds: Set<string>;
+}): string | null {
+  const { filteredVideos, currentVideo, watchedVideoIds } = params;
+  return (
+    selectNextChannelQueueVideo({
+      queueVideos: filteredVideos,
+      currentVideo,
+      cycleWatchedIds: watchedVideoIds,
+    }).video?.videoId ?? null
+  );
+}

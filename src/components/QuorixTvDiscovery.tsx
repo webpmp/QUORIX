@@ -267,15 +267,19 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                     <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
                       NOW PLAYING
                     </span>
-                  ) : isLive ? (
-                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
-                      LIVE NOW
-                    </span>
-                  ) : null}
-                  {!isLive && playingVideoId !== video.videoId && upNextVideoId === video.videoId && (
-                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
-                      UP NEXT
-                    </span>
+                  ) : (
+                    <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
+                      {upNextVideoId === video.videoId && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                          UP NEXT
+                        </span>
+                      )}
+                      {isLive && (
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                          LIVE NOW
+                        </span>
+                      )}
+                    </div>
                   )}
                   {!isLive &&
                     playingVideoId !== video.videoId &&

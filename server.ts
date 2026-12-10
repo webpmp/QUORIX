@@ -9,6 +9,52 @@ import { loadAuditStore, runQuorixTvLibraryAudit } from "./src/server/quorixTvAu
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import {
+  QI_SYSTEM_INSTRUCTION,
+  normalizeGroundingSources,
+  insertInlineCitations,
+} from "./src/server/qiGrounding";
+import { scoreArticleForTicker } from "./src/utils/gpNewsRelevance";
+import {
+  QiNewsItem,
+  QiNewsPayload,
+  dedupeNewsItems,
+  buildDeterministicNewsSummary,
+} from "./src/utils/qiNewsUtils";
+import {
+  validateNewsSummaryInput,
+  generateNewsSummary,
+} from "./src/server/qiNewsSummary";
+import {
+  GeminiQuotaBreaker,
+  LOCAL_SYSTEM_INSTRUCTION,
+  createGeminiProvider,
+  createLocalProvider,
+  runQiProviderChain,
+} from "./src/server/qiProviders";
+import {
+  buildQiModelsPayload,
+  resolveEffectiveModelConfig,
+} from "./src/server/qiModelRegistry";
+import {
+  buildQiDataPlan,
+  checkNumericGrounding,
+} from "./src/server/qiData";
+import { derivePublisherAndDomain } from "./src/server/qiGrounding";
+
+const qiQuotaBreaker = new GeminiQuotaBreaker(
+  60 * 60 * 1000,
+  process.env.GEMINI_DAILY_REQUEST_BUDGET ? Number(process.env.GEMINI_DAILY_REQUEST_BUDGET) : undefined
+);
+import {
+  MACRO_QUERY_RE,
+  COMPARE_QUERY_RE,
+  NEWS_QUERY_RE,
+  ANR_QUERY_RE,
+  DES_QUERY_RE,
+  isStatusQuery,
+  shouldRouteToNews,
+} from "./src/utils/qiQueryClassifier";
+import {
   filterRotationCandidates,
   parseNewsdataRateLimit,
   type NewsdataRateLimitInfo,
@@ -1130,7 +1176,7 @@ export async function runExistingApiFallback(params: {
   screen?: string;
   ticker?: string;
   fredKey?: string;
-}): Promise<{ output: string; links: Array<{ title: string; url: string }> }> {
+}): Promise<{ output: string; links: Array<{ title: string; url: string }>; payload?: QiNewsPayload }> {
   const { command = "", screen = "", ticker = "", fredKey = "" } = params;
   const cmdLower = command.toLowerCase();
   let tickers = extractTickersFromCommand(command, screen === "DES" || screen === "ANR" ? ticker : undefined);
@@ -1147,29 +1193,23 @@ export async function runExistingApiFallback(params: {
   const nonEquityMacroSymbols = new Set(["GC", "CL", "BZ", "TNX", "SPX", "DJI", "IXIC"]);
   const equityTickers = tickers.filter((t) => !nonEquityMacroSymbols.has(t));
 
-  const isMacroQuery =
-    /\b(fred|macro|cpi|inflation|gdp|unemployment|fed|fomc|rate|rates|treasury|yield|yields|oil|crude|brent|wti|gold|commodity|commodities|fx|currency|currencies|polymarket)\b/i.test(
-      command
-    );
+  const isMacroQuery = MACRO_QUERY_RE.test(command);
 
   const isCompare =
     equityTickers.length >= 2 ||
-    (/\b(compare|vs\.?|versus)\b/i.test(command) && tickers.length >= 2);
+    (COMPARE_QUERY_RE.test(command) && tickers.length >= 2);
 
   const isNewsQuery =
     screen === "NEWS" ||
-    /\b(news|headline|headlines|movers|search the web|latest)\b/i.test(command);
+    NEWS_QUERY_RE.test(command);
 
   const isAnrQuery =
     screen === "ANR" ||
-    /\b(analyst|consensus|rating|ratings|price target|recommendations)\b/i.test(command);
+    ANR_QUERY_RE.test(command);
 
   const isDesQuery =
     screen === "DES" ||
-    (!isMacroQuery &&
-      /\b(describe|description|overview|segment|segments|business|valuation|fundamentals|cash flow|margin|margins|bull|bear|risks|analyze)\b/i.test(
-        command
-      ));
+    (!isMacroQuery && DES_QUERY_RE.test(command));
 
   // 1. Multi-ticker comparison
   if (isCompare && tickers.length >= 2) {
@@ -1268,14 +1308,23 @@ export async function runExistingApiFallback(params: {
     }
   }
 
-  // 4. News / Web Headlines fallback via Yahoo Finance Search News
+  // 4. News / Web Headlines via Yahoo Finance Search News (structured payload)
   if (isNewsQuery) {
-    const searchTopic = tickers.length > 0 ? tickers.join(" ") : command.replace(/\b(latest|news|on|for|search the web|today's|recent)\b/gi, "").trim() || "stock market";
+    const primaryTicker = tickers.length > 0 ? tickers[0].toUpperCase() : undefined;
+    const topic =
+      primaryTicker ||
+      command.replace(/\b(latest|news|on|for|search the web|today's|recent|headlines|headline|movers)\b/gi, "").trim() ||
+      "stock market";
+    const searchTopic = tickers.length > 0 ? tickers.join(" ") : topic;
     const searchRes = await fetchYahooSearch(searchTopic, 3, 8);
     const lines: string[] = [];
     const links: Array<{ title: string; url: string }> = [];
+    const fetchedAt = new Date().toISOString();
+
     lines.push(`LIVE MARKET NEWS DISPATCH — QUERY: "${searchTopic.toUpperCase()}"`);
     lines.push(`${"=".repeat(72)}`);
+
+    const rawItems: QiNewsItem[] = [];
     if (searchRes.news.length === 0) {
       lines.push("No live headlines matched this exact query. Try the NEWS tab for the full multi-source feed.");
     } else {
@@ -1287,10 +1336,50 @@ export async function runExistingApiFallback(params: {
         lines.push(`  ${item.title}`);
         lines.push("");
         if (item.link) links.push({ title: `${item.publisher || "Source"}: ${item.title}`, url: item.link });
+
+        let relevance: QiNewsItem["relevance"] = "general";
+        if (primaryTicker) {
+          const score = scoreArticleForTicker(
+            {
+              title: item.title,
+              source: item.publisher,
+              relatedTickers: item.relatedTickers,
+              url: item.link,
+            },
+            primaryTicker
+          );
+          relevance = score === 1 ? "direct" : score === 2 ? "related" : "general";
+        }
+
+        rawItems.push({
+          headline: item.title || "",
+          publisher: item.publisher || "MarketWire",
+          publishedAt: item.providerPublishTime
+            ? new Date(item.providerPublishTime * 1000).toISOString()
+            : fetchedAt,
+          url: item.link || "",
+          relevance,
+        });
       }
     }
     lines.push(`SOURCE: YAHOO FINANCE LIVE NEWS STREAM`);
-    return { output: lines.join("\n"), links };
+
+    const items = dedupeNewsItems(rawItems);
+    const payload: QiNewsPayload = {
+      type: "news",
+      query: command,
+      ...(primaryTicker ? { ticker: primaryTicker } : {}),
+      topic,
+      fetchedAt,
+      provider: "Yahoo Finance live news stream",
+      summary: {
+        text: buildDeterministicNewsSummary(items, primaryTicker, topic),
+        source: "fallback",
+      },
+      items,
+    };
+
+    return { output: lines.join("\n"), links, payload };
   }
 
   // 5. Macro, Rates, Commodities, Polymarket & General Fallback
@@ -1380,13 +1469,55 @@ export async function runExistingApiFallback(params: {
 }
 
 // REST endpoints
-app.post("/api/terminal/analyze", async (req, res) => {
-  const { command, context, ticker, screen } = req.body;
+app.get("/api/qi/models", async (req, res) => {
   const ai = getAiClient();
+  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+  const payload = await buildQiModelsPayload({
+    aiClient: ai,
+    breaker: qiQuotaBreaker,
+    forceRefresh,
+  });
+  return res.json(payload);
+});
+
+app.post("/api/qi/news-summary", express.json({ limit: "32kb" }), async (req, res) => {
+  const payloadBytes = Buffer.byteLength(JSON.stringify(req.body || {}), "utf8");
+  if (payloadBytes > 32 * 1024) {
+    return res.status(413).json({ error: "Payload too large" });
+  }
+  const parsed = validateNewsSummaryInput(req.body);
+  if (parsed.ok === false) {
+    return res.status(400).json({ error: parsed.error });
+  }
+  const ai = getAiClient();
+  const modelsInfo = await buildQiModelsPayload({ aiClient: ai, breaker: qiQuotaBreaker });
+  const eff = resolveEffectiveModelConfig(req.body?.modelPrefs, modelsInfo.gemini.models, modelsInfo.local.models);
+  const result = await generateNewsSummary(parsed.data, {
+    aiClient: ai,
+    breaker: qiQuotaBreaker,
+    providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+    geminiModel: eff.geminiModel,
+    localModel: eff.localModel,
+  });
+  return res.json(result);
+});
+
+app.post("/api/terminal/analyze", async (req, res) => {
+  const { command, context, ticker, screen, modelPrefs } = req.body;
+  const ai = getAiClient();
+  const hasModelPrefs = modelPrefs && typeof modelPrefs === "object" && Object.keys(modelPrefs).length > 0;
+  const modelsInfo = hasModelPrefs
+    ? await buildQiModelsPayload({ aiClient: ai, breaker: qiQuotaBreaker })
+    : null;
+  const eff = resolveEffectiveModelConfig(
+    modelPrefs,
+    modelsInfo ? (modelsInfo.gemini.allModels || modelsInfo.gemini.models) : [],
+    modelsInfo ? modelsInfo.local.models : []
+  );
 
   // Prompt configuration based on screen type
   let prompt = "";
-  let systemInstruction = "You are a QUORIX Core Intelligence Server. Provide hyper-professional, concise, data-dense financial responses. Use standard monospaced formatting where helpful, with tabulations or lists. Avoid conversational introductory fluff like 'Here is your report'. Start directly with the factual data or table.";
+  let systemInstruction = QI_SYSTEM_INSTRUCTION;
 
   // Inject live FRED US macro snapshot when FRED_API_KEY is available
   let fredContextSummary = "";
@@ -1429,65 +1560,361 @@ app.post("/api/terminal/analyze", async (req, res) => {
     Only provide factual news that fits current market conditions. Use Google Search grounding for real-time headlines.`;
   } else {
     // General terminal prompt or conversation (ASK / HELP)
+    const cmdTickersForCtx = extractTickersFromCommand(command || "", ticker);
+    const includeMacroCtx = MACRO_QUERY_RE.test(command || "");
+    const ctxSnippet =
+      cmdTickersForCtx.length > 0 ? ` Current terminal context: ${JSON.stringify(context || {})}.` : "";
     prompt = `You are interpreting a QUORIX terminal command/query: "${command}".
     If it represents a stock analysis, analyze it in a highly sophisticated financial context.
-    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.
-    Current terminal context: ${JSON.stringify(context || {})}.${fredContextSummary}`;
+    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.${ctxSnippet}${includeMacroCtx ? fredContextSummary : ""}`;
   }
 
-  // Execute with Gemini when configured
-  if (ai) {
+  const startedAt = Date.now();
+  const cmdStr = String(command || "");
+
+  // 0. Deterministic status query (no model call)
+  if (isStatusQuery(cmdStr)) {
+    const localProv = createLocalProvider();
+    const localReachable = await localProv.isAvailable().catch(() => false);
+    const localModelId = (await localProv.getModelId?.().catch(() => null)) || "none";
+    const override = (process.env.QI_PROVIDER || "").trim().toLowerCase();
+    const order = (override === "local" ? "local" : (process.env.QI_PROVIDER_ORDER || "gemini,local"))
+      .split(",")
+      .map((s) => s.trim().toLowerCase());
+    let answeringWith = "deterministic";
+    if (override !== "none") {
+      for (const p of order) {
+        if (p === "gemini" && ai && !qiQuotaBreaker.isOpen()) {
+          answeringWith = "gemini";
+          break;
+        }
+        if (p === "local" && localReachable) {
+          answeringWith = "local";
+          break;
+        }
+      }
+    }
+    const statusMd = [
+      "## QI Provider Status",
+      `- **Answering with:** ${answeringWith}`,
+      `- **Effective mode:** ${eff.mode} (source: ${eff.sources.mode})`,
+      `- **Effective Gemini model:** ${eff.geminiModel} (source: ${eff.sources.geminiModel})`,
+      `- **Effective local model:** ${eff.localModel || localModelId} (source: ${eff.sources.localModel})`,
+      `- **Effective grounding:** ${eff.grounding} (source: ${eff.sources.grounding})`,
+      `- **QI_PROVIDER_ORDER:** ${eff.order}`,
+      `- **Gemini key configured:** ${ai ? "yes" : "no"}`,
+      `- **Gemini breaker:** ${qiQuotaBreaker.getStatus()}`,
+      `- **Gemini grounding:** ${qiQuotaBreaker.getGroundingStatus(eff.geminiModel)}`,
+      `- **Last Gemini outcome:** ${qiQuotaBreaker.getLastOutcome()}`,
+      `- **Local server reachable:** ${localReachable ? "yes" : "no"}`,
+    ].join("\n");
+    console.log(`[QI ANALYZE] route=status provider=deterministic fallbacks=none breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`);
+    return res.json({
+      success: true,
+      output: statusMd,
+      format: "markdown",
+      links: [],
+      headlines: [],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // 1. Route news queries (with routing guard) directly to Yahoo Finance structured news payload
+  const isDirectNewsQuery = shouldRouteToNews(cmdStr, screen);
+  if (isDirectNewsQuery) {
     try {
-      const config: any = {
-        systemInstruction,
-      };
-
-      // Enable Google Search grounding for REAL-TIME market news
-      if (screen === "NEWS" || command?.toLowerCase().includes("news") || command?.toLowerCase().includes("web")) {
-        config.tools = [{ googleSearch: {} }];
-      }
-
-      const response = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents: prompt,
-        config,
-      });
-
-      const text = response.text || "NO DATA RETURNED FROM SYSTEM CORE";
-      
-      // Get grounding metadata if present and return it
-      const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || null;
-      let links: Array<{ title: string; url: string }> = [];
-      if (chunks) {
-        links = chunks
-          .filter((c: any) => c.web?.uri)
-          .map((c: any) => ({
-            title: c.web.title || "Source",
-            url: c.web.uri,
-          }));
-      }
-
+      const liveNews = await runExistingApiFallback({ command: cmdStr, ticker, screen });
+      console.log(`[QI ANALYZE] route=news provider=yahoo fallbacks=none breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`);
       return res.json({
         success: true,
-        output: text,
-        links,
+        output: liveNews.output,
+        format: "plain",
+        links: liveNews.links,
+        payload: liveNews.payload,
         headlines: [],
-        modelUsed: "gemini-4-hydrogen",
+        provider: "fallback",
+        grounded: false,
+        modelUsed: "yahoo-finance-news",
         timestamp: new Date().toISOString(),
       });
-    } catch (err: any) {
-      const errMsg = err?.message || String(err);
-      const isKeyError =
-        errMsg.includes("API key not valid") ||
-        errMsg.includes("API_KEY_INVALID") ||
-        err?.status === 400 ||
-        err?.status === 403;
-      if (isKeyError) {
-        aiClient = null;
-        aiClientKey = "";
-      }
-      console.log(`Gemini unavailable (${err?.status || "error"}); falling back to existing live APIs.`);
+    } catch (err) {
+      console.error("[QI NEWS] Direct news fetch failed:", err);
     }
+  }
+
+  // 1b. DES and ANR screens: default to Yahoo Finance first (fast deterministic report)
+  if (screen === "DES" || screen === "ANR") {
+    try {
+      const fallback = await runExistingApiFallback({
+        command: cmdStr || ticker || "",
+        screen,
+        ticker,
+        fredKey,
+      });
+      console.log(
+        `[QI ANALYZE] route=${screen.toLowerCase()} provider=yahoo fallbacks=none breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: fallback.output,
+        format: "plain",
+        links: fallback.links,
+        headlines: (fallback as any).headlines || [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error(`[${screen}] Yahoo Finance fallback failed:`, err);
+    }
+  }
+
+  // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
+  const cmdTickers = extractTickersFromCommand(cmdStr, ticker);
+  const dataPlan = buildQiDataPlan(cmdStr, cmdTickers, screen);
+  const hasTickerOrDataIntent = dataPlan.length > 0;
+  const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
+
+  const dataProviders: string[] = [];
+  if (dataPlan.includes("macro") || (MACRO_QUERY_RE.test(cmdStr) && fredContextSummary)) {
+    dataProviders.push("FRED");
+  }
+  if (
+    dataPlan.includes("quote") ||
+    dataPlan.includes("overview") ||
+    dataPlan.includes("earnings") ||
+    dataPlan.includes("analyst")
+  ) {
+    dataProviders.push("YAHOO");
+  }
+
+  let localPrompt = `User query: "${cmdStr}"${cmdTickers.length > 0 ? `\nCurrent terminal context: ${JSON.stringify(context || {})}` : ""}`;
+  let localSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
+
+  const needsLocalContext =
+    hasTickerOrDataIntent &&
+    screen !== "DES" &&
+    screen !== "ANR" &&
+    (eff.mode === "local" || !ai || qiQuotaBreaker.isOpen(eff.geminiModel));
+
+  if (needsLocalContext) {
+    try {
+      const ctxData = await runExistingApiFallback({
+        command: cmdStr || ticker || "",
+        screen,
+        ticker,
+        fredKey,
+      });
+      if (ctxData?.output) {
+        const asOfDate = new Date().toISOString().slice(0, 10);
+        const relabeledOutput = ctxData.output
+          .replace(/Fed Target:/gi, "Fed funds target rate (upper bound):")
+          .replace(/CPI YoY:/gi, "CPI inflation, year over year:");
+        localPrompt += `\n\nProvided terminal data (as of ${asOfDate}; use only these facts):\n${relabeledOutput.slice(0, 3500)}`;
+      }
+      if (Array.isArray(ctxData?.links) && ctxData.links.length > 0) {
+        const FRED_SERIES_MAP: Array<[RegExp, string, string]> = [
+          [/\bCPI\b/i, "CPIAUCSL", "FRED CPIAUCSL"],
+          [/\b10Y\b|\b10-Year\b/i, "DGS10", "FRED DGS10"],
+          [/\b2Y\b|\b2-Year\b/i, "DGS2", "FRED DGS2"],
+          [/\b10Y-2Y\b|\bT10Y2Y\b/i, "T10Y2Y", "FRED T10Y2Y"],
+          [/\bFed\s*Target\b/i, "DFEDTARU", "FRED DFEDTARU"],
+          [/\bFed\s*Funds\b|\bEffective\b/i, "FEDFUNDS", "FRED FEDFUNDS"],
+          [/\bMortgage\b/i, "MORTGAGE30US", "FRED MORTGAGE30US"],
+          [/\bGDP\b/i, "GDP", "FRED GDP"],
+          [/\bUnemployment\b/i, "UNRATE", "FRED UNRATE"],
+        ];
+        const expandedLinks: Array<{ title: string; url: string }> = [];
+        for (const l of ctxData.links) {
+          if (l.url === "https://fred.stlouisfed.org/" || l.url === "https://fred.stlouisfed.org") {
+            const matched = FRED_SERIES_MAP.filter(([re]) => re.test(cmdStr) || re.test(ctxData.output || ""));
+            if (matched.length > 0) {
+              for (const [, seriesId, label] of matched) {
+                expandedLinks.push({
+                  title: label,
+                  url: `https://fred.stlouisfed.org/series/${seriesId}`,
+                });
+              }
+              continue;
+            }
+          }
+          expandedLinks.push(l);
+        }
+        localSources = expandedLinks.slice(0, 8).map((l) => {
+          const { publisher, domain } = derivePublisherAndDomain(l.url, l.title);
+          return { title: l.title || publisher, publisher: l.title || publisher, domain, url: l.url };
+        });
+        localPrompt +=
+          "\n\nNumbered sources (cite as [n] when referencing):\n" +
+          localSources.map((s, idx) => `[${idx + 1}] ${s.publisher}`).join("\n");
+      }
+    } catch {
+      // ignore context pre-fetch errors
+    }
+  }
+
+  let { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
+    providers: {
+      gemini: ai ? createGeminiProvider(ai) : undefined,
+      local: screen === "DES" || screen === "ANR" ? undefined : createLocalProvider(),
+    },
+    breaker: qiQuotaBreaker,
+    providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+    providerOrder: eff.order,
+    groundingSetting: eff.grounding,
+    geminiModel: eff.geminiModel,
+    localModel: eff.localModel,
+    wantGrounding,
+    geminiSystem: systemInstruction,
+    localSystem: LOCAL_SYSTEM_INSTRUCTION,
+    geminiPrompt: prompt,
+    localPrompt,
+    localSources,
+  });
+
+  // Open-question ladder fallback when grounding was unavailable/failed:
+  // (b) try Yahoo news retrieval as numbered sources, else (c) model knowledge without grounding
+  if (!chainRes && dataPlan.length === 0 && eff.mode !== "none") {
+    let openNewsSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
+    let openPrompt = prompt;
+    try {
+      const newsRes = await fetchYahooSearch(cmdStr, 0, 5);
+      if (Array.isArray(newsRes?.news) && newsRes.news.length > 0) {
+        openNewsSources = newsRes.news
+          .filter((n: any) => n?.link)
+          .slice(0, 5)
+          .map((n: any) => {
+            const { publisher, domain } = derivePublisherAndDomain(n.link, n.publisher);
+            return { title: n.title || publisher, publisher, domain, url: n.link };
+          });
+        if (openNewsSources.length > 0) {
+          openPrompt =
+            `Answer "${cmdStr}" using ONLY these retrieved headlines (cite as [n]; say plainly what they do not cover):\n` +
+            openNewsSources.map((s, idx) => `[${idx + 1}] ${s.publisher}: ${s.title}`).join("\n");
+        }
+      }
+    } catch {
+      // ignore news retrieval errors
+    }
+
+    const ladderRes = await runQiProviderChain({
+      providers: {
+        gemini: ai ? createGeminiProvider(ai) : undefined,
+        local: createLocalProvider(),
+      },
+      breaker: qiQuotaBreaker,
+      providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+      providerOrder: eff.order,
+      groundingSetting: "off",
+      geminiModel: eff.geminiModel,
+      localModel: eff.localModel,
+      wantGrounding: false,
+      geminiSystem: systemInstruction,
+      localSystem: LOCAL_SYSTEM_INSTRUCTION,
+      geminiPrompt: openPrompt,
+      localPrompt: openPrompt,
+      localSources: openNewsSources,
+    });
+    console.log(
+      `[QI LADDER] step=open-ungrounded provider=${ladderRes.result?.providerId || "none"} result=${ladderRes.result ? "ok" : "failed"}`
+    );
+    if (ladderRes.result) {
+      chainRes = {
+        ...ladderRes.result,
+        sources: openNewsSources.length > 0 ? openNewsSources : ladderRes.result.sources,
+        grounded: openNewsSources.length > 0,
+      };
+      limitReached = ladderRes.limitReached;
+      geminiUnavailable = ladderRes.geminiUnavailable;
+    }
+  }
+
+  if (chainRes) {
+    // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
+    if (needsLocalContext && dataPlan.length > 0 && localPrompt) {
+      const numCheck = checkNumericGrounding(chainRes.text, localPrompt);
+      if (!numCheck.ok) {
+        console.log(
+          `[QI ANALYZE] route=data-fallback-grounding reason=numeric-check-failed (${numCheck.grounded}/${numCheck.total} < ${numCheck.threshold}) plan=${dataPlan.join(",")} provider=fallback model=${chainRes.modelId || "unknown"} tier=0 elapsed=${Date.now() - startedAt}ms`
+        );
+        const fallback = await runExistingApiFallback({
+          command: cmdStr || ticker || "",
+          screen,
+          ticker,
+          fredKey,
+        });
+        return res.json({
+          success: true,
+          output: fallback.output,
+          format: "plain",
+          links: fallback.links,
+          headlines: (fallback as any).headlines || [],
+          provider: "fallback",
+          grounded: false,
+          limitReached,
+          geminiUnavailable,
+          timestamp: new Date().toISOString(),
+        });
+      }
+    }
+
+    const tier = dataPlan.length > 0 ? (chainRes.providerId === "gemini" ? 1 : 2) : 3;
+    console.log(
+      `[QI ANALYZE] route=ai plan=${dataPlan.join(",") || "none"} provider=${chainRes.providerId} model=${chainRes.modelId || "unknown"} tier=${tier} fallbacks=${limitReached ? "gemini-limit" : "none"} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+    );
+    return res.json({
+      success: true,
+      output: chainRes.text,
+      format: "markdown",
+      links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
+      headlines: [],
+      provider: chainRes.providerId,
+      modelId: chainRes.modelId,
+      dataProviders,
+      grounded: chainRes.grounded,
+      limitReached,
+      geminiUnavailable,
+      modelUsed: chainRes.modelId || (chainRes.providerId === "gemini" ? eff.geminiModel : "local-llm"),
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // 3. Deterministic fallback (only for data-intent queries; short message otherwise)
+  if (!hasTickerOrDataIntent) {
+    let outputMsg: string;
+    let reason: string;
+    if (eff.mode === "none") {
+      reason = "mode=none";
+      outputMsg = "AI answers are turned off. Use the MODEL switcher in the header to enable Gemini or Local.";
+    } else {
+      const tried: string[] = [];
+      if (eff.mode === "auto" || eff.mode === "gemini") {
+        tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus(eff.geminiModel) : "not configured"})`);
+      }
+      if (eff.mode === "auto" || eff.mode === "local") {
+        tried.push("Local (unreachable)");
+      }
+      reason = tried.join("; ");
+      outputMsg = `No AI model is available right now (tried: ${reason}). Try a command such as DES NVDA or check your provider settings.`;
+    }
+    console.log(
+      `[QI ANALYZE] route=catchall provider=fallback fallbacks=${reason} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+    );
+    return res.json({
+      success: true,
+      output: outputMsg,
+      format: "plain",
+      links: [],
+      headlines: [],
+      provider: "fallback",
+      grounded: false,
+      limitReached,
+      geminiUnavailable,
+      noModelAvailable: true,
+      timestamp: new Date().toISOString(),
+    });
   }
 
   // Fallback to existing live APIs (Yahoo Finance fundamentals/charts/search, FRED macro, Polymarket)
@@ -1498,11 +1925,19 @@ app.post("/api/terminal/analyze", async (req, res) => {
       ticker,
       fredKey,
     });
+    console.log(
+      `[QI ANALYZE] route=data-fallback provider=fallback fallbacks=${limitReached ? "gemini-limit" : geminiUnavailable ? "gemini-unavailable" : "none"} outcome=${qiQuotaBreaker.getLastOutcome()} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
+    );
     return res.json({
       success: true,
       output: fallback.output,
+      format: "plain",
       links: fallback.links,
       headlines: (fallback as any).headlines || [],
+      provider: "fallback",
+      grounded: false,
+      limitReached,
+      geminiUnavailable,
       modelUsed: "existing-apis-fallback",
       timestamp: new Date().toISOString(),
     });

@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": [
+    "server.ts",
+    "src/server/**/*.ts",
+    "src/utils/qi*.ts",
+    "src/components/MessageView.tsx",
+    "src/components/QiMarkdown.tsx",
+    "src/components/NewsResponse.tsx",
+    "src/components/ConversationStarters.tsx",
+    "src/components/ModelSwitcher.tsx",
+    "src/components/Workspace.tsx",
+    "tests/serverSmoke.test.ts",
+    "tests/qi*.test.ts",
+    "tests/messageView.test.ts",
+    "tests/conversationStarters.test.ts"
+  ]
+}

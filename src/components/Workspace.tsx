@@ -1,4 +1,8 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { MessageView, QIMessage } from './MessageView';
+import { ConversationStarters, pickStarterContext } from './ConversationStarters';
+import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
+import type { QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
@@ -60,8 +64,10 @@ import { QuorixTvDiscovery } from './QuorixTvDiscovery';
 import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
 import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
 import {
+  deriveUpNextTvVideoId,
   findNextTvVideo,
   isRecentlyPublishedVideo,
+  selectNextChannelQueueVideo,
   type QuorixTvBroadcasterSection,
   type QuorixTvFeedResponse,
   type QuorixTvVideo,
@@ -81,6 +87,7 @@ import { DesOverviewSkeleton, Skeleton } from './Skeleton';
 interface WorkspaceProps {
   activeScreen: string;
   selectedTicker: string;
+  hasResearchedTicker?: boolean;
   stocks: Record<string, StockData>;
   trackedTickers?: string[];
   onToggleTrackTicker?: (ticker: string) => void;
@@ -322,6 +329,7 @@ function getRelatedTickers(title: string, content: string, stocks: Record<string
 export default function Workspace({
   activeScreen,
   selectedTicker,
+  hasResearchedTicker = false,
   stocks,
   trackedTickers = [],
   onToggleTrackTicker,
@@ -373,72 +381,52 @@ export default function Workspace({
   useEffect(() => {
     setReleaseSearch(selectedEcoCategory ? selectedEcoCategory.toUpperCase() : '');
   }, [selectedEcoCategory]);
-  const [bwriteFontIdx, setBwriteFontIdx] = useState<number>(() => {
-    try {
-      const saved = localStorage.getItem('quorix_ask_font_size_idx') || localStorage.getItem('quorix_bwrite_font_size_idx');
-      if (saved !== null) {
-        const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= 0 && parsed <= 5) return parsed;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return 1;
-  });
   const lastProcessedQueryIdRef = useRef<number | null>(null);
   const lastProcessedPrefillIdRef = useRef<number | null>(null);
   const lastPrefillTextRef = useRef<string | null>(askPrefillPrompt?.text || null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const bwriteInputRef = useRef<HTMLInputElement | null>(null);
 
-  const BWRITE_FONT_SCALES = [
-    { label: '10PX', body: 'text-xs', heading: 'text-xs', badge: 'text-xs', input: 'text-xs' },
-    { label: '12PX', body: 'text-xs', heading: 'text-xs', badge: 'text-xs', input: 'text-xs' },
-    { label: '14PX', body: 'text-sm', heading: 'text-xs', badge: 'text-xs', input: 'text-sm' },
-    { label: '16PX', body: 'text-base', heading: 'text-sm', badge: 'text-xs', input: 'text-base' },
-    { label: '18PX', body: 'text-lg', heading: 'text-base', badge: 'text-xs', input: 'text-lg' },
-    { label: '20PX', body: 'text-xl', heading: 'text-lg', badge: 'text-sm', input: 'text-xl' },
-  ] as const;
-  const activeBwriteFont = BWRITE_FONT_SCALES[bwriteFontIdx] || BWRITE_FONT_SCALES[1];
-
-  const renderTextSizeControl = () => (
-    <div className="flex items-center gap-1.5 font-mono select-none shrink-0">
-      <span className="hidden sm:inline-flex items-center text-xs leading-none text-zinc-300 uppercase tracking-wider mr-0.5">
-        TEXT SIZE
-      </span>
-      <button
-        type="button"
-        onClick={() => setBwriteFontIdx((prev) => Math.max(0, prev - 1))}
-        disabled={bwriteFontIdx === 0}
-        title="Decrease text size"
-        aria-label="Decrease text size"
-        className="inline-flex items-center justify-center px-2 py-1 rounded border border-[#333] bg-[#0d0d0d] text-zinc-300 hover:border-[#ff9900] hover:text-[#ff9900] disabled:opacity-35 disabled:hover:border-[#333] disabled:hover:text-zinc-300 disabled:cursor-not-allowed text-xs leading-none font-bold transition-colors cursor-pointer"
-      >
-        A-
-      </button>
-      <span className="inline-flex items-center justify-center text-xs leading-none text-[#ff9900] font-bold min-w-[34px] text-center">
-        {activeBwriteFont.label}
-      </span>
-      <button
-        type="button"
-        onClick={() => setBwriteFontIdx((prev) => Math.min(BWRITE_FONT_SCALES.length - 1, prev + 1))}
-        disabled={bwriteFontIdx === BWRITE_FONT_SCALES.length - 1}
-        title="Increase text size"
-        aria-label="Increase text size"
-        className="inline-flex items-center justify-center px-2 py-1 rounded border border-[#333] bg-[#0d0d0d] text-zinc-300 hover:border-[#ff9900] hover:text-[#ff9900] disabled:opacity-35 disabled:hover:border-[#333] disabled:hover:text-zinc-300 disabled:cursor-not-allowed text-xs leading-none font-bold transition-colors cursor-pointer"
-      >
-        A+
-      </button>
-    </div>
-  );
-
   useEffect(() => {
     try {
-      localStorage.setItem('quorix_ask_font_size_idx', String(bwriteFontIdx));
+      localStorage.removeItem('quorix_ask_font_size_idx');
+      localStorage.removeItem('quorix_bwrite_font_size_idx');
     } catch {
       // ignore storage errors
     }
-  }, [bwriteFontIdx]);
+  }, []);
+
+  const [qiModelPrefs, setQiModelPrefs] = useState<QiModelPrefs>(() => loadQiModelPrefs());
+  const [qiModelsData, setQiModelsData] = useState<QiModelsResponse | null>(null);
+
+  const fetchQiModels = useCallback(async (forceRefresh = false) => {
+    try {
+      const res = await fetch(`/api/qi/models${forceRefresh ? '?refresh=1' : ''}`);
+      if (res.ok) {
+        const data = await res.json();
+        setQiModelsData(data);
+      }
+    } catch {
+      // ignore fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeScreen === 'ASK' || activeScreen === 'BWRITE') {
+      fetchQiModels(false);
+    }
+  }, [activeScreen, fetchQiModels]);
+
+  const starterContext = useMemo(
+    () =>
+      pickStarterContext({
+        selectedTicker,
+        hasResearchedTicker,
+        trackedTickers,
+        stocks,
+      }),
+    [selectedTicker, hasResearchedTicker, trackedTickers, stocks]
+  );
 
   // Screen-specific loading states for server-side AI contents
   const [desData, setDesData] = useState<string>('');
@@ -940,6 +928,7 @@ export default function Workspace({
     }
   });
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
+  const [cycleWatchedByScope, setCycleWatchedByScope] = useState<Record<string, string[]>>({});
   const [watchedTvVideoIds, setWatchedTvVideoIds] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem('quorix_tv_watched_videos');
@@ -1137,18 +1126,44 @@ export default function Workspace({
 
     if (!selectedTvVideo) return;
     markTvVideoWatched(selectedTvVideo.videoId);
-    const next = findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds);
-    if (next) {
-      setSelectedChannelIndex(next.channelIdx);
+    const isFiltered = activeNewsHubFilterTickers.length > 0;
+    const scopeKey = isFiltered
+      ? `filtered:${activeNewsHubFilterTickers.map((t) => t.trim().toUpperCase()).sort().join(',')}`
+      : selectedTvVideo.broadcasterId;
+    const scopeSet = new Set<string>(cycleWatchedByScope[scopeKey] ?? Array.from(watchedTvVideoIds));
+    const playingChannelIdx = quorixTvBroadcasters.findIndex(
+      (b) => b.id === selectedTvVideo.broadcasterId
+    );
+    const queueVideos = isFiltered
+      ? quorixTvBroadcasters
+          .flatMap((b) => b.videos)
+          .filter((v) =>
+            activeNewsHubFilterTickers.some((t) =>
+              `${v.title} ${v.broadcasterName}`.toUpperCase().includes(t.toUpperCase())
+            )
+          )
+      : playingChannelIdx !== -1
+        ? quorixTvBroadcasters[playingChannelIdx].videos
+        : [];
+    const { video: nextVideo, startNewCycle } = selectNextChannelQueueVideo({
+      queueVideos,
+      currentVideo: selectedTvVideo,
+      cycleWatchedIds: scopeSet,
+    });
+    setCycleWatchedByScope((prev) => ({
+      ...prev,
+      [scopeKey]: startNewCycle
+        ? [selectedTvVideo.videoId]
+        : Array.from(new Set([...(prev[scopeKey] ?? Array.from(watchedTvVideoIds)), selectedTvVideo.videoId])),
+    }));
+    if (nextVideo) {
+      const nextChIdx = quorixTvBroadcasters.findIndex((b) => b.id === nextVideo.broadcasterId);
+      if (nextChIdx !== -1) setSelectedChannelIndex(nextChIdx);
       setPlayIntroOnSelect(false);
       setPlayingTvVideoId(null);
-      setSelectedTvVideo(next.video);
+      setSelectedTvVideo(nextVideo);
     }
   };
-  const upNextTvVideoId = React.useMemo(() => {
-    if (!selectedTvVideo) return null;
-    return findNextTvVideo(quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds)?.video.videoId ?? null;
-  }, [quorixTvBroadcasters, selectedTvVideo, watchedTvVideoIds]);
   const [tvCols, setTvCols] = useState<number>(() => {
     if (typeof window === 'undefined') return 4;
     if (window.matchMedia('(min-width: 1024px)').matches) return 4;
@@ -2015,7 +2030,8 @@ export default function Workspace({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           command: trimmed,
-          context: { currentTicker: selectedTicker }
+          context: { currentTicker: selectedTicker },
+          modelPrefs: qiModelPrefs,
         })
       });
       const data = await response.json();
@@ -2025,7 +2041,16 @@ export default function Workspace({
         {
           sender: 'terminal',
           text: data.output || 'NO CORRESPONDING CORE METRICS RETURNED.',
-          links: data.links
+          format: data.format === 'markdown' ? 'markdown' : 'plain',
+          links: data.links,
+          payload: data.payload,
+          provider: data.provider,
+          modelId: data.modelId,
+          dataProviders: data.dataProviders,
+          grounded: data.grounded,
+          limitReached: data.limitReached,
+          geminiUnavailable: data.geminiUnavailable,
+          noModelAvailable: data.noModelAvailable
         }
       ]);
     } catch {
@@ -2574,10 +2599,10 @@ export default function Workspace({
             <div className="flex-1 min-h-0 overflow-x-auto flex flex-col">
               <div className="min-w-[990px] flex-1 min-h-0 flex flex-col">
                 <div className="shrink-0 overflow-y-auto [scrollbar-gutter:stable]">
-                  <table className={`w-full table-fixed text-left ${activeBwriteFont.body} text-[#d4d4d4] border-collapse`}>
+                  <table className={`w-full table-fixed text-left ${'text-[13px]'} text-[#d4d4d4] border-collapse`}>
                     {hpColGroup}
                     <thead className="bg-[#050505]">
-                      <tr className={`border-b border-[#333] text-zinc-300 ${activeBwriteFont.heading} uppercase font-bold`}>
+                      <tr className={`border-b border-[#333] text-zinc-300 ${'text-xs'} uppercase font-bold`}>
                         <th className="py-2.5 pl-2 pr-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">DATE</th>
                         <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">OPEN VALUE</th>
                         <th className="text-right px-3 whitespace-nowrap bg-[#050505] shadow-[inset_0_-1px_0_0_#333]">HIGH VALUE</th>
@@ -2590,7 +2615,7 @@ export default function Workspace({
                   </table>
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]">
-                  <table className={`w-full table-fixed text-left ${activeBwriteFont.body} text-[#d4d4d4] border-collapse`}>
+                  <table className={`w-full table-fixed text-left ${'text-[13px]'} text-[#d4d4d4] border-collapse`}>
                     {hpColGroup}
                     <tbody>
                   {displayBars.length === 0 ? (
@@ -2644,7 +2669,7 @@ export default function Workspace({
                               isDayEarningsDate
                                 ? 'bg-[#ff9900]/12 hover:bg-[#ff9900]/18'
                                 : 'hover:bg-[#111]'
-                            } ${activeBwriteFont.body} font-mono`}
+                            } ${'text-[13px]'} font-mono`}
                           >
                             <td
                               className={`py-2.5 pl-2 pr-3 text-[#3498db] font-bold font-mono whitespace-nowrap${
@@ -2709,7 +2734,7 @@ export default function Workspace({
                                     isEarningsDate
                                       ? 'bg-[#ff9900]/12 hover:bg-[#ff9900]/18'
                                       : 'bg-[#020202] hover:bg-[#111]'
-                                  } ${activeBwriteFont.body} font-mono`}
+                                  } ${'text-[13px]'} font-mono`}
                                 >
                                   <td
                                     title={h.date}
@@ -2896,10 +2921,115 @@ export default function Workspace({
             />
           </div>
 
-          {anrLoading ? (
-            <div className="flex flex-col items-center py-12 space-y-2 text-zinc-300 text-xs">
-              <RefreshCw className="animate-spin text-[#ff9900]" size={20} />
-              <span>COLLECTING BUY/SELL CONSENSUS CHANNELS...</span>
+          {anrLoading && !anrData ? (
+            <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1" aria-busy="true" aria-label="Loading analyst consensus rating">
+              <div className="bg-black border border-[#333] p-4 rounded">
+                <div className="space-y-5 animate-pulse">
+                  {/* A. Recommendation Summary Skeleton */}
+                  <div className="flex flex-col sm:flex-row sm:items-stretch gap-3 w-full sm:w-fit">
+                    <div className="bg-zinc-900/50 border border-[#333] rounded px-4 py-3 flex flex-col justify-center min-w-[180px] gap-2">
+                      <div className="h-2.5 w-24 rounded-xs bg-zinc-800" />
+                      <div className="h-7 w-16 rounded-xs bg-zinc-800" />
+                    </div>
+                    <div className="bg-zinc-900/30 border border-[#2a2a2a] rounded px-4 py-3 flex flex-col justify-center gap-2 min-w-[130px]">
+                      <div className="h-2.5 w-20 rounded-xs bg-zinc-800" />
+                      <div className="h-6 w-10 rounded-xs bg-zinc-800" />
+                    </div>
+                  </div>
+
+                  {/* B. Rating Breakdown Skeleton */}
+                  <div className="space-y-3">
+                    <div className="border-b border-[#2e2e2e] pb-1.5">
+                      <div className="h-3 w-44 rounded-xs bg-zinc-800" />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                      {[0, 1, 2].map((col) => (
+                        <div
+                          key={col}
+                          className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col gap-3"
+                        >
+                          <div className="border-b border-[#2a2a2a] pb-2">
+                            <div className="h-3 w-24 rounded-xs bg-zinc-800" />
+                          </div>
+                          <div className="flex items-baseline gap-2">
+                            <div className="h-5 w-8 rounded-xs bg-zinc-800" />
+                            <div className="h-2.5 w-14 rounded-xs bg-zinc-800/80" />
+                          </div>
+                          <div className="space-y-2">
+                            {[65, 85, 35, 15, 5].map((w, rowIdx) => (
+                              <div key={rowIdx} className="space-y-1">
+                                <div className="flex items-baseline justify-between gap-2">
+                                  <div className="h-2.5 w-20 rounded-xs bg-zinc-800/80" />
+                                  <div className="h-3 w-5 rounded-xs bg-zinc-800" />
+                                </div>
+                                <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
+                                  <div className="h-full bg-zinc-800" style={{ width: `${w}%` }} />
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* C. Key Fundamental Drivers Skeleton (Telemetry Cards) */}
+                  <div className="space-y-2.5">
+                    <div className="border-b border-[#2e2e2e] pb-1.5">
+                      <div className="h-3 w-40 rounded-xs bg-zinc-800" />
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {/* YOY GROWTH */}
+                      <div className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col justify-between gap-2.5">
+                        <div className="h-3 w-20 rounded-xs bg-zinc-800" />
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <div className="h-2.5 w-20 rounded-xs bg-zinc-800/80" />
+                            <div className="h-6 w-20 rounded-xs bg-zinc-800" />
+                          </div>
+                          <div className="border-l border-[#2a2a2a] pl-3 space-y-1.5">
+                            <div className="h-2.5 w-20 rounded-xs bg-zinc-800/80" />
+                            <div className="h-6 w-20 rounded-xs bg-zinc-800" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* MARGIN EFFICIENCY */}
+                      <div className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col justify-between gap-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="h-3 w-28 rounded-xs bg-zinc-800" />
+                          <div className="h-3 w-24 rounded-xs bg-zinc-800" />
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="h-2 w-full rounded-xs bg-zinc-900 overflow-hidden">
+                            <div className="h-full w-3/4 bg-zinc-800" />
+                          </div>
+                          <div className="flex justify-between">
+                            <div className="h-2.5 w-24 rounded-xs bg-zinc-800/80" />
+                            <div className="h-2.5 w-20 rounded-xs bg-zinc-800/80" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* FORWARD P/E */}
+                      <div className="md:col-span-2 p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1.5">
+                          <div className="h-3 w-20 rounded-xs bg-zinc-800" />
+                          <div className="h-6 w-14 rounded-xs bg-zinc-800" />
+                        </div>
+                        <div className="flex-1 max-w-sm space-y-1.5">
+                          <div className="h-2 w-full rounded-xs bg-zinc-800" />
+                          <div className="flex justify-between">
+                            <div className="h-2.5 w-5 rounded-xs bg-zinc-800/80" />
+                            <div className="h-2.5 w-6 rounded-xs bg-zinc-800/80" />
+                            <div className="h-2.5 w-7 rounded-xs bg-zinc-800/80" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           ) : (() => {
             const { title, body } = splitReportTitleAndBody(anrData);
@@ -3087,35 +3217,19 @@ export default function Workspace({
                 ? selectedTvVideo.broadcasterName
                 : 'ALL CHANNELS'
               : activeChannel?.name;
-            const upNextTvVideoId: string | null = (() => {
-              if (!selectedTvVideo || selectedTvVideo.broadcastStatus === 'live') return null;
-              if (isFilteredMode && filteredChannel) {
-                const list = filteredChannel.videos;
-                if (list.length <= 1) return null;
-                const idx = list.findIndex((v) => v.videoId === selectedTvVideo.videoId);
-                const next = list[idx === -1 ? 0 : (idx + 1) % list.length];
-                return next && next.videoId !== selectedTvVideo.videoId ? next.videoId : null;
-              }
-              const playingChannelIdx = quorixTvBroadcasters.findIndex(
-                (b) => b.id === selectedTvVideo.broadcasterId
-              );
-              if (playingChannelIdx === -1) return null;
-              const playingChannel = quorixTvBroadcasters[playingChannelIdx];
-              const currentVideoIdx = playingChannel.videos.findIndex(
-                (v) => v.videoId === selectedTvVideo.videoId
-              );
-              if (currentVideoIdx !== -1 && currentVideoIdx + 1 < playingChannel.videos.length) {
-                return playingChannel.videos[currentVideoIdx + 1].videoId;
-              }
-              for (let offset = 1; offset <= quorixTvBroadcasters.length; offset++) {
-                const idx = (playingChannelIdx + offset) % quorixTvBroadcasters.length;
-                const ch = quorixTvBroadcasters[idx];
-                if (ch && ch.videos.length > 0 && ch.videos[0].videoId !== selectedTvVideo.videoId) {
-                  return ch.videos[0].videoId;
-                }
-              }
-              return null;
-            })();
+            const cycleScopeKey = isFilteredMode
+              ? `filtered:${activeNewsHubFilterTickers.map((t) => t.trim().toUpperCase()).sort().join(',')}`
+              : (filteredChannel?.id ?? selectedTvVideo?.broadcasterId ?? '');
+            const effectiveCycleWatchedIds = new Set<string>(
+              cycleWatchedByScope[cycleScopeKey] ?? Array.from(watchedTvVideoIds)
+            );
+            const upNextTvVideoId = deriveUpNextTvVideoId({
+              isFilteredMode,
+              filteredVideos: filteredChannel?.videos,
+              broadcasters: quorixTvBroadcasters,
+              currentVideo: selectedTvVideo,
+              watchedVideoIds: effectiveCycleWatchedIds,
+            });
 
             const handleSelectChannel = (nextIndex: number) => {
               setSelectedChannelIndex(nextIndex);
@@ -3910,19 +4024,24 @@ export default function Workspace({
             <span className="text-white text-md font-bold uppercase tracking-wider flex items-center">
               QUORIX INTELLIGENCE
             </span>
-            {renderTextSizeControl()}
+            <ModelSwitcher
+              prefs={qiModelPrefs}
+              onChangePrefs={setQiModelPrefs}
+              modelsData={qiModelsData}
+              onRefreshLists={() => fetchQiModels(true)}
+            />
           </div>
 
           {/* Messages window area */}
           <div className="flex-1 p-3 overflow-y-auto space-y-4 bg-black/95">
-            <div className={`w-full rounded border border-[#333] bg-black text-zinc-300 ${activeBwriteFont.body} font-mono shadow-sm text-left overflow-hidden`}>
+            <div className="w-full rounded border border-[#333] bg-black text-zinc-300 text-[13px] font-mono shadow-sm text-left overflow-hidden">
               <button
                 type="button"
                 onClick={() => setExamplesExpanded((prev) => !prev)}
                 className="w-full px-4 py-2.5 flex items-center justify-between hover:bg-[#0c0c0c] transition-colors cursor-pointer select-none"
                 aria-expanded={examplesExpanded}
               >
-                <span className={`${activeBwriteFont.badge} text-zinc-300 font-bold uppercase tracking-wider flex items-center gap-1.5`}>
+                <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
                   {examplesExpanded ? (
                     <ChevronDown size={13} className="text-[#ff9900]" />
                   ) : (
@@ -3930,7 +4049,7 @@ export default function Workspace({
                   )}
                   QI — ASK COMMAND EXAMPLES
                 </span>
-                <span className={`${activeBwriteFont.badge} text-zinc-300 font-bold uppercase tracking-wider`}>
+                <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
                   {examplesExpanded ? 'COLLAPSE' : 'EXPAND'}
                 </span>
               </button>
@@ -3940,7 +4059,7 @@ export default function Workspace({
                   {/* Left Column */}
                   <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
-                      <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
+                      <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2">
                         Company &amp; Stock Deep-Dives
                       </div>
                       <div className="space-y-1">
@@ -3963,7 +4082,7 @@ export default function Workspace({
                     </div>
 
                     <div>
-                      <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
+                      <div className={`text-[#ff9900] font-bold ${'text-xs'} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Stock Comparisons
                       </div>
                       <div className="space-y-1">
@@ -3987,7 +4106,7 @@ export default function Workspace({
                   {/* Right Column */}
                   <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
-                      <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
+                      <div className={`text-[#ff9900] font-bold ${'text-xs'} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Live News &amp; Web-Grounded Queries
                       </div>
                       <div className="space-y-1">
@@ -4009,7 +4128,7 @@ export default function Workspace({
                     </div>
 
                     <div>
-                      <div className={`text-[#ff9900] font-bold ${activeBwriteFont.heading} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
+                      <div className={`text-[#ff9900] font-bold ${'text-xs'} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Macro, Rates &amp; Commodities
                       </div>
                       <div className="space-y-1">
@@ -4034,9 +4153,24 @@ export default function Workspace({
               )}
             </div>
             {(() => {
+              type QiMsgShape = {
+                sender: 'user' | 'terminal';
+                text: string;
+                format?: 'markdown' | 'plain';
+                links?: any[];
+                payload?: any;
+                provider?: 'gemini' | 'local' | 'fallback';
+                modelId?: string;
+                dataProviders?: string[];
+                grounded?: boolean;
+                limitReached?: boolean;
+                geminiUnavailable?: boolean;
+                noModelAvailable?: boolean;
+                createdAt?: string;
+              };
               type DisplayEntry =
-                | { type: 'standalone-terminal'; message: { sender: 'user' | 'terminal'; text: string; links?: any[] } }
-                | { type: 'qa'; question: { text: string }; answer?: { text: string; links?: any[] }; isPending?: boolean };
+                | { type: 'standalone-terminal'; message: QiMsgShape }
+                | { type: 'qa'; question: QiMsgShape; answer?: QiMsgShape; isPending?: boolean };
 
               const entries: DisplayEntry[] = [];
               for (let i = 0; i < messages.length; i++) {
@@ -4074,108 +4208,107 @@ export default function Workspace({
         const hpDiffPaddingClass = 'pl-3 pr-6';
 
         return (
-                    <div
-                      key={idx}
-                      className={`w-full rounded border border-[#333] bg-black text-zinc-300 p-3 ${activeBwriteFont.body} font-mono shadow-sm text-left`}
-                    >
-                      <span className={`${activeBwriteFont.badge} block text-zinc-300 font-bold mb-1 uppercase tracking-wider`}>
-                        QI
-                      </span>
-                      <div className="whitespace-pre-wrap leading-relaxed select-text font-mono">
-                        {entry.message.text}
-                      </div>
-                      {entry.message.links && entry.message.links.length > 0 && (
-                        <div className="mt-3 border-t border-[#111] pt-2">
-                          <span className={`${activeBwriteFont.badge} text-zinc-300 font-bold block mb-1 uppercase tracking-widest`}>GROUNDING SOURCED LINKS:</span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {entry.message.links.map((link: any, lIdx: number) => (
-                              <a
-                                key={lIdx}
-                                href={link.url}
-                                target="_blank"
-                                rel="noreferrer referrer"
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#333] bg-black text-[#3498db] hover:border-[#3498db] ${activeBwriteFont.badge}`}
-                              >
-                                <Search size={8} />
-                                <span>{link.title || 'Source'}</span>
-                              </a>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                }
-
-                const hpColGroup = (
-          <colgroup>
-            <col className="w-[100px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[150px]" />
-          </colgroup>
-        );
-        const hpDiffPaddingClass = 'pl-3 pr-6';
-
-        return (
-                  <div
-                    key={idx}
-                    className={`w-full rounded border border-[#333] overflow-hidden ${activeBwriteFont.body} font-mono shadow-sm text-left`}
-                  >
-                    {/* Client Question (Top) */}
-                    <div className="bg-[#222] text-[#ff9900] p-3 border-b border-[#ff9900]/30">
-                      <span className={`${activeBwriteFont.badge} block text-zinc-300 font-bold mb-1 uppercase tracking-wider`}>
-                        USER
-                      </span>
-                      <div className="whitespace-pre-wrap leading-relaxed select-text font-mono">
-                        {entry.question.text}
-                      </div>
-                    </div>
-
-                    {/* AI Response (Bottom) */}
-                    <div className="bg-black text-zinc-300 p-3">
-                      <span className={`${activeBwriteFont.badge} block text-zinc-300 font-bold mb-1 uppercase tracking-wider`}>
-                        QI
-                      </span>
-                      {entry.isPending ? (
-                        <div className="text-zinc-300 flex items-center space-x-2 py-1">
-                          <RefreshCw className="animate-spin text-[#3498db]" size={12} />
-                          <span>AI TERMINAL ANALYSING SEC &amp; BOND ARBITRAGE FILINGS...</span>
-                        </div>
-                      ) : entry.answer ? (
-                        <>
-                          <div className="whitespace-pre-wrap leading-relaxed select-text font-mono">
-                            {entry.answer.text}
-                          </div>
-                          {entry.answer.links && entry.answer.links.length > 0 && (
-                            <div className="mt-3 border-t border-[#111] pt-2">
-                              <span className={`${activeBwriteFont.badge} text-zinc-300 font-bold block mb-1 uppercase tracking-widest`}>GROUNDING SOURCED LINKS:</span>
-                              <div className="flex flex-wrap gap-1.5">
-                                {entry.answer.links.map((link: any, lIdx: number) => (
-                                  <a
-                                    key={lIdx}
-                                    href={link.url}
-                                    target="_blank"
-                                    rel="noreferrer referrer"
-                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#333] bg-black text-[#3498db] hover:border-[#3498db] ${activeBwriteFont.badge}`}
-                                  >
-                                    <Search size={8} />
-                                    <span>{link.title || 'Source'}</span>
-                                  </a>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
+          <MessageView
+            key={idx}
+            answer={{
+              id: `standalone-${idx}`,
+              role: 'qi',
+              text: entry.message.text,
+              format: entry.message.format,
+              links: entry.message.links,
+              payload: entry.message.payload,
+              provider: entry.message.provider,
+              modelId: entry.message.modelId,
+              dataProviders: entry.message.dataProviders,
+              grounded: entry.message.grounded,
+              limitReached: entry.message.limitReached,
+              geminiUnavailable: entry.message.geminiUnavailable,
+              noModelAvailable: entry.message.noModelAvailable,
+              createdAt: entry.message.createdAt || '',
+            }}
+            onRefreshNews={async (q) => {
+              try {
+                const res = await fetch('/api/terminal/analyze', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ command: q, context: { currentTicker: selectedTicker } }),
+                });
+                if (!res.ok) return false;
+                const d = await res.json();
+                if (!d?.payload || d.payload.type !== 'news') return false;
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m === entry.message
+                      ? { ...m, text: d.output || m.text, links: d.links, payload: d.payload }
+                      : m
+                  )
                 );
+                return true;
+              } catch {
+                return false;
+              }
+            }}
+          />
+        );
+      }
+
+      const questionMsg: QIMessage = {
+        id: `q-${idx}`,
+        role: 'user',
+        text: entry.question.text,
+        createdAt: entry.question.createdAt || '',
+      };
+      const answerMsg: QIMessage | undefined = entry.answer
+        ? {
+            id: `a-${idx}`,
+            role: 'qi',
+            text: entry.answer.text,
+            format: entry.answer.format,
+            links: entry.answer.links,
+            payload: entry.answer.payload,
+            provider: entry.answer.provider,
+            modelId: entry.answer.modelId,
+            dataProviders: entry.answer.dataProviders,
+            grounded: entry.answer.grounded,
+            limitReached: entry.answer.limitReached,
+            geminiUnavailable: entry.answer.geminiUnavailable,
+            noModelAvailable: entry.answer.noModelAvailable,
+            createdAt: entry.answer.createdAt || '',
+          }
+        : undefined;
+
+      return (
+        <MessageView
+          key={idx}
+          question={questionMsg}
+          answer={answerMsg}
+          isPending={entry.isPending}
+          onRefreshNews={async (q) => {
+            try {
+              const res = await fetch('/api/terminal/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: q, context: { currentTicker: selectedTicker } }),
               });
-            })()}
+              if (!res.ok) return false;
+              const d = await res.json();
+              if (!d?.payload || d.payload.type !== 'news') return false;
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m === entry.answer
+                    ? { ...m, text: d.output || m.text, links: d.links, payload: d.payload }
+                    : m
+                )
+              );
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      );
+    });
+  })()}
             <div ref={messagesEndRef} />
           </div>
 
@@ -4189,8 +4322,12 @@ export default function Workspace({
                 lastPrefillTextRef.current = null;
                 setUserInput(e.target.value);
               }}
-              placeholder="Ask QUORIX AI (e.g., Explain inflation logic, summarize oil trends, compare NVDA and AAPL metrics...)"
-              className={`flex-1 bg-black border border-[#333] focus:border-[#3498db] rounded p-2 ${activeBwriteFont.input} font-mono text-[#00ff00] outline-none placeholder-zinc-700`}
+              placeholder={
+                starterContext.currentTicker
+                  ? `Ask QUORIX AI (e.g., Describe ${starterContext.currentTicker}, Latest news on ${starterContext.currentTicker}, Explain inflation logic...)`
+                  : 'Ask QUORIX AI (e.g., Explain inflation logic, summarize crude oil trends, how do Fed rate cuts affect tech stocks?)'
+              }
+              className={`flex-1 bg-black border border-[#333] focus:border-[#3498db] rounded p-2 ${'text-[13px]'} font-mono text-[#00ff00] outline-none placeholder-zinc-700`}
               disabled={isAiLoading}
             />
             <button

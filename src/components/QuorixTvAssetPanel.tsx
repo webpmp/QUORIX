@@ -10,6 +10,7 @@ interface QuorixTvAssetPanelProps {
   message?: string;
   activeMentionSymbol?: string | null;
   isPlaying?: boolean;
+  revealReady?: boolean;
   onSelectAsset: (symbol: string) => void;
 }
 
@@ -211,10 +212,11 @@ const TickerChartTile: React.FC<{
   asset: QuorixTvAsset;
   idx: number;
   animState: 'waiting' | 'animating' | 'done';
+  isRevealed: boolean;
   isActiveMention?: boolean;
   onAnimationComplete: () => void;
   onSelectAsset: (symbol: string) => void;
-}> = ({ videoId, asset, idx, animState, isActiveMention = false, onAnimationComplete, onSelectAsset }) => {
+}> = ({ videoId, asset, animState, isRevealed, isActiveMention = false, onAnimationComplete, onSelectAsset }) => {
   const prevPriceRef = React.useRef<number | null>(asset.price);
   const [tickClass, setTickClass] = React.useState<string>('');
 
@@ -239,20 +241,20 @@ const TickerChartTile: React.FC<{
   const cardStyle: React.CSSProperties =
     direction === 'up'
       ? {
-          animationDelay: `${idx * 250}ms`,
+          opacity: isRevealed ? 1 : 0,
           borderColor: '#14261a',
           background:
             'radial-gradient(120% 110% at 100% 0%, rgba(34,197,94,0.26) 0%, rgba(34,197,94,0.07) 45%, #0b0b0b 80%)',
         }
       : direction === 'down'
       ? {
-          animationDelay: `${idx * 250}ms`,
+          opacity: isRevealed ? 1 : 0,
           borderColor: '#2a1515',
           background:
             'radial-gradient(120% 110% at 100% 100%, rgba(239,68,68,0.28) 0%, rgba(239,68,68,0.08) 45%, #0b0b0b 80%)',
         }
       : {
-          animationDelay: `${idx * 250}ms`,
+          opacity: isRevealed ? 1 : 0,
           borderColor: '#262626',
           background:
             'radial-gradient(120% 110% at 100% 50%, rgba(161,161,170,0.14) 0%, rgba(161,161,170,0.04) 45%, #0b0b0b 80%)',
@@ -275,7 +277,7 @@ const TickerChartTile: React.FC<{
       onClick={() => onSelectAsset(asset.symbol)}
       aria-current={isActiveMention ? 'true' : undefined}
       style={cardStyle}
-      className={`qtv-card-reveal relative w-full aspect-[2.8/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[filter,transform,opacity] duration-300 hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 ${
+      className={`relative w-full aspect-[2.8/1] rounded-[4px] border overflow-hidden text-left cursor-pointer transition-[opacity,filter,transform] duration-[400ms] ease-out motion-reduce:transition-none hover:brightness-110 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-500 ${
         isActiveMention ? 'bg-[#0c1622]/60' : ''
       }`}
     >
@@ -383,8 +385,44 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   message,
   activeMentionSymbol,
   isPlaying = true,
+  revealReady = true,
   onSelectAsset,
 }) => {
+  const [revealedCount, setRevealedCount] = React.useState<number>(0);
+
+  React.useEffect(() => {
+    if (!revealReady || status !== 'ok' || assets.length === 0) {
+      setRevealedCount(0);
+      return;
+    }
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      setRevealedCount(assets.length);
+      return;
+    }
+    setRevealedCount(0);
+    let intervalId: number | null = null;
+    const pauseTimer = window.setTimeout(() => {
+      setRevealedCount(1);
+      if (assets.length <= 1) return;
+      intervalId = window.setInterval(() => {
+        setRevealedCount((prev) => {
+          if (prev >= assets.length) {
+            if (intervalId !== null) window.clearInterval(intervalId);
+            return prev;
+          }
+          return prev + 1;
+        });
+      }, 750);
+    }, 750);
+
+    return () => {
+      window.clearTimeout(pauseTimer);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [revealReady, status, assets.length, videoId]);
   const lastRenderedKeyRef = React.useRef<Map<string, string>>(new Map());
   const pendingQueueRef = React.useRef<Set<string>>(new Set());
   const [activeSymbol, setActiveSymbol] = React.useState<string | null>(null);
@@ -640,7 +678,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
               key={`${videoId}:${asset.symbol}`}
               videoId={videoId}
               asset={asset}
-              idx={idx}
+              isRevealed={idx < revealedCount}
               animState={
                 activeSymbol === asset.symbol
                   ? 'animating'

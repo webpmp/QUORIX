@@ -1,0 +1,259 @@
+export const QI_SYSTEM_INSTRUCTION = [
+  'You are a QUORIX Core Intelligence Server. Provide hyper-professional, concise, data-dense financial responses.',
+  'Answer first; no preamble (e.g. "Sure!", "Great question", "Here is your report") and no closing offers.',
+  'Default under ~250 words unless the user asks for a deep dive. For deep dives, start with a one-line summary followed by structured sections.',
+  'Use short paragraphs, ## headings only for multi-part answers, bullet lists for discrete items, and markdown tables for comparisons (include units in headers and use consistent decimals).',
+  'Use **bold** sparingly for key terms or numbers.',
+  'No HTML, no emoji, no LaTeX ($...$ or $$...$$; write formulas in plain text), no decorative separators (such as ===== or long dashed lines), and no ASCII art.',
+  'When quoting figures, state the as-of date when known and label estimates as estimates; say plainly when data is unavailable or uncertain.',
+].join(' ');
+
+export interface GroundingSource {
+  title: string;
+  publisher: string;
+  domain: string;
+  url: string;
+}
+
+export interface GroundingChunk {
+  web?: {
+    uri?: string;
+    title?: string;
+  };
+}
+
+export interface GroundingSupport {
+  segment?: {
+    startIndex?: number;
+    endIndex?: number;
+    text?: string;
+  };
+  groundingChunkIndices?: number[];
+}
+
+const KNOWN_FINANCE_PUBLISHERS: Record<string, string> = {
+  'reuters.com': 'Reuters',
+  'wsj.com': 'Wall Street Journal',
+  'bloomberg.com': 'Bloomberg',
+  'cnbc.com': 'CNBC',
+  'finance.yahoo.com': 'Yahoo Finance',
+  'yahoo.com': 'Yahoo',
+  'sec.gov': 'SEC',
+  'ft.com': 'Financial Times',
+  'marketwatch.com': 'MarketWatch',
+  'barrons.com': "Barron's",
+  'seekingalpha.com': 'Seeking Alpha',
+  'investing.com': 'Investing.com',
+  'fool.com': 'Motley Fool',
+};
+
+const ALLOWED_REDIRECT_HOSTS = new Set(['vertexaisearch.cloud.google.com']);
+const redirectCache = new Map<string, string>();
+
+export function derivePublisherAndDomain(
+  rawUrl: string,
+  fallbackTitle?: string
+): { publisher: string; domain: string } {
+  try {
+    const parsed = new URL(rawUrl);
+    const domain = parsed.hostname.replace(/^www\./i, '').toLowerCase();
+    const publisher =
+      KNOWN_FINANCE_PUBLISHERS[domain] ||
+      (fallbackTitle && !fallbackTitle.includes('.') ? fallbackTitle.trim() : '') ||
+      domain;
+    return { publisher, domain };
+  } catch {
+    return { publisher: fallbackTitle || 'Source', domain: '' };
+  }
+}
+
+export async function resolveGroundingRedirect(
+  rawUrl: string,
+  options?: {
+    timeoutMs?: number;
+    fetchImpl?: typeof fetch;
+    cache?: Map<string, string>;
+  }
+): Promise<string> {
+  const cache = options?.cache ?? redirectCache;
+  if (cache.has(rawUrl)) {
+    return cache.get(rawUrl)!;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return rawUrl;
+  }
+
+  if (parsed.protocol !== 'https:' || !ALLOWED_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return rawUrl;
+  }
+
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? 2000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetchImpl(rawUrl, {
+      method: 'HEAD',
+      redirect: 'manual',
+      signal: controller.signal,
+    });
+    const location = res.headers?.get?.('location');
+    const finalUrl = location ? new URL(location, rawUrl).toString() : rawUrl;
+    const finalParsed = new URL(finalUrl);
+    if (finalParsed.protocol === 'https:') {
+      cache.set(rawUrl, finalUrl);
+      return finalUrl;
+    }
+    return rawUrl;
+  } catch {
+    return rawUrl;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function normalizeGroundingSources(
+  chunks: GroundingChunk[] | null | undefined,
+  resolveFn: (url: string) => Promise<string> = resolveGroundingRedirect,
+  totalTimeoutMs = 2000
+): Promise<{
+  sources: GroundingSource[];
+  chunkIndexToSourceNumber: Map<number, number>;
+}> {
+  const sources: GroundingSource[] = [];
+  const chunkIndexToSourceNumber = new Map<number, number>();
+  if (!Array.isArray(chunks) || chunks.length === 0) {
+    return { sources, chunkIndexToSourceNumber };
+  }
+
+  // Resolve with a small concurrency cap of 4 and an overall time cap
+  const resolvedUrls: Array<string | null> = chunks.map((c) => {
+    const uri = c?.web?.uri;
+    return uri && /^https?:\/\//i.test(uri) ? uri : null;
+  });
+  const concurrency = 4;
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < chunks!.length) {
+      const idx = cursor++;
+      const uri = resolvedUrls[idx];
+      if (!uri) continue;
+      resolvedUrls[idx] = await resolveFn(uri);
+    }
+  }
+
+  const workersPromise = Promise.all(
+    Array.from({ length: Math.min(concurrency, chunks.length) }, () => worker())
+  );
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, totalTimeoutMs);
+  });
+
+  await Promise.race([workersPromise, timeoutPromise]);
+  if (timer) clearTimeout(timer);
+
+  const urlToSourceNumber = new Map<string, number>();
+
+  for (let i = 0; i < chunks.length; i++) {
+    const finalUrl = resolvedUrls[i];
+    if (!finalUrl) continue;
+
+    let sourceNum = urlToSourceNumber.get(finalUrl);
+    if (sourceNum === undefined) {
+      const { publisher, domain } = derivePublisherAndDomain(finalUrl, chunks[i]?.web?.title);
+      sources.push({
+        title: publisher,
+        publisher,
+        domain,
+        url: finalUrl,
+      });
+      sourceNum = sources.length; // 1-based
+      urlToSourceNumber.set(finalUrl, sourceNum);
+    }
+    chunkIndexToSourceNumber.set(i, sourceNum);
+  }
+
+  return { sources, chunkIndexToSourceNumber };
+}
+
+function isInsideCodeFenceOrTableSep(text: string, charIndex: number): boolean {
+  const before = text.slice(0, charIndex);
+  const fenceCount = (before.match(/```/g) || []).length;
+  if (fenceCount % 2 === 1) return true;
+
+  const lineStart = before.lastIndexOf('\n') + 1;
+  const lineEndIdx = text.indexOf('\n', charIndex);
+  const line = text.slice(lineStart, lineEndIdx === -1 ? text.length : lineEndIdx).trim();
+  if (line.includes('|') && /^\|?[\s:|-]+\|?$/.test(line) && line.includes('-')) {
+    return true;
+  }
+  return false;
+}
+
+export function insertInlineCitations(
+  text: string,
+  supports: GroundingSupport[] | null | undefined,
+  chunkIndexToSourceNumber: Map<number, number>
+): string {
+  if (!text || !Array.isArray(supports) || supports.length === 0 || chunkIndexToSourceNumber.size === 0) {
+    return text;
+  }
+
+  const utf8Buf = Buffer.from(text, 'utf8');
+
+  // Map UTF-8 byte offset -> UTF-16 char offset
+  const byteToCharOffset = (byteOffset: number): number => {
+    const clamped = Math.max(0, Math.min(byteOffset, utf8Buf.length));
+    return utf8Buf.subarray(0, clamped).toString('utf8').length;
+  };
+
+  const insertions: Array<{ pos: number; marker: string }> = [];
+
+  for (const sup of supports) {
+    const endByte = sup?.segment?.endIndex;
+    const indices = sup?.groundingChunkIndices;
+    if (typeof endByte !== 'number' || !Array.isArray(indices) || indices.length === 0) continue;
+
+    const sourceNums: number[] = [];
+    for (const cIdx of indices) {
+      const sNum = chunkIndexToSourceNumber.get(cIdx);
+      if (sNum !== undefined && !sourceNums.includes(sNum)) {
+        sourceNums.push(sNum);
+      }
+      if (sourceNums.length >= 2) break; // at most 2 markers per segment
+    }
+    if (sourceNums.length === 0) continue;
+
+    let pos = byteToCharOffset(endByte);
+    // Place after trailing sentence punctuation if immediately adjacent
+    while (pos < text.length && /[.,;:!?]/.test(text[pos])) {
+      pos++;
+    }
+
+    if (isInsideCodeFenceOrTableSep(text, pos)) continue;
+
+    const marker = sourceNums.map((n) => `[${n}]`).join('');
+    insertions.push({ pos, marker });
+  }
+
+  // Sort descending by position so earlier offsets remain valid
+  insertions.sort((a, b) => b.pos - a.pos);
+
+  let result = text;
+  let lastPos = Infinity;
+  for (const ins of insertions) {
+    if (ins.pos === lastPos) continue; // avoid duplicate insertions at exact same offset
+    result = result.slice(0, ins.pos) + ins.marker + result.slice(ins.pos);
+    lastPos = ins.pos;
+  }
+
+  return result;
+}
