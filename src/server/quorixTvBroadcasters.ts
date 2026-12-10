@@ -205,16 +205,16 @@ export const QUORIX_TV_BROADCASTERS: BroadcasterConfig[] = [
     region: 'GLOBAL',
   },
   {
-    id: 'cnbc-tv18',
-    name: 'CNBC-TV18',
-    handle: 'CNBC-TV18',
-    channelUrl: 'https://www.youtube.com/@CNBC-TV18',
-    channelId: 'UCmRbHAgG2k2vDUvb3xsEunQ',
-    category: 'markets_tv',
+    id: 'forbes',
+    name: 'Forbes',
+    handle: 'Forbes',
+    channelUrl: 'https://www.youtube.com/@Forbes',
+    channelId: 'UCmh7afBz-uWwOSSNTqUBAhg',
+    category: 'business_press',
     enabled: true,
     liveEligible: true,
     priority: 72,
-    region: 'IN',
+    region: 'US',
   },
 ];
 

@@ -3280,9 +3280,11 @@ export default function Workspace({
 
           {newsHubTab === 'TV' ? (() => {
             const tvPageSize = tvCols * 2;
-            const eligibleTvBroadcasters = quorixTvBroadcasters.filter(
-              (b) => b.videos.length > 0 || Boolean(b.error && b.error !== 'No recent videos available')
-            );
+            const eligibleTvBroadcasters = quorixTvBroadcasters
+              .filter(
+                (b) => b.videos.length > 0 || Boolean(b.error && b.error !== 'No recent videos available')
+              )
+              .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
             const safeChannelIndex = Math.min(
               selectedChannelIndex,
               Math.max(0, eligibleTvBroadcasters.length - 1)
