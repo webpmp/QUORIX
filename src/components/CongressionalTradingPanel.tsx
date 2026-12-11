@@ -72,6 +72,37 @@ function getSafeExternalUrl(raw?: string | null): string | null {
   return null;
 }
 
+// Security-class phrases that trail an issuer name in House PTR asset descriptions.
+const SECURITY_CLASS_SUFFIX =
+  /(?:[\s,\-–—]+)(?:(?:Class|Series)\s+[A-Z0-9]+\s+)?(?:New\s+)?(?:Common\s+Stock|Common\s+Shares|Ordinary\s+Shares|(?:New\s+York\s+)?Registry\s+Shares|Capital\s+Stock|Common|American\s+Depositary\s+(?:Shares|Receipts)|ADRs?|ADSs?|Registered\s+Shares|Shares\s+of\s+Beneficial\s+Interest|Units?)(?:\s*,?\s*(?:Class|Series)\s+[A-Z0-9]+)?(?:\s*,?\s*(?:par\s+value|\$)[^\s]*(?:\s+[\d.]+)?(?:\s+per\s+share)?)?\s*$/i;
+
+/**
+ * Display-only issuer name for the CONGRESS Ticker/Asset column.
+ * e.g. "Amazon.com, Inc. - Common Stock (AMZN) [ST]" -> "Amazon.com, Inc."
+ * Falls back to the raw description if cleaning would leave nothing.
+ */
+export function cleanCongressIssuerName(raw: string | null | undefined, ticker?: string | null): string {
+  const original = (raw ?? '').replace(/\s+/g, ' ').trim();
+  if (!original) return '';
+  let name = original
+    .replace(/\[[A-Z]{2}\]/g, ' ') // [ST]
+    .replace(/\(\s*[A-Z0-9.\/\-]{1,6}\s*\)/g, ' '); // (AMZN)
+  if (ticker) {
+    const t = ticker.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    name = name.replace(new RegExp(`\\s+${t}\\s*$`), ' ');
+  }
+  name = name.replace(/\s+/g, ' ').trim();
+  let prev = '';
+  while (prev !== name) {
+    prev = name;
+    name = name
+      .replace(SECURITY_CLASS_SUFFIX, '')
+      .replace(/\s*\b[A-Z]?\/ADRS?\s*$/i, '') // "U/ADR", "/ADR"
+      .replace(/(\bL\.?P\.?)\s+Limited\s+Partnership\s*$/i, '$1') // redundant after "L.P.".replace(/[\s\-–—:,]+$/, '').trim();
+  }
+  return name || original;
+}
+
 export function getMemberBioUrl(bioguideId?: string | null): string | null {
   if (!bioguideId || typeof bioguideId !== 'string') return null;
   const trimmed = bioguideId.trim().toUpperCase();
@@ -800,7 +831,7 @@ const CongressionalTradingPanel = forwardRef<CongressionalTradingPanelRef, Congr
                                   {t.ticker}
                                 </button>
                                 <span className="text-zinc-400 truncate max-w-[200px] text-xs" title={t.rawAssetDescription}>
-                                  {t.rawAssetDescription}
+                                  {cleanCongressIssuerName(t.rawAssetDescription, t.ticker)}
                                 </span>
                               </div>
                             </>
