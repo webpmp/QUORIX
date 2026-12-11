@@ -2491,6 +2491,9 @@ export default function Workspace({
         })
         .finally(() => {
           generalNewsRefreshInFlightRef.current = false;
+          if (!cancelled) {
+            setHeadlinesReady(true);
+          }
         });
     };
 
