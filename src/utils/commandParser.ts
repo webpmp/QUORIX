@@ -318,8 +318,10 @@ export function parseCommandLineInput(rawInput: string): ParsedCommandResult {
   }
 
   // 4. Default: Conversational AI analyst prompt
+  // Strip leading `ASK` terminal command token (case-insensitive) if present
+  const prompt = trimmed.replace(/^ASK\s+/i, '').trim();
   return {
     type: 'AI_QUERY',
-    prompt: trimmed,
+    prompt,
   };
 }

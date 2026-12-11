@@ -562,7 +562,7 @@ export default function App() {
     // Default: Conversational AI prompt
     setCurrentCommand('');
     setActiveScreen('ASK');
-    setPendingAiQuery({ id: Date.now(), text: rawCommand });
+    setPendingAiQuery({ id: Date.now(), text: parsed.prompt });
   };
 
   const handleSelectScreen = (screenCode: string) => {
