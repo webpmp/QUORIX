@@ -1532,59 +1532,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     modelsInfo ? modelsInfo.local.models : []
   );
 
-  // Prompt configuration based on screen type
-  let prompt = "";
-  let systemInstruction = QI_SYSTEM_INSTRUCTION;
-
-  // Inject live FRED US macro snapshot when FRED_API_KEY is available
-  let fredContextSummary = "";
   const fredKey = getFredApiKey();
-  if (fredKey) {
-    try {
-      const fredData = await fetchLiveFredEconomics(fredKey);
-      const us = fredData.indicators.find((i: any) => i.country === "UNITED STATES");
-      const ratesSummary = fredData.macroMetrics
-        .filter((m: any) => m.value !== "N/A")
-        .map((m: any) => `${m.label}: ${m.value} (${m.date})`)
-        .join(", ");
-      if (us || ratesSummary) {
-        fredContextSummary = `\nLive FRED Macro Snapshot: US GDP Growth=${us?.gdpGrow || "N/A"}, US Unemployment=${us?.unemployment || "N/A"}, US CPI YoY=${us?.inflation || "N/A"}, Fed Target=${us?.rate || "N/A"}; ${ratesSummary}.`;
-      }
-    } catch {
-      // ignore if FRED fails during AI call
-    }
-  }
-
-  if (screen === "DES") {
-    prompt = `Generate a standard Quorix-style DES (Description) page for ticker ${ticker || command}. Provide:
-    1. A concise business description of 3-4 sentences.
-    2. Primary executives and titles.
-    3. Structural financial characteristics (e.g. Major business segments, growth outlook).
-    Keep it extremely factual, professional, and compact.`;
-  } else if (screen === "ANR") {
-    prompt = `Analyze current analyst consensus recommendations for ${ticker || command}. Provide:
-    1. A breakdown of BUY / HOLD / SELL recommendations.
-    2. An estimated Consensus Price Target.
-    3. 3 core bullish arguments and 3 core bearish risks.
-    Format as plain text with absolute brevity. If presenting tabular columns (e.g. a Rating Breakdown), pad every cell strictly with ASCII spaces (no tabs, no markdown tables) so every data value aligns cleanly under its column header in a monospaced font.`;
-  } else if (screen === "NEWS") {
-    prompt = `Retrieve 4 recent factual financial news headlines for stock ticker/symbol ${ticker || command || 'Global Markets'}.
-    For each headline, specify:
-    - Time of release (in hh:mm UTC format)
-    - Source (e.g. Bloomberg News, Reuters, WSJ, SEC Filing)
-    - A 1-line headline summarizing the story
-    - Market Sentiment (Positive, Negative, or Neutral)
-    Only provide factual news that fits current market conditions. Use Google Search grounding for real-time headlines.`;
-  } else {
-    // General terminal prompt or conversation (ASK / HELP)
-    const cmdTickersForCtx = extractTickersFromCommand(command || "", ticker);
-    const includeMacroCtx = MACRO_QUERY_RE.test(command || "");
-    const ctxSnippet =
-      cmdTickersForCtx.length > 0 ? ` Current terminal context: ${JSON.stringify(context || {})}.` : "";
-    prompt = `You are interpreting a QUORIX terminal command/query: "${command}".
-    If it represents a stock analysis, analyze it in a highly sophisticated financial context.
-    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.${ctxSnippet}${includeMacroCtx ? fredContextSummary : ""}`;
-  }
 
   const startedAt = Date.now();
   const cmdStr = String(command || "");
@@ -1686,6 +1634,61 @@ app.post("/api/terminal/analyze", async (req, res) => {
     } catch (err) {
       console.error(`[${screen}] Yahoo Finance fallback failed:`, err);
     }
+  }
+
+  // Prompt configuration based on screen type
+  let prompt = "";
+  let systemInstruction = QI_SYSTEM_INSTRUCTION;
+
+  // Inject live FRED US macro snapshot when FRED_API_KEY is available
+  let fredContextSummary = "";
+  // Deferred until after the DES/ANR and news early returns: those paths never use
+  // the FRED macro snapshot, and a cold FRED cache can take ~15s to populate.
+  if (fredKey) {
+    try {
+      const fredData = await fetchLiveFredEconomics(fredKey);
+      const us = fredData.indicators.find((i: any) => i.country === "UNITED STATES");
+      const ratesSummary = fredData.macroMetrics
+        .filter((m: any) => m.value !== "N/A")
+        .map((m: any) => `${m.label}: ${m.value} (${m.date})`)
+        .join(", ");
+      if (us || ratesSummary) {
+        fredContextSummary = `\nLive FRED Macro Snapshot: US GDP Growth=${us?.gdpGrow || "N/A"}, US Unemployment=${us?.unemployment || "N/A"}, US CPI YoY=${us?.inflation || "N/A"}, Fed Target=${us?.rate || "N/A"}; ${ratesSummary}.`;
+      }
+    } catch {
+      // ignore if FRED fails during AI call
+    }
+  }
+
+  if (screen === "DES") {
+    prompt = `Generate a standard Quorix-style DES (Description) page for ticker ${ticker || command}. Provide:
+    1. A concise business description of 3-4 sentences.
+    2. Primary executives and titles.
+    3. Structural financial characteristics (e.g. Major business segments, growth outlook).
+    Keep it extremely factual, professional, and compact.`;
+  } else if (screen === "ANR") {
+    prompt = `Analyze current analyst consensus recommendations for ${ticker || command}. Provide:
+    1. A breakdown of BUY / HOLD / SELL recommendations.
+    2. An estimated Consensus Price Target.
+    3. 3 core bullish arguments and 3 core bearish risks.
+    Format as plain text with absolute brevity. If presenting tabular columns (e.g. a Rating Breakdown), pad every cell strictly with ASCII spaces (no tabs, no markdown tables) so every data value aligns cleanly under its column header in a monospaced font.`;
+  } else if (screen === "NEWS") {
+    prompt = `Retrieve 4 recent factual financial news headlines for stock ticker/symbol ${ticker || command || 'Global Markets'}.
+    For each headline, specify:
+    - Time of release (in hh:mm UTC format)
+    - Source (e.g. Bloomberg News, Reuters, WSJ, SEC Filing)
+    - A 1-line headline summarizing the story
+    - Market Sentiment (Positive, Negative, or Neutral)
+    Only provide factual news that fits current market conditions. Use Google Search grounding for real-time headlines.`;
+  } else {
+    // General terminal prompt or conversation (ASK / HELP)
+    const cmdTickersForCtx = extractTickersFromCommand(command || "", ticker);
+    const includeMacroCtx = MACRO_QUERY_RE.test(command || "");
+    const ctxSnippet =
+      cmdTickersForCtx.length > 0 ? ` Current terminal context: ${JSON.stringify(context || {})}.` : "";
+    prompt = `You are interpreting a QUORIX terminal command/query: "${command}".
+    If it represents a stock analysis, analyze it in a highly sophisticated financial context.
+    If it's a general question or financial theory request, give a precise tabular or list breakdown of the core mechanics.${ctxSnippet}${includeMacroCtx ? fredContextSummary : ""}`;
   }
 
   // 1c. Visual intent (price chart, fundamentals, clarify, unsupported) — no model call

@@ -1577,12 +1577,7 @@ export default function Workspace({
       }
     }
 
-    if (activeScreen === 'DES') {
-      if (isNewTicker) {
-        setDesHeadlines([]);
-      }
-      fetchScreenData('DES', selectedTicker, setDesData, setDesLoading, setDesHeadlines);
-    } else if (activeScreen === 'ANR') {
+    if (activeScreen === 'ANR') {
       fetchScreenData('ANR', selectedTicker, setAnrData, setAnrLoading);
     } else if (activeScreen === 'NEWS') {
       const details = getMarketTimeDetails();
@@ -1594,6 +1589,22 @@ export default function Workspace({
       }
     }
   }, [selectedTicker, activeScreen, lastRefreshed, activeNewsHubFilterTickers]);
+
+  // DES Overview: reload only when the screen or ticker changes (not on news refreshes).
+  // Superseded requests are aborted and their results/loading updates are ignored.
+  useEffect(() => {
+    if (activeScreen !== 'DES') return;
+    const controller = new AbortController();
+    let cancelled = false;
+    fetchScreenData('DES', selectedTicker, setDesData, setDesLoading, setDesHeadlines, {
+      signal: controller.signal,
+      isCurrent: () => !cancelled,
+    });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [activeScreen, selectedTicker]);
 
   // Load expanded hourly Historical Price archive on demand when HP screen is active (per-symbol cached)
   useEffect(() => {
@@ -1750,12 +1761,15 @@ export default function Workspace({
     ticker: string,
     setDataFn: (val: string) => void,
     setLoadingFn: (val: boolean) => void,
-    setHeadlinesFn?: (headlines: Array<{ date?: string; source?: string; title: string; url?: string }>) => void
+    setHeadlinesFn?: (headlines: Array<{ date?: string; source?: string; title: string; url?: string }>) => void,
+    options?: { signal?: AbortSignal; isCurrent?: () => boolean }
   ) => {
+    const isCurrent = options?.isCurrent ?? (() => true);
     setLoadingFn(true);
     if (setHeadlinesFn) setHeadlinesFn([]);
     try {
       const response = await fetch('/api/terminal/analyze', {
+        signal: options?.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1765,6 +1779,7 @@ export default function Workspace({
         })
       });
       const data = await response.json();
+      if (!isCurrent()) return;
       if (data.success) {
         setDataFn(data.output);
         if (setHeadlinesFn && Array.isArray(data.headlines)) {
@@ -1774,9 +1789,10 @@ export default function Workspace({
         setDataFn(data.output || 'LIVE AI ANALYSIS UNAVAILABLE. CHECK GEMINI_API_KEY.');
       }
     } catch {
+      if (!isCurrent()) return;
       setDataFn('UNABLE TO REACH LIVE TERMINAL ANALYSIS SERVICE.');
     } finally {
-      setLoadingFn(false);
+      if (isCurrent()) setLoadingFn(false);
     }
   };
 
