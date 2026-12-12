@@ -356,10 +356,10 @@ export default function CommandPanel({
           {/* Ticker status */}
           <div className="px-3 pt-2 pb-3 shrink-0">
             <div
-              className="text-xs text-zinc-300 font-mono text-center border border-[#1a1a1a] bg-[#050505] p-1.5 rounded uppercase select-none"
+              className="text-xs text-zinc-600 font-mono text-center border border-[#1a1a1a] bg-[#050505] p-1.5 rounded uppercase select-none"
               title="Equity prices poll via HTTP every 60 seconds (1 min). There is no live WebSocket tick stream."
             >
-              QUOTES MODE: <span className="text-[#00ff00] font-extrabold">DELAYED 1 MIN</span>
+              QUOTES MODE: <span className="text-zinc-500 font-extrabold">DELAYED 1 MIN</span>
             </div>
           </div>
         </div>
