@@ -28,33 +28,71 @@ This guide details how to obtain API credentials from official provider portals 
 - **Status**: Required for `INST`. Both `3SPREAD_API_KEY` and the compatibility alias `THREESPREAD_API_KEY` are supported.
 - **Distinction**: 3spread provides quarterly SEC Form 13F institutional data. It is completely separate from the SEC Form 3/4/5 insider ownership reports displayed in Graph Price (`GP`), which require no API key.
 
-### 4. New York Times Developer Network (`NYT_API_KEY`)
-- **Portal**: [NYT Developer Network](https://developer.nytimes.com/)
-- **Account Steps**: Create a developer account on the NYT Developer Portal.
-- **Key Generation**: Navigate to **My Apps** > **New App**, name your application, and enable the **Top Stories API**. Copy the generated API key.
-- **QUORIX Features**: Enriches the News Hub (`NEWS`) and the bottom scrolling news ticker with curated New York Times Business Top Stories.
-- **Status**: Optional. If omitted, News Hub continues to aggregate headlines from other active news sources.
-
-### 5. NewsAPI (`NEWS_API_KEY`)
+### 4. NewsAPI (`NEWS_API_KEY`)
 - **Portal**: [NewsAPI Registration](https://newsapi.org/register)
 - **Account Steps**: Register for a developer account at NewsAPI.org.
 - **Key Generation**: The API key is provided on your account dashboard immediately after registration.
 - **QUORIX Features**: Supplies global corporate and business headlines to News Hub (`NEWS`) and the bottom news ticker crawl.
 - **Status**: Optional.
 
-### 6. NewsData.io (`NEWSDATA_API_KEY`)
+### 5. NewsData.io (`NEWSDATA_API_KEY`)
 - **Portal**: [NewsData.io Registration](https://newsdata.io/register)
 - **Account Steps**: Sign up for an account at Newsdata.io.
 - **Key Generation**: Obtain your API key from the API dashboard.
 - **QUORIX Features**: Ingests real-time financial and market news for News Hub (`NEWS`) and the bottom news ticker.
 - **Status**: Optional.
 
-### 7. Alpha Vantage (`ALPHA_VANTAGE_API_KEY`)
+### 6. Alpha Vantage (`ALPHA_VANTAGE_API_KEY`)
 - **Portal**: [Alpha Vantage API Key Claim](https://www.alphavantage.co/support/#api-key)
 - **Account Steps**: Enter your email address and organization type on the claim form.
 - **Key Generation**: A free API key is generated instantly on the page.
 - **QUORIX Features**: Serves as a fallback data provider for equity quotes and historical intraday pricing in Graph Price (`GP`).
 - **Status**: Optional. Primary market quotes, charts, and volume data are served via Yahoo Finance without requiring an API key.
+
+### 7. YouTube Data API v3 (`YOUTUBE_API_KEY`)
+
+QUORIX TV (`QTV`) uses the YouTube Data API v3 for:
+- Discovering live financial broadcasts.
+- Retrieving video metadata (titles, descriptions, tags, and channel context).
+- Displaying official broadcaster channel artwork.
+
+#### QUORIX TV Capabilities
+
+- **Video Discovery**: Channel-based video ingestion via RSS and YouTube Data API, live financial broadcast discovery, and periodic background channel refreshes.
+- **Video Playback**: Integrated QUORIX TV player with pre-roll intro, automatic main-video playback, pause/resume, video switching, and playback-state preservation when navigating to `GP` and returning.
+- **Transcript-Based Ticker Discovery**: Identifies financial instruments (stocks, ETFs, funds, and cryptocurrencies) from video titles, editorial descriptions, and available YouTube captions/transcripts using deterministic entity extraction and market-instrument validation (not every word or description mention qualifies).
+- **Playback-Synchronized Market Information**: Metadata-derived tickers appear after the player's initial settling transition, while transcript-derived tickers are revealed in synchronization with the actual YouTube playback position, deduplicated against metadata assets, and validated for complete market data (current price, percentage change, and sparkline history). Sidebar visibility respects both the user's ON/OFF preference and the availability of qualifying assets.
+
+#### Google Cloud Configuration
+
+1. Open Google Cloud Console: https://console.cloud.google.com/
+2. Create or select a Google Cloud project.
+3. Enable YouTube Data API v3: https://console.cloud.google.com/apis/library/youtube.googleapis.com
+4. Open Credentials: https://console.cloud.google.com/apis/credentials
+5. Create an API key.
+6. Restrict the key to YouTube Data API v3 under API restrictions.
+7. Add the following to `.env`:
+
+```env
+YOUTUBE_API_KEY=your_youtube_data_api_v3_key_here
+```
+
+8. Restart the QUORIX server.
+
+#### Quota Information
+
+Google's YouTube Data API v3 provides a default allocation of **10,000 quota units per day**. QUORIX minimizes API usage through RSS ingestion, consolidated searches, and server-side caching.
+
+| Operation | Quota Cost | Cache Duration |
+|---|---:|---|
+| Channel video lists (RSS, non-Data-API) | 0 units | 5 minutes |
+| Transcript / caption retrieval (timedtext, non-Data-API) | 0 units | 6 hours |
+| Live broadcast discovery (`search.list`) | 100 units per call | 15 minutes |
+| Video metadata (`videos.list` — feed/live status) | 1 unit per batch | 3 minutes |
+| Video metadata (`videos.list` — asset identification) | 1 unit per call | 6 hours |
+| Channel artwork (`channels.list`) | 1 unit per batch | 24 hours |
+
+For details, see Google's [YouTube Data API Quota Cost](https://developers.google.com/youtube/v3/determine_quota_cost) documentation.
 
 ---
 

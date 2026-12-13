@@ -1,0 +1,378 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium, type Page } from 'playwright';
+
+const BASE_URL = 'http://localhost:3000';
+const OUTPUT_DIR = path.resolve(process.cwd(), 'docs/screenshots');
+const VIEWPORT = { width: 1920, height: 1080 };
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+interface ScreenSpec {
+  id: string;
+  command: string;
+  filename: string;
+  viewport?: { width: number; height: number };
+  waitForReady: (page: Page) => Promise<void>;
+}
+
+async function runTerminalCommand(page: Page, command: string): Promise<void> {
+  const input = page.locator('header form input').first();
+  await input.waitFor({ state: 'visible', timeout: 10000 });
+  await input.click();
+  await input.fill(command);
+  await input.press('Enter');
+  // Allow React state transition and any dropdowns to settle
+  await page.waitForTimeout(300);
+  // Press Escape to close any transient autocomplete/history dropdowns
+  await page.keyboard.press('Escape');
+}
+
+async function waitForNoSpinners(page: Page, timeout = 15000): Promise<void> {
+  try {
+    await page.waitForFunction(
+      () => {
+        const spinners = document.querySelectorAll('.animate-spin');
+        return spinners.length === 0;
+      },
+      { timeout }
+    );
+  } catch {
+    // Some screens may have subtle background refresh indicators; continue if main content is present
+  }
+}
+
+const SCREENS: ScreenSpec[] = [
+  {
+    id: 'GP',
+    command: 'GP AAPL',
+    filename: 'gp.png',
+    waitForReady: async (page) => {
+      await page.getByText('LAST PRICE', { exact: false }).first().waitFor({ state: 'visible', timeout: 20000 });
+      await waitForNoSpinners(page);
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    id: 'ASK',
+    command: 'ASK',
+    filename: 'ask.png',
+    waitForReady: async (page) => {
+      const askInput = page.locator('textarea, input[placeholder*="Ask"], input[placeholder*="ask"]').first();
+      await askInput.waitFor({ state: 'visible', timeout: 10000 });
+      const initialLen = await page.evaluate(() => document.body.innerText.length);
+      await askInput.fill('Give me a brief financial and valuation overview of Apple (AAPL).');
+      const sendBtn = page.getByRole('button', { name: /send/i }).first();
+      if (await sendBtn.isVisible().catch(() => false)) {
+        await sendBtn.click();
+      } else {
+        await askInput.press('Enter');
+      }
+      await page.waitForFunction(
+        (minLen) => {
+          const text = document.body.innerText;
+          const isThinking = /thinking|analyzing|generating/i.test(text);
+          const spinners = document.querySelectorAll('.animate-spin').length;
+          return text.length > minLen + 200 && !isThinking && spinners === 0;
+        },
+        initialLen,
+        { timeout: 45000 }
+      ).catch(() => {});
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    id: 'NEWS',
+    command: 'NEWS',
+    filename: 'news.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => document.body.innerText.length > 500,
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'QTV',
+    command: 'QTV',
+    filename: 'qtv.png',
+    viewport: { width: 1440, height: 1500 },
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page, 20000);
+      await page.waitForFunction(
+        () => /Bloomberg|CNBC|Yahoo|Fox Business|Schwab|CH|GUIDE|LIVE/i.test(document.body.innerText),
+        { timeout: 20000 }
+      );
+      // Click the first playable video card in the QTV grid
+      const videoCard = page.locator('button:has-text("AGO"), button:has-text("LIVE")').first();
+      await videoCard.waitFor({ state: 'visible', timeout: 10000 });
+      await videoCard.click();
+
+      // Wait for YouTube iframe to mount
+      await page.locator('iframe[src*="youtube.com"]').first().waitFor({ state: 'visible', timeout: 15000 });
+
+      // Wait for 10s pre-roll intro to finish and black curtain to fade to opacity: 0 (YT.PlayerState.PLAYING)
+      await page.waitForFunction(
+        () => {
+          const intro = document.querySelector('video[src="/videos/quorix-tv-intro.mp4"]');
+          if (intro) return false;
+          const unavailable = document.body.innerText.includes('This video is unavailable for embedded playback');
+          if (unavailable) return true; // Let post-check throw clearly
+          const curtain = document.querySelector('div[aria-hidden="true"].bg-black.pointer-events-none');
+          if (!curtain) return false;
+          return window.getComputedStyle(curtain).opacity === '0';
+        },
+        { timeout: 30000 }
+      );
+
+      const isUnavailable = await page.getByText('This video is unavailable for embedded playback').isVisible().catch(() => false);
+      if (isUnavailable) {
+        throw new Error('Selected QTV video is unavailable for embedded playback.');
+      }
+
+      // Allow video frame to render
+      await page.waitForTimeout(1500);
+    },
+  },
+  {
+    id: 'CORR',
+    command: 'CORR',
+    filename: 'corr.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /CORRELATION|1\.00/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'PRM',
+    command: 'PRM',
+    filename: 'prm.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /PORTFOLIO|RISK|EXPOSURE|WEIGHT/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'HP',
+    command: 'HP AAPL',
+    filename: 'hp.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page, 25000);
+      await page.locator('table').first().waitFor({ state: 'visible', timeout: 25000 });
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'DES',
+    command: 'DES AAPL',
+    filename: 'des.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /MARKET CAP|VALUATION|PREVIOUS CLOSE|APPLE/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'ANR',
+    command: 'ANR AAPL',
+    filename: 'anr.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /CONSENSUS|PRICE TARGET|BUY|HOLD/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'UA',
+    command: 'UA',
+    filename: 'ua.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page, 25000);
+      await page.locator('table').first().waitFor({ state: 'visible', timeout: 25000 });
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'INST',
+    command: 'INST AAPL',
+    filename: 'inst.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /INSTITUTIONAL|13F|HOLDINGS|APPLE/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'CON',
+    command: 'CON',
+    filename: 'con.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page, 20000);
+      await page.waitForFunction(
+        () => {
+          const text = document.body.innerText;
+          return /CONGRESS|TX DATE|FILED|PELOSI|HOUSE/i.test(text) && document.querySelectorAll('table tbody tr').length > 0;
+        },
+        { timeout: 20000 }
+      );
+      await page.waitForTimeout(800);
+    },
+  },
+  {
+    id: 'CRNC',
+    command: 'CRNC',
+    filename: 'crnc.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /EUR\/USD|USD\/JPY|GBP\/USD|CURRENCIES/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'ECO',
+    command: 'ECO',
+    filename: 'eco.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /CPI|GDP|UNEMPLOYMENT|FED|ECONOMIC/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'POLY',
+    command: 'POLY',
+    filename: 'poly.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /POLYMARKET|PROBABILITY|VOLUME|LIQUIDITY/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(600);
+    },
+  },
+  {
+    id: 'SETT',
+    command: 'SETT',
+    filename: 'sett.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /SETTINGS|API|GEMINI|FRED/i.test(document.body.innerText),
+        { timeout: 10000 }
+      );
+      await page.waitForTimeout(400);
+    },
+  },
+  {
+    id: 'HELP',
+    command: 'HELP',
+    filename: 'help.png',
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page);
+      await page.waitForFunction(
+        () => /USER MANUAL|COMMAND|SYNTAX|SHORTCUTS/i.test(document.body.innerText),
+        { timeout: 10000 }
+      );
+      await page.waitForTimeout(400);
+    },
+  },
+];
+
+function isValidPng(buffer: Buffer): boolean {
+  return buffer.length > 1024 && buffer.subarray(0, 8).equals(PNG_SIGNATURE);
+}
+
+async function main(): Promise<void> {
+  // Verify application is reachable before launching browser
+  try {
+    const res = await fetch(BASE_URL);
+    if (!res.ok) {
+      console.error(`Error: ${BASE_URL} responded with status ${res.status}`);
+      process.exit(1);
+    }
+  } catch (err) {
+    console.error(`Error: Cannot connect to ${BASE_URL}. Ensure the QUORIX server is running (npm run dev).`);
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+
+  fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    viewport: VIEWPORT,
+    deviceScaleFactor: 1,
+  });
+  const page = await context.newPage();
+
+  const failures: string[] = [];
+
+  try {
+    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await page.locator('header form input').first().waitFor({ state: 'visible', timeout: 15000 });
+
+    for (const screen of SCREENS) {
+      const targetPath = path.join(OUTPUT_DIR, screen.filename);
+      try {
+        await page.setViewportSize(screen.viewport ?? VIEWPORT);
+        console.log(`Capturing ${screen.id} (${screen.command}) -> docs/screenshots/${screen.filename}...`);
+        await runTerminalCommand(page, screen.command);
+        await screen.waitForReady(page);
+
+        const buffer = await page.screenshot({ type: 'png', fullPage: false });
+        if (!isValidPng(buffer)) {
+          throw new Error(`Captured buffer for ${screen.id} is not a valid non-empty PNG.`);
+        }
+
+        // Atomic write: only replace existing file after valid capture
+        const tmpPath = `${targetPath}.tmp`;
+        fs.writeFileSync(tmpPath, buffer);
+        fs.renameSync(tmpPath, targetPath);
+        console.log(`  [OK] ${screen.id} saved (${buffer.length} bytes)`);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`  [FAIL] ${screen.id}: ${msg}`);
+        failures.push(`${screen.id}: ${msg}`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+
+  if (failures.length > 0) {
+    console.error(`\nScreenshot capture completed with ${failures.length} failure(s):`);
+    for (const f of failures) {
+      console.error(`  - ${f}`);
+    }
+    process.exit(1);
+  }
+
+  console.log(`\nAll ${SCREENS.length} screenshots captured successfully in docs/screenshots/.`);
+}
+
+main();
