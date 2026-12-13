@@ -130,3 +130,45 @@ test('shouldRouteToNews routes financial metric queries to data-first analysis w
   // Data plan for LATEST REVENUE FOR AAPL
   assert.deepEqual(buildQiDataPlan('LATEST REVENUE FOR AAPL', ['AAPL']), ['overview', 'quote', 'earnings', 'analyst']);
 });
+
+test('buildAskFinancialContext uses Quarterly YoY Revenue Growth, Total Cash & Short-Term Investments, and dynamic fiscal-year note', async () => {
+  const resilience = new QiDataResilience();
+  const makeFetchers = (fyLabel: string, fyEnd: string, qLabel: string, qEnd: string) => ({
+    fetchYahooQuoteSummary: async () => ({
+      price: { longName: 'Alphabet Inc.', regularMarketPrice: { raw: 200.0 } },
+      summaryDetail: {},
+      financialData: { revenueGrowth: { raw: 0.247 }, totalCash: { raw: 265e9 } },
+    }),
+    fetchYahooChartSnapshot: async () => ({ price: 200.0 }),
+    fetchYahooSearch: async () => ({ quotes: [], news: [] }),
+    fetchFundamentals: async (_t: string, pt: 'annual' | 'quarterly') => ({
+      success: true,
+      periods: [
+        pt === 'annual'
+          ? { periodEnd: fyEnd, periodLabel: fyLabel, revenue: 402.84e9, cashAndEquivalents: 30.71e9 }
+          : { periodEnd: qEnd, periodLabel: qLabel, revenue: 127.58e9, cashAndEquivalents: 56.33e9 },
+      ],
+    }),
+    isThreeSpreadConfigured: () => true,
+  });
+
+  // Case 1: Quarterly period is in a newer fiscal year than Annual -> note appears
+  const resNewerQ = await buildAskFinancialContext({
+    command: 'TELL ME ABOUT GOOG',
+    tickers: ['GOOG'],
+    fetchers: makeFetchers('FY2025', '2025-12-31', "Q3'26", '2026-09-30'),
+    resilience,
+  });
+  assert.ok(resNewerQ.promptBlock.includes('Quarterly YoY Revenue Growth (MRQ): 24.70%'));
+  assert.ok(resNewerQ.promptBlock.includes('Total Cash & Short-Term Investments (MRQ, incl. marketable securities): $265.00B'));
+  assert.ok(resNewerQ.promptBlock.includes('Note: FY2026 is in progress; FY2025 is the latest completed fiscal year.'));
+
+  // Case 2: Both periods in same fiscal year -> note omitted
+  const resSameFy = await buildAskFinancialContext({
+    command: 'TELL ME ABOUT AAPL',
+    tickers: ['AAPL'],
+    fetchers: makeFetchers('FY2026', '2026-09-26', "Q4'26", '2026-09-26'),
+    resilience,
+  });
+  assert.ok(!resSameFy.promptBlock.includes('is in progress'));
+});

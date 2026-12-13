@@ -342,14 +342,14 @@ export async function buildAskFinancialContext(params: {
           });
         };
         addTtm('TTM Revenue', fd.totalRevenue);
-        addTtm('TTM Revenue Growth', fd.revenueGrowth, true);
+        addTtm('Quarterly YoY Revenue Growth (MRQ)', fd.revenueGrowth, true);
         addTtm('TTM Gross Margin', fd.grossMargins, true);
         addTtm('TTM Operating Margin', fd.operatingMargins, true);
         addTtm('TTM Profit Margin', fd.profitMargins, true);
         addTtm('TTM Free Cash Flow', fd.freeCashflow);
         addTtm('TTM ROE', fd.returnOnEquity, true);
         addTtm('TTM ROA', fd.returnOnAssets, true);
-        addTtm('Total Cash (MRQ)', fd.totalCash);
+        addTtm('Total Cash & Short-Term Investments (MRQ, incl. marketable securities)', fd.totalCash);
         addTtm('Total Debt (MRQ)', fd.totalDebt);
         if (typeof fd.debtToEquity?.raw === 'number') {
           ctx.ttmSnapshot.push({
@@ -469,6 +469,15 @@ export async function buildAskFinancialContext(params: {
       lines.push(`\n[Current Market Data (${c.marketData[0].period}; retrieved ${new Date(c.marketData[0].retrievedAt).toLocaleDateString('en-CA')})]`);
       for (const m of c.marketData) {
         lines.push(`- ${m.name}: ${m.formattedValue} (${m.period}, ${m.provider}, ${m.freshness})`);
+      }
+    }
+    if (c.latestAnnual && c.latestQuarterly) {
+      const fyYearMatch = c.latestAnnual.periodLabel.match(/(\d{4})/) || c.latestAnnual.periodEnd.match(/^(\d{4})/);
+      const qYearMatch = c.latestQuarterly.periodLabel.match(/(?:20)?(\d{2})\b/) || c.latestQuarterly.periodEnd.match(/^(\d{4})/);
+      const fyYear = fyYearMatch ? parseInt(fyYearMatch[1].length === 2 ? `20${fyYearMatch[1]}` : fyYearMatch[1], 10) : NaN;
+      const qYear = qYearMatch ? parseInt(qYearMatch[1].length === 2 ? `20${qYearMatch[1]}` : qYearMatch[1], 10) : NaN;
+      if (!isNaN(fyYear) && !isNaN(qYear) && qYear > fyYear) {
+        lines.push(`\nNote: FY${qYear} is in progress; FY${fyYear} is the latest completed fiscal year.`);
       }
     }
     if (c.latestAnnual) {
