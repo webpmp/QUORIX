@@ -46,6 +46,10 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const userHasScrolledRef = useRef<boolean>(false);
+  const isProgrammaticScrollRef = useRef<boolean>(false);
+  const programmaticScrollTimerRef = useRef<number | null>(null);
+  const prevSelectedChannelIdRef = useRef<string | null | undefined>(undefined);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -63,7 +67,43 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const windowEndMs = windowStartMs + TIMELINE_HOURS * 60 * 60_000;
 
   useEffect(() => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const handleScroll = () => {
+      if (isProgrammaticScrollRef.current) return;
+      userHasScrolledRef.current = true;
+    };
+
+    const handleScrollEnd = () => {
+      isProgrammaticScrollRef.current = false;
+      if (programmaticScrollTimerRef.current !== null) {
+        window.clearTimeout(programmaticScrollTimerRef.current);
+        programmaticScrollTimerRef.current = null;
+      }
+    };
+
+    container.addEventListener('scroll', handleScroll, { passive: true });
+    container.addEventListener('scrollend', handleScrollEnd, { passive: true });
+    return () => {
+      container.removeEventListener('scroll', handleScroll);
+      container.removeEventListener('scrollend', handleScrollEnd);
+      if (programmaticScrollTimerRef.current !== null) {
+        window.clearTimeout(programmaticScrollTimerRef.current);
+        programmaticScrollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const isExplicitChannelChange =
+      prevSelectedChannelIdRef.current !== undefined &&
+      prevSelectedChannelIdRef.current !== selectedChannelId;
+    prevSelectedChannelIdRef.current = selectedChannelId;
+
     if (!selectedChannelId) return;
+    if (!isExplicitChannelChange && userHasScrolledRef.current) return;
+
     const container = scrollContainerRef.current;
     const row = rowRefs.current.get(selectedChannelId);
     if (!container || !row) return;
@@ -76,9 +116,20 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       container.scrollTop + (rowRect.top - containerRect.top) - headerHeight
     );
 
+    if (Math.abs(targetTop - container.scrollTop) < 1) return;
+
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    isProgrammaticScrollRef.current = true;
+    if (programmaticScrollTimerRef.current !== null) {
+      window.clearTimeout(programmaticScrollTimerRef.current);
+    }
+    programmaticScrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false;
+      programmaticScrollTimerRef.current = null;
+    }, prefersReducedMotion ? 50 : 600);
 
     container.scrollTo({
       top: targetTop,
@@ -115,13 +166,16 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       className="flex-1 min-h-0 flex flex-col border border-[#222] rounded bg-[#070707] overflow-hidden"
       aria-label="QUORIX TV Electronic Program Guide"
     >
-      <div ref={scrollContainerRef} className="flex-1 min-h-0 overflow-y-auto">
+      <div
+        ref={scrollContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto scrollbar-none"
+      >
         <div className="flex flex-col">
           {/* Sticky compact time-context header */}
           <div ref={stickyHeaderRef} className="sticky top-0 z-20 flex items-center bg-[#0a0c10] border-b border-[#222]">
-            <div className="w-44 sm:w-52 shrink-0 px-3 py-2 bg-[#0a0c10] border-r border-[#222] flex items-center">
+            <div className="w-20 shrink-0 px-2 py-2 bg-[#0a0c10] border-r border-[#222] flex items-center justify-center">
               <span className="text-xs font-sans font-bold uppercase tracking-wider text-zinc-400">
-                Channel
+                CH
               </span>
             </div>
             <div className="flex-1 min-w-0 px-3 py-2 flex items-center justify-between gap-3">
@@ -184,7 +238,9 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                   className="relative flex min-h-[68px]"
                 >
                   <div
-                    className={`w-44 sm:w-52 shrink-0 px-3 py-2 border-r border-[#222] flex items-center gap-2.5 ${
+                    title={channel.name}
+                    aria-label={channel.name}
+                    className={`w-20 shrink-0 self-stretch px-1 py-1 border-r border-[#222] flex items-center justify-center ${
                       isPlayingChannel
                         ? 'bg-[#0c1622]/80 border-l-2 border-l-[#38bdf8] text-white'
                         : isSelected
@@ -195,19 +251,18 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                     {channel.channelAvatarUrl ? (
                       <img
                         src={channel.channelAvatarUrl}
-                        alt=""
-                        className="w-5 h-5 rounded-full object-cover border border-[#262626] shrink-0"
+                        alt={channel.name}
+                        className="w-full h-full object-contain"
                       />
                     ) : (
-                      <span className="block w-5 h-5 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
+                      <span className="w-full h-full flex items-center justify-center text-xs font-mono font-bold uppercase text-zinc-400">
+                        {channel.name.slice(0, 2)}
+                      </span>
                     )}
-                    <span className="text-xs font-sans font-bold uppercase tracking-wider truncate">
-                      {channel.name}
-                    </span>
                   </div>
 
                   {/* Unified horizontal program-card row */}
-                  <div className="flex-1 min-w-0 bg-[#050608] flex items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden px-2 py-1.5 gap-1.5">
+                  <div className="flex-1 min-w-0 bg-[#050608] flex items-center overflow-x-auto scrollbar-none px-2 py-1.5 gap-1.5">
                     {liveVideo && (() => {
                       const cleanLiveTitle = formatLiveTitle(liveVideo.title);
                       const isLivePlaying = liveVideo.videoId === selectedVideoId;
