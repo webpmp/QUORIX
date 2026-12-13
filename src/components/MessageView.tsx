@@ -239,6 +239,10 @@ const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fu
   </div>
 );
 
+export function stripInlineCitations(text: string): string {
+  return text.replace(/ ?(?:(?:\[\d{1,2}\])|(?:【\d{1,2}】))+/g, '');
+}
+
 export const MessageView: React.FC<MessageViewProps> = ({
   question,
   answer,
@@ -362,36 +366,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
             {isPending && (
               <span className="text-zinc-400 tabular-nums">{elapsedSec}s</span>
             )}
-            {traceSteps.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setTraceExpanded((prev) => !prev)}
-                aria-expanded={traceExpanded}
-                className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer select-none"
-              >
-                <span className="text-[#ff9900]">{traceExpanded ? '▾' : '▸'}</span>
-                <span>TRACE ({traceSteps.length})</span>
-              </button>
-            )}
           </div>
         </div>
-
-        {traceExpanded && traceSteps.length > 0 && (
-          <div className="mb-2 space-y-1 text-xs font-mono text-zinc-400 border border-[#222] rounded p-2 bg-[#050505]">
-            {traceSteps.map((s, idx) => (
-              <div key={idx} className="flex items-center justify-between gap-2">
-                <span className="truncate">✓ {s.label}</span>
-                <span className="tabular-nums shrink-0">
-                  {idx < traceSteps.length - 1
-                    ? `${Math.max(0, (traceSteps[idx + 1].at - s.at) / 1000).toFixed(1)}s`
-                    : isPending
-                    ? `${elapsedSec}s`
-                    : 'done'}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
 
         {isPending ? (
           <QiSkeleton shape={skeletonShape} />
@@ -447,7 +423,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
             <>
               {answer.format === 'markdown' ? (
                 <QiMarkdown
-                  text={answer.text}
+                  text={stripInlineCitations(answer.text)}
                   sourceCount={safeLinks.length}
                   onCitationClick={handleCitationClick}
                 />
@@ -540,7 +516,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                     <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
                       <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>
                       {answer.dataProviders && answer.dataProviders.length > 0 ? (
-                        <div>Providers: {answer.dataProviders.join(', ')}</div>
+                        <div>{answer.dataProviders.join(' · ')}</div>
                       ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
             <>
               <QiFundamentalsBlock
@@ -558,14 +534,31 @@ export const MessageView: React.FC<MessageViewProps> = ({
           ) : (
                         <div className="text-zinc-400">NO LIVE DATA USED</div>
                       )}
-                      {safeLinks.length > 0 && (
-                        <div className="pt-1 space-y-1">
-                          {safeLinks.map((l, i) => (
-                            <div key={i} className="truncate text-zinc-400">
-                              [{i + 1}] {l.title} {l.domain ? `(${l.domain})` : ''}
+                    </div>
+                    <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
+                      <div className="text-[#ff9900] font-bold uppercase tracking-wider">EXECUTION TRACE</div>
+                      {traceSteps.length > 0 ? (
+                        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 text-[11px] text-zinc-400">
+                          {traceSteps.map((s, idx) => (
+                            <div key={`${s.at}-${idx}`} className="flex items-center justify-between gap-2">
+                              <span className="truncate">✓ {s.label}</span>
+                              <span className="tabular-nums shrink-0 text-zinc-500">
+                                {(() => {
+                                  const endAt =
+                                    idx < traceSteps.length - 1
+                                      ? traceSteps[idx + 1].at
+                                      : (answer as any)?.completedAt ??
+                                        (answer?.elapsedMs !== undefined ? traceSteps[0].at + answer.elapsedMs : undefined);
+                                  if (endAt === undefined) return 'done';
+                                  const durMs = Math.max(0, endAt - s.at);
+                                  return durMs < 50 ? '<0.1s' : `${(durMs / 1000).toFixed(1)}s`;
+                                })()}
+                              </span>
                             </div>
                           ))}
                         </div>
+                      ) : (
+                        <div className="text-zinc-500 text-[11px]">NO TRACE DATA RECORDED</div>
                       )}
                     </div>
                   </div>

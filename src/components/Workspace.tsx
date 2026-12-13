@@ -2144,6 +2144,7 @@ export default function Workspace({
     setIsAiLoading(true);
     setQiPendingStatus('STARTING');
     setQiTraceSteps([]);
+    let latestTraceSteps: Array<{ label: string; at: number }> = [];
     qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: Date.now() };
     const reqId = `qi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const warnTimer = setTimeout(() => {
@@ -2158,6 +2159,7 @@ export default function Workspace({
         if (!sRes.ok) return;
         const sData = await sRes.json();
         if (Array.isArray(sData?.steps) && sData.steps.length > 0) {
+          latestTraceSteps = sData.steps;
           setQiTraceSteps(sData.steps);
         }
         const nextLabel = sData?.current;
@@ -2208,7 +2210,11 @@ export default function Workspace({
           geminiUnavailable: data.geminiUnavailable,
           noModelAvailable: data.noModelAvailable,
           elapsedMs: data.elapsedMs,
-          fallbackReason: data.fallbackReason
+          completedAt: data.completedAt || Date.now(),
+          fallbackReason: data.fallbackReason,
+          traceSteps: Array.isArray(data.traceSteps) && data.traceSteps.length > 0
+            ? data.traceSteps
+            : (latestTraceSteps.length > 0 ? latestTraceSteps : undefined)
         }
       ]);
     } catch {
@@ -4479,7 +4485,7 @@ export default function Workspace({
           answer={answerMsg}
           isPending={entry.isPending}
           pendingStatus={entry.isPending ? qiPendingStatus : undefined}
-          traceSteps={entry.isPending ? qiTraceSteps : undefined}
+          traceSteps={entry.isPending ? qiTraceSteps : (entry.answer as any)?.traceSteps}
           onChangeChartPeriod={entry.answer ? makeChartPeriodHandler(entry.answer) : async () => {}}
           onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
           onChangeFundamentalsPeriod={entry.answer ? makeFundamentalsPeriodHandler(entry.answer) : async () => {}}

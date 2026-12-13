@@ -1885,7 +1885,6 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
 
   // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
-  qiStatusTracker.emit(requestId, "PLANNING");
   let explicitTickers = extractTickersFromCommand(cmdStr, ticker);
   if (explicitTickers.length === 0 && !MACRO_QUERY_RE.test(cmdStr) && cmdStr.trim().length > 2) {
     try {
@@ -1922,7 +1921,19 @@ app.post("/api/terminal/analyze", async (req, res) => {
       : cmdStr;
   const dataPlan = buildQiDataPlan(effectiveCmd, cmdTickers, screen);
   if (dataPlan.length > 0) {
-    qiStatusTracker.emit(requestId, `PLANNED · ${dataPlan.map((t) => t.toUpperCase()).join(" · ")}`);
+    qiStatusTracker.emit(requestId, "IDENTIFYING REQUEST SCOPE");
+    const planLabelMap: Record<string, string> = {
+      overview: "CREATING OVERVIEW",
+      quote: "RETRIEVING QUOTE",
+      earnings: "RETRIEVING EARNINGS",
+      analyst: "RETRIEVING ANALYST ESTIMATES",
+      institutional: "RETRIEVING INSTITUTIONAL HOLDINGS",
+      macro: "RETRIEVING MACROECONOMIC DATA",
+      news: "RETRIEVING MARKET NEWS",
+    };
+    for (const toolId of dataPlan) {
+      qiStatusTracker.emit(requestId, planLabelMap[toolId] || `RETRIEVING ${toolId.toUpperCase()}`);
+    }
   }
   const hasTickerOrDataIntent = dataPlan.length > 0;
   const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
@@ -1950,8 +1961,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     screen !== "ANR";
 
   if (needsLocalContext) {
-    const tickerPart = cmdTickers.length > 0 ? `${cmdTickers.join(", ")} · ` : "";
-    qiStatusTracker.emit(requestId, `DATA PULLED · ${tickerPart}${dataProviders.join(", ") || "YAHOO"}`);
+    qiStatusTracker.emit(requestId, "RETRIEVING FINANCIAL DATA");
     try {
       if (cmdTickers.length > 0 && !dataPlan.includes("macro")) {
         const askCtx = await buildAskFinancialContext({
@@ -2044,10 +2054,9 @@ app.post("/api/terminal/analyze", async (req, res) => {
   if (wantGrounding && eff.mode !== "local" && eff.mode !== "none" && eff.grounding !== "off" && !qiQuotaBreaker.isGroundingOpen(eff.geminiModel)) {
     qiStatusTracker.emit(requestId, "SEARCHING THE WEB");
   } else if (eff.mode === "local") {
-    const resolvedLocalModel = eff.localModel || (await createLocalProvider().getModelId?.().catch(() => null)) || "local";
-    qiStatusTracker.emit(requestId, `ASKING LOCAL · ${resolvedLocalModel}`);
+    qiStatusTracker.emit(requestId, dataPlan.length > 0 ? "ANALYZING FINANCIAL DATA" : "GENERATING ANALYSIS");
   } else if (eff.mode !== "none") {
-    qiStatusTracker.emit(requestId, `ASKING GEMINI · ${eff.geminiModel}`);
+    qiStatusTracker.emit(requestId, dataPlan.length > 0 ? "ANALYZING FINANCIAL DATA" : "GENERATING ANALYSIS");
   }
   let { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
     providers: {
@@ -2130,7 +2139,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
     let dataGrounded = false;
     if (needsLocalContext && dataPlan.length > 0 && localPrompt) {
-      qiStatusTracker.emit(requestId, "CHECKING NUMBERS");
+      qiStatusTracker.emit(requestId, "VERIFYING NUMBERS");
       let numCheck = checkNumericGrounding(chainRes.text, localPrompt);
       if (numCheck.ok) {
         dataGrounded = true;
@@ -2207,6 +2216,8 @@ app.post("/api/terminal/analyze", async (req, res) => {
       limitReached,
       geminiUnavailable,
       elapsedMs: Date.now() - startedAt,
+      completedAt: Date.now(),
+      traceSteps: qiStatusTracker.get(requestId)?.steps || [],
       ...(limitReached ? { fallbackReason: "GEMINI LIMIT REACHED" } : geminiUnavailable ? { fallbackReason: "GEMINI UNAVAILABLE" } : {}),
       modelUsed: chainRes.modelId || (chainRes.providerId === "gemini" ? eff.geminiModel : "local-llm"),
       timestamp: new Date().toISOString(),
