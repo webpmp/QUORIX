@@ -174,6 +174,7 @@ test('NewsResponse escapes HTML, blocks unsafe URLs, and renders via MessageView
   assert.equal(html.includes('<script>'), false);
   assert.equal(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
   assert.equal(html.includes('href="javascript:'), false);
-  assert.equal(html.includes('SOURCES (1)'), true);
+  assert.equal(html.includes('SOURCES'), true);
+  assert.equal(html.includes('SOURCES (1)'), false);
   assert.equal(html.includes('LEGACY TEXT'), false);
 });
