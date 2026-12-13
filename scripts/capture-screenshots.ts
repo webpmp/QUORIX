@@ -131,7 +131,21 @@ const SCREENS: ScreenSpec[] = [
         );
       }
       await waitForFontsAndImages(page, 20000);
-      await page.waitForTimeout(500);
+      // Wait for CSS keyframe animation `quorixArticleReveal` (1.2s) on the featured article container to finish
+      await page.waitForFunction(
+        () => {
+          const link = document.querySelector('a[aria-label^="Read original article:"]');
+          if (!link) return false;
+          const container = link.closest('div[style]') as HTMLElement | null;
+          if (!container) return true;
+          const anims = container.getAnimations();
+          if (anims.some((a) => a.playState === 'running')) return false;
+          const clip = window.getComputedStyle(container).clipPath;
+          return clip !== 'inset(0px 100% 0px 0px)';
+        },
+        { timeout: 15000 }
+      );
+      await page.waitForTimeout(2000);
     },
   },
   {
