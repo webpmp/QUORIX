@@ -452,7 +452,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const outlookLabel = isWeekendBg ? 'WEEKEND READING' : 'DAILY MARKET BRIEF';
 
   const methodologyTooltipContent = (
-    <div className="space-y-2.5 text-[11px] leading-relaxed text-zinc-300">
+    <div className="space-y-2.5 text-xs leading-relaxed text-zinc-300">
       <div className="space-y-1">
         <p>Sentiment is calculated using ETF price performance across multiple funds representing each sector.</p>
         <ul className="space-y-0.5 text-zinc-200 pl-3 list-disc">
@@ -469,7 +469,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
       <p><span className="font-semibold text-zinc-100">Macro &amp; Rates</span> uses Treasury ETF performance rather than comparison with the S&amp;P 500.</p>
 
       <div className="border-t border-[#222831] pt-2 space-y-0.5">
-        <div className="text-[10px] font-bold tracking-wider text-zinc-100 uppercase">
+        <div className="text-xs font-bold tracking-wider text-zinc-100 uppercase">
           CURRENT CALCULATION
         </div>
         <div className="text-zinc-200 space-y-0.5">
@@ -637,7 +637,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         : 'opacity-0'
                     }`}
                   >
-                    <span className="text-[11px] font-bold text-zinc-400 tracking-wider uppercase">
+                    <span className="text-xs font-bold text-zinc-400 tracking-wider uppercase">
                       QUORIX SENTIMENT
                     </span>
                     {composite.score !== null && (
@@ -651,7 +651,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                       <div className="w-full h-[100px] md:h-[110px]" aria-hidden="true" />
                     ) : points.length === 0 ? (
                       <div
-                        className={`w-full h-[100px] md:h-[110px] flex items-center justify-center text-[11px] text-zinc-500 tracking-wider uppercase ${
+                        className={`w-full h-[100px] md:h-[110px] flex items-center justify-center text-xs text-zinc-400 tracking-wider uppercase ${
                           prefersReducedMotion ? '' : 'transition-opacity duration-300'
                         } opacity-100`}
                       >
@@ -791,7 +791,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                   >
                 {activeTickerScreen ? (
                   activeTickerScreen.performanceLoading && !activeTickerScreen.performance ? (
-                    <div className="text-[11px] text-zinc-400">LOADING TICKER DATA...</div>
+                    <div className="text-xs text-zinc-400">LOADING TICKER DATA...</div>
                   ) : activeTickerScreen.performance ? (
                     <div className="flex flex-wrap items-center gap-4">
                       <button
@@ -800,25 +800,25 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           e.stopPropagation();
                           onNavigateGp?.(activeTickerScreen.ticker);
                         }}
-                        className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                        className="text-xs font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
                       >
                         {activeTickerScreen.ticker}
                       </button>
                       <div className="flex items-center gap-4 text-xs">
                         <div>
-                          <span className="text-[10px] text-zinc-500 mr-1">1D</span>
+                          <span className="text-xs text-zinc-400 mr-1">1D</span>
                           <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return1D)}`}>
                             {formatPct(activeTickerScreen.performance.return1D)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-zinc-500 mr-1">5D</span>
+                          <span className="text-xs text-zinc-400 mr-1">5D</span>
                           <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return5D)}`}>
                             {formatPct(activeTickerScreen.performance.return5D)}
                           </span>
                         </div>
                         <div>
-                          <span className="text-[10px] text-zinc-500 mr-1">1M</span>
+                          <span className="text-xs text-zinc-400 mr-1">1M</span>
                           <span className={`font-bold tabular-nums ${pctColor(activeTickerScreen.performance.return1M)}`}>
                             {formatPct(activeTickerScreen.performance.return1M)}
                           </span>
@@ -826,18 +826,18 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="text-[11px] text-zinc-400">
+                    <div className="text-xs text-zinc-400">
                       {activeTickerScreen.ticker} PRICE DATA UNAVAILABLE.
                     </div>
                   )
                 ) : !hasProxyDefined ? (
-                  <div className="text-[11px] text-zinc-400">
+                  <div className="text-xs text-zinc-400">
                     NO DIRECT ETF PROXY FOR THIS THEME.
                   </div>
                 ) : etfLoading && !activeEtfSignal ? (
-                  <div className="text-[11px] text-zinc-400">LOADING ETF DATA...</div>
+                  <div className="text-xs text-zinc-400">LOADING ETF DATA...</div>
                 ) : etfError && !activeEtfSignal ? (
-                  <div className="text-[11px] text-zinc-400">ETF DATA UNAVAILABLE.</div>
+                  <div className="text-xs text-zinc-400">ETF DATA UNAVAILABLE.</div>
                 ) : activeEtfSignal ? (
                   <div className="flex flex-wrap items-center gap-4">
                     <div className="inline-flex items-center">
@@ -847,20 +847,20 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           e.stopPropagation();
                           onNavigateGp?.(activeEtfSignal.primaryEtf);
                         }}
-                        className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                        className="text-xs font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
                       >
                         {activeEtfSignal.primaryEtf}
                       </button>
                       {activeEtfSignal.secondaryEtf && (
                         <>
-                          <span className="text-[11px] font-bold text-zinc-500 mx-1">/</span>
+                          <span className="text-xs font-bold text-zinc-400 mx-1">/</span>
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               onNavigateGp?.(activeEtfSignal.secondaryEtf!);
                             }}
-                            className="text-[11px] font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                            className="text-xs font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
                           >
                             {activeEtfSignal.secondaryEtf}
                           </button>
@@ -869,19 +869,19 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     </div>
                     <div className="flex items-center gap-4 text-xs">
                       <div>
-                        <span className="text-[10px] text-zinc-500 mr-1">1D</span>
+                        <span className="text-xs text-zinc-400 mr-1">1D</span>
                         <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return1D)}`}>
                           {formatPct(activeEtfSignal.primary.return1D)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-zinc-500 mr-1">5D</span>
+                        <span className="text-xs text-zinc-400 mr-1">5D</span>
                         <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return5D)}`}>
                           {formatPct(activeEtfSignal.primary.return5D)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-zinc-500 mr-1">1M</span>
+                        <span className="text-xs text-zinc-400 mr-1">1M</span>
                         <span className={`font-bold tabular-nums ${pctColor(activeEtfSignal.primary.return1M)}`}>
                           {formatPct(activeEtfSignal.primary.return1M)}
                         </span>
@@ -889,7 +889,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="text-[11px] text-zinc-400">ETF DATA UNAVAILABLE.</div>
+                  <div className="text-xs text-zinc-400">ETF DATA UNAVAILABLE.</div>
                 )}
                   </div>
                 </div>
@@ -940,7 +940,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     {pullQuote ? (
                       <div className="min-w-0">
                         {outlookLabel && (
-                          <div className="text-[10px] font-bold tracking-wider text-zinc-400 uppercase mb-1">
+                          <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase mb-1">
                             {outlookLabel}
                           </div>
                         )}

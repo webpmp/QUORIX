@@ -51,7 +51,21 @@ interface VideoMetaCacheEntry {
   scheduledStartTime?: string;
   embeddable: boolean;
   channelId: string;
+  durationSeconds?: number;
   fetchedAt: number;
+}
+
+export function parseIso8601DurationSeconds(iso?: string): number | undefined {
+  if (!iso || typeof iso !== 'string') return undefined;
+  const match = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(iso.trim());
+  if (!match) return undefined;
+  const days = match[1] ? Number(match[1]) : 0;
+  const hours = match[2] ? Number(match[2]) : 0;
+  const minutes = match[3] ? Number(match[3]) : 0;
+  const seconds = match[4] ? Number(match[4]) : 0;
+  const total = days * 86400 + hours * 3600 + minutes * 60 + seconds;
+  if (!Number.isFinite(total) || total <= 0) return undefined;
+  return Math.round(total);
 }
 
 let cachedFeed: QuorixTvFeedResponse | null = null;
@@ -306,7 +320,7 @@ async function enrichVideoMetadata(
   for (let i = 0; i < uncachedIds.length; i += 50) {
     if (!canUseYouTubeApi()) break;
     const batch = uncachedIds.slice(i, i + 50);
-    const url = `${YOUTUBE_API_BASE}/videos?part=snippet,liveStreamingDetails,status&id=${encodeURIComponent(
+    const url = `${YOUTUBE_API_BASE}/videos?part=snippet,liveStreamingDetails,status,contentDetails&id=${encodeURIComponent(
       batch.join(',')
     )}&key=${encodeURIComponent(apiKey)}`;
 
@@ -334,6 +348,9 @@ async function enrichVideoMetadata(
           status?: {
             embeddable?: boolean;
           };
+          contentDetails?: {
+            duration?: string;
+          };
         }>;
       };
 
@@ -350,12 +367,18 @@ async function enrichVideoMetadata(
           broadcastStatus = 'upcoming';
         }
 
+        const durationSeconds =
+          broadcastStatus !== 'live'
+            ? parseIso8601DurationSeconds(item.contentDetails?.duration)
+            : undefined;
+
         videoMetaCache.set(item.id, {
           broadcastStatus,
           concurrentViewers: details?.concurrentViewers,
           scheduledStartTime: details?.scheduledStartTime,
           embeddable: item.status?.embeddable !== false,
           channelId: item.snippet?.channelId || '',
+          durationSeconds,
           fetchedAt: Date.now(),
         });
       }
@@ -498,8 +521,34 @@ function applyCachedMetaToVideos(videos: QuorixTvVideo[]): QuorixTvVideo[] {
         broadcastStatus: meta.broadcastStatus,
         concurrentViewers: meta.concurrentViewers,
         scheduledStartTime: meta.scheduledStartTime,
+        durationSeconds: meta.broadcastStatus === 'live' ? undefined : meta.durationSeconds,
       };
     });
+}
+
+export function mergeBroadcasterWithPreviousCache(
+  freshSection: QuorixTvBroadcasterSection,
+  prevSection: QuorixTvBroadcasterSection | undefined
+): QuorixTvBroadcasterSection {
+  if (!freshSection.error || !prevSection) return freshSection;
+  const hasFreshRecorded = freshSection.videos.some((v) => v.broadcastStatus !== 'live');
+  if (hasFreshRecorded) return freshSection;
+  const prevRecorded = prevSection.videos.filter((v) => v.broadcastStatus !== 'live');
+  if (prevRecorded.length === 0) return freshSection;
+
+  const seenIds = new Set(freshSection.videos.map((v) => v.videoId));
+  const merged = [...freshSection.videos];
+  for (const v of prevRecorded) {
+    if (!seenIds.has(v.videoId)) {
+      seenIds.add(v.videoId);
+      merged.push(v);
+    }
+  }
+  const { error: _ignored, ...withoutError } = freshSection;
+  return {
+    ...withoutError,
+    videos: merged,
+  };
 }
 
 function sortBroadcasterVideos(videos: QuorixTvVideo[]): QuorixTvVideo[] {
@@ -511,9 +560,30 @@ function sortBroadcasterVideos(videos: QuorixTvVideo[]): QuorixTvVideo[] {
   });
 }
 
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+export const FEED_ERROR_CACHE_TTL_MS = 120_000;
+
 export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvFeedResponse> {
   const now = Date.now();
-  if (!forceRefresh && cachedFeed && now - cachedFeed.fetchedAt < FEED_CACHE_TTL_MS) {
+  const hasCachedError = Boolean(cachedFeed?.broadcasters.some((b) => Boolean(b.error)));
+  const effectiveTtl = hasCachedError ? FEED_ERROR_CACHE_TTL_MS : FEED_CACHE_TTL_MS;
+  if (!forceRefresh && cachedFeed && now - cachedFeed.fetchedAt < effectiveTtl) {
     return cachedFeed;
   }
 
@@ -525,7 +595,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
     try {
       const enabledBroadcasters = getEnabledBroadcasters();
       const [rssSections, liveDiscovery] = await Promise.all([
-        Promise.all(enabledBroadcasters.map(fetchBroadcasterRss)),
+        mapWithConcurrency(enabledBroadcasters, 3, fetchBroadcasterRss),
         discoverLiveBroadcasts(forceRefresh),
         ensureChannelAvatars(enabledBroadcasters),
       ]);
@@ -558,11 +628,13 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
           merged.push(avatarUrl ? { ...v, channelAvatarUrl: avatarUrl } : v);
         }
 
-        return {
+        const freshSection: QuorixTvBroadcasterSection = {
           ...section,
           ...(avatarUrl ? { channelAvatarUrl: avatarUrl } : {}),
           videos: sortBroadcasterVideos(merged).slice(0, MAX_VIDEOS_PER_BROADCASTER),
         };
+        const prevSection = cachedFeed?.broadcasters.find((b) => b.id === section.id);
+        return mergeBroadcasterWithPreviousCache(freshSection, prevSection);
       });
 
       const allLiveVideos: QuorixTvVideo[] = [];

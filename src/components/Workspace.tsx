@@ -65,7 +65,18 @@ import {
   syncNewsPaywallStatuses,
 } from '../utils/newsPaywall';
 import { normalizeEcoCategory, ECO_RELEASE_CATEGORIES } from '../utils/ecoReleaseFilter';
-import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X, Tv } from 'lucide-react';
+import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X, Tv, CalendarRange, LayoutGrid, Eye, EyeOff } from 'lucide-react';
+import { QuorixTvGuide } from './QuorixTvGuide';
+import {
+  computeVideoProgressUpdate,
+  loadQtvProgressStore,
+  saveQtvProgressStore,
+  type QtvProgressMap,
+} from '../utils/qtvProgress';
+import {
+  buildQtvTickerKeywordSets,
+  matchesQtvTickerFilter,
+} from '../utils/qtvFilter';
 import { QuorixTvDiscovery } from './QuorixTvDiscovery';
 import { QuorixTvHeroPlayer } from './QuorixTvHeroPlayer';
 import { QuorixTvRelatedVideos } from './QuorixTvRelatedVideos';
@@ -1094,6 +1105,69 @@ export default function Workspace({
   const [tvHeroHeight, setTvHeroHeight] = useState<number | null>(null);
   const hasPlayedTvIntroRef = useRef<boolean>(false);
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
+  const [qtvViewMode, setQtvViewMode] = useState<'CHANNELS' | 'GUIDE'>('CHANNELS');
+  const [tvVideoProgressById, setTvVideoProgressById] = useState<QtvProgressMap>(() =>
+    loadQtvProgressStore()
+  );
+  const handleTvVideoProgress = useCallback(
+    (videoId: string, currentTimeSeconds: number, durationSeconds: number, ended: boolean) => {
+      setTvVideoProgressById((prev) => {
+        const updated = computeVideoProgressUpdate(prev[videoId], {
+          currentTimeSeconds,
+          durationSeconds,
+          ended,
+        });
+        if (!updated) return prev;
+        const next = { ...prev, [videoId]: updated };
+        saveQtvProgressStore(next);
+        return next;
+      });
+    },
+    []
+  );
+  const [hiddenTvChannelIds, setHiddenTvChannelIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('quorix_tv_channel_visibility_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { hiddenIds?: unknown } | unknown[];
+        const ids = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === 'object' && Array.isArray(parsed.hiddenIds)
+            ? parsed.hiddenIds
+            : [];
+        return new Set(ids.filter((id): id is string => typeof id === 'string'));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
+
+  useEffect(() => {
+    if (quorixTvBroadcasters.length === 0) return;
+    const validIds = new Set(quorixTvBroadcasters.map((b) => b.id));
+    setHiddenTvChannelIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      try {
+        localStorage.setItem(
+          'quorix_tv_channel_visibility_v1',
+          JSON.stringify({ version: 1, hiddenIds: Array.from(next) })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, [quorixTvBroadcasters]);
   const [channelDropdownOpen, setChannelDropdownOpen] = useState<boolean>(false);
   const channelDropdownRef = useRef<HTMLDivElement | null>(null);
   const tvDiscoveryScrollRef = useRef<HTMLDivElement | null>(null);
@@ -2770,7 +2844,7 @@ export default function Workspace({
                 <button
                   type="button"
                   onClick={handleToggleAllHpDays}
-                  className="px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase tracking-wider border border-[#3a3a3a] bg-black text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]"
+                  className="px-2 py-0.5 rounded text-xs font-mono font-bold uppercase tracking-wider border border-[#3a3a3a] bg-black text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]"
                 >
                   {allDaysExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
                 </button>
@@ -3282,7 +3356,7 @@ export default function Workspace({
             </span>
             <div className="flex items-center gap-3">
               <span
-                className={`text-[11px] font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
+                className={`text-xs font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
                   newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
                     ? 'text-red-400 opacity-100'
                     : refreshTimestampVisible && activeNewsHeaderRefreshTs > 0
@@ -3319,62 +3393,62 @@ export default function Workspace({
 
           {newsHubTab === 'TV' ? (() => {
             const tvPageSize = tvCols * 2;
-            const eligibleTvBroadcasters = quorixTvBroadcasters
+            const allEligibleTvBroadcasters = quorixTvBroadcasters
               .filter(
                 (b) => b.videos.length > 0 || Boolean(b.error && b.error !== 'No recent videos available')
               )
               .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+            const rawVisibleBroadcasters = allEligibleTvBroadcasters.filter(
+              (b) => !hiddenTvChannelIds.has(b.id)
+            );
+            const eligibleTvBroadcasters =
+              rawVisibleBroadcasters.length > 0
+                ? rawVisibleBroadcasters
+                : allEligibleTvBroadcasters.slice(0, 1);
+            const hiddenEligibleTvBroadcasters = allEligibleTvBroadcasters.filter(
+              (b) => hiddenTvChannelIds.has(b.id) && !eligibleTvBroadcasters.some((v) => v.id === b.id)
+            );
+            const toggleTvChannelVisibility = (channelId: string) => {
+              const isCurrentlyHidden = hiddenTvChannelIds.has(channelId);
+              if (!isCurrentlyHidden && eligibleTvBroadcasters.length <= 1) {
+                return;
+              }
+              setHiddenTvChannelIds((prev) => {
+                const next = new Set(prev);
+                if (next.has(channelId)) {
+                  next.delete(channelId);
+                } else {
+                  next.add(channelId);
+                }
+                try {
+                  localStorage.setItem(
+                    'quorix_tv_channel_visibility_v1',
+                    JSON.stringify({ version: 1, hiddenIds: Array.from(next) })
+                  );
+                } catch {
+                  // Ignore storage errors
+                }
+                return next;
+              });
+            };
             const safeChannelIndex = Math.min(
               selectedChannelIndex,
               Math.max(0, eligibleTvBroadcasters.length - 1)
             );
             const activeChannel = eligibleTvBroadcasters[safeChannelIndex];
             const isFilteredMode = activeNewsHubFilterTickers.length > 0;
+            const qtvTickerKeywordSets = isFilteredMode
+              ? buildQtvTickerKeywordSets(activeNewsHubFilterTickers, stocks)
+              : [];
             const filteredChannel = (() => {
               if (!isFilteredMode) return activeChannel;
-              const QTV_TICKER_ALIASES: Record<string, string[]> = {
-                TSM: ['TSM', 'TSMC', 'TAIWAN SEMICONDUCTOR', 'TAIWAN SEMICONDUCTOR MANUFACTURING'],
-                TSMC: ['TSM', 'TSMC', 'TAIWAN SEMICONDUCTOR', 'TAIWAN SEMICONDUCTOR MANUFACTURING'],
-              };
-              const tickerKeywordSets = activeNewsHubFilterTickers.map((sym) => {
-                const keywords = new Set<string>([sym]);
-                const aliases = QTV_TICKER_ALIASES[sym];
-                if (aliases) {
-                  aliases.forEach((a) => keywords.add(a));
-                }
-                const strongAliases = GP_STRONG_ALIASES[sym];
-                if (strongAliases) {
-                  strongAliases.forEach((a) => keywords.add(a.toUpperCase()));
-                }
-                const group = getActiveTickerGroup(sym);
-                group.forEach((g) => keywords.add(g.toUpperCase()));
-                const normCompany = normalizeCompanyName(stocks[sym]?.name);
-                if (normCompany && normCompany.length >= 3) {
-                  keywords.add(normCompany.toUpperCase());
-                }
-                const companyFirstWord = (stocks[sym]?.name || '').trim().toUpperCase().split(/\s+/)[0] || '';
-                if (companyFirstWord.length >= 3) {
-                  keywords.add(companyFirstWord);
-                }
-                return Array.from(keywords);
-              });
-
-              const matchesKeyword = (text: string, kw: string): boolean => {
-                const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                return new RegExp(`(?<![A-Z0-9])${escaped}(?![A-Z0-9])`, 'i').test(text);
-              };
 
               const seenIds = new Set<string>();
               const matchedVideos = [];
               for (const broadcaster of quorixTvBroadcasters) {
                 for (const v of broadcaster.videos) {
                   if (seenIds.has(v.videoId)) continue;
-                  const upperTitle = v.title.toUpperCase();
-                  const upperBroadcaster = v.broadcasterName.toUpperCase();
-                  const matchesAnyTicker = tickerKeywordSets.some((kwSet) =>
-                    kwSet.some((kw) => matchesKeyword(upperTitle, kw) || matchesKeyword(upperBroadcaster, kw))
-                  );
-                  if (matchesAnyTicker) {
+                  if (matchesQtvTickerFilter(v, qtvTickerKeywordSets)) {
                     seenIds.add(v.videoId);
                     matchedVideos.push(v);
                   }
@@ -3492,7 +3566,7 @@ export default function Workspace({
                       >
                         LATEST MARKET NEWS
                       </span>
-                      <span className="text-zinc-600">|</span>
+                      <span className="text-zinc-400">|</span>
                       <span
                         role="button"
                         tabIndex={0}
@@ -3529,7 +3603,16 @@ export default function Workspace({
                           </button>
                         </span>
                       ))}
-                      <div className="inline-flex items-center gap-2.5">
+                      <div className="inline-flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setQtvViewMode((prev) => (prev === 'CHANNELS' ? 'GUIDE' : 'CHANNELS'))}
+                          aria-label={qtvViewMode === 'CHANNELS' ? 'Switch to Guide' : 'Switch to Channels'}
+                          title={qtvViewMode === 'CHANNELS' ? 'Switch to Guide' : 'Switch to Channels'}
+                          className="w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+                        >
+                          {qtvViewMode === 'CHANNELS' ? <CalendarRange size={14} /> : <LayoutGrid size={14} />}
+                        </button>
                         {displayedChannelName && (
                           <div ref={channelDropdownRef} className="relative">
                             <button
@@ -3543,57 +3626,120 @@ export default function Workspace({
                               aria-haspopup="listbox"
                               aria-expanded={channelDropdownOpen}
                               title={displayedChannelName}
-                              className={`h-6 px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-[11px] font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
+                              className={`h-6 px-2.5 inline-flex items-center justify-center whitespace-nowrap rounded border border-[#262626] bg-[#0a0a0a] transition-colors text-xs font-mono font-bold uppercase tracking-wider focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
                                 isFilteredMode || eligibleTvBroadcasters.length === 0
-                                  ? 'text-zinc-500 cursor-default'
+                                  ? 'text-zinc-400 cursor-default'
                                   : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                               }`}
                             >
                               <span>{displayedChannelName}</span>
                             </button>
-                            {channelDropdownOpen && !isFilteredMode && eligibleTvBroadcasters.length > 0 && (
+                            {channelDropdownOpen && !isFilteredMode && allEligibleTvBroadcasters.length > 0 && (
                               <div
                                 role="listbox"
                                 aria-label="Select broadcaster channel"
-                                className="absolute left-0 top-full mt-1 z-50 min-w-full w-max max-w-[min(24rem,calc(100vw-2rem))] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#262626] bg-[#0a0a0a] shadow-lg py-1.5"
+                                className="absolute right-0 top-full mt-2 z-50 w-max min-w-full max-w-[calc(100vw-2rem)] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#262626] bg-[#0a0a0a] shadow-lg p-2 space-y-2"
                               >
-                                {eligibleTvBroadcasters.map((b, idx) => {
-                                  const isActive = idx === safeChannelIndex;
-                                  const hpColGroup = (
-          <colgroup>
-            <col className="w-[100px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[150px]" />
-          </colgroup>
-        );
-        const hpDiffPaddingClass = 'pl-3 pr-6';
-
-        return (
-                                    <button
-                                      key={b.id}
-                                      type="button"
-                                      role="option"
-                                      aria-selected={isActive}
-                                      onClick={() => {
-                                        if (!isActive) {
-                                          handleSelectChannel(idx);
-                                        }
-                                        setChannelDropdownOpen(false);
-                                      }}
-                                      className={`w-full text-left px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider whitespace-normal break-words transition-colors cursor-pointer ${
-                                        isActive
-                                          ? 'text-[#38bdf8] bg-[#0c1622] font-bold'
-                                          : 'text-zinc-300 hover:text-[#38bdf8] hover:bg-[#111827]'
-                                      }`}
-                                    >
-                                      {b.name}
-                                    </button>
-                                  );
-                                })}
+                                <div className="space-y-0.5">
+                                  <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
+                                    ACTIVE CHANNELS
+                                  </div>
+                                  {eligibleTvBroadcasters.map((b, idx) => {
+                                    const isActive = idx === safeChannelIndex;
+                                    const isLastVisible = eligibleTvBroadcasters.length <= 1;
+                                    return (
+                                      <div
+                                        key={b.id}
+                                        className={`w-full flex items-center justify-between gap-2 rounded px-2 py-1.5 transition-colors ${
+                                          isActive
+                                            ? 'text-[#38bdf8] bg-[#0c1622]'
+                                            : 'text-zinc-300 hover:text-[#38bdf8] hover:bg-[#111827]'
+                                        }`}
+                                      >
+                                        <button
+                                          type="button"
+                                          role="option"
+                                          aria-selected={isActive}
+                                          onClick={() => {
+                                            if (!isActive) {
+                                              handleSelectChannel(idx);
+                                            }
+                                            setChannelDropdownOpen(false);
+                                          }}
+                                          className={`flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-mono uppercase tracking-wider cursor-pointer ${
+                                            isActive ? 'font-bold' : ''
+                                          }`}
+                                        >
+                                          {b.channelAvatarUrl ? (
+                                            <img
+                                              src={b.channelAvatarUrl}
+                                              alt=""
+                                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#262626]"
+                                            />
+                                          ) : (
+                                            <span className="w-4 h-4 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
+                                          )}
+                                          <span className="truncate">{b.name}</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleTvChannelVisibility(b.id);
+                                          }}
+                                          disabled={isLastVisible}
+                                          aria-label={isLastVisible ? 'Cannot hide last visible channel' : `Hide ${b.name}`}
+                                          title={isLastVisible ? 'Cannot hide last visible channel' : 'Hide channel'}
+                                          className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded transition-colors ${
+                                            isLastVisible
+                                              ? 'text-zinc-400 cursor-not-allowed'
+                                              : 'text-zinc-400 hover:text-[#38bdf8] cursor-pointer'
+                                          }`}
+                                        >
+                                          <Eye size={14} />
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                                {hiddenEligibleTvBroadcasters.length > 0 && (
+                                  <div className="space-y-0.5 pt-1 border-t border-[#1e242d]">
+                                    <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
+                                      HIDDEN CHANNELS
+                                    </div>
+                                    {hiddenEligibleTvBroadcasters.map((b) => (
+                                      <div
+                                        key={b.id}
+                                        className="w-full flex items-center justify-between gap-2 rounded px-2 py-1.5 text-zinc-400 opacity-60 hover:opacity-90 hover:bg-[#111827] transition-colors"
+                                      >
+                                        <div className="flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-mono uppercase tracking-wider">
+                                          {b.channelAvatarUrl ? (
+                                            <img
+                                              src={b.channelAvatarUrl}
+                                              alt=""
+                                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#262626]"
+                                            />
+                                          ) : (
+                                            <span className="w-4 h-4 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
+                                          )}
+                                          <span className="truncate">{b.name}</span>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleTvChannelVisibility(b.id);
+                                          }}
+                                          aria-label={`Show ${b.name}`}
+                                          title="Show channel"
+                                          className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded text-zinc-400 hover:text-[#38bdf8] transition-colors cursor-pointer"
+                                        >
+                                          <EyeOff size={14} />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
@@ -3607,7 +3753,7 @@ export default function Workspace({
                             title="Previous Channel"
                             className={`w-6 h-6 inline-flex items-center justify-center rounded border border-[#262626] bg-[#0a0a0a] transition-colors ${
                               isFilteredMode || safeChannelIndex <= 0 || eligibleTvBroadcasters.length === 0
-                                ? 'text-zinc-600 cursor-default'
+                                ? 'text-zinc-400 cursor-default'
                                 : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                             }`}
                           >
@@ -3631,7 +3777,7 @@ export default function Workspace({
                               isFilteredMode ||
                               safeChannelIndex >= eligibleTvBroadcasters.length - 1 ||
                               eligibleTvBroadcasters.length === 0
-                                ? 'text-zinc-600 cursor-default'
+                                ? 'text-zinc-400 cursor-default'
                                 : 'text-[#38bdf8] hover:border-[#38bdf8]/70 hover:text-[#7dd3fc] cursor-pointer'
                             }`}
                           >
@@ -3642,7 +3788,27 @@ export default function Workspace({
                     </div>
                   </div>
                 </div>
-                <div ref={tvDiscoveryScrollRef} className="flex-1 min-h-0 overflow-y-auto pr-1">
+                {qtvViewMode === 'GUIDE' && (
+                  <QuorixTvGuide
+                    channels={eligibleTvBroadcasters}
+                    selectedChannelId={activeChannel?.id ?? null}
+                    selectedVideoId={selectedTvVideo?.videoId ?? null}
+                    playingBroadcasterId={selectedTvVideo?.broadcasterId ?? null}
+                    currentTimeSeconds={tvPlaybackState?.timeSeconds ?? 0}
+                    progressByVideoId={tvVideoProgressById}
+                    isFiltered={isFilteredMode}
+                    matchesVideoFilter={(video) =>
+                      matchesQtvTickerFilter(video, qtvTickerKeywordSets)
+                    }
+                    onSelectVideo={handleManualSelectTvVideo}
+                    loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
+                    error={quorixTvError}
+                  />
+                )}
+                <div
+                  ref={tvDiscoveryScrollRef}
+                  className={qtvViewMode === 'GUIDE' ? 'hidden' : 'flex-1 min-h-0 overflow-y-auto pr-1'}
+                >
                   <QuorixTvDiscovery
                     channel={filteredChannel}
                     loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
@@ -3721,7 +3887,7 @@ export default function Workspace({
                           >
                             LATEST MARKET NEWS
                           </span>
-                          <span className="text-zinc-600">|</span>
+                          <span className="text-zinc-400">|</span>
                           <span
                             role="button"
                             tabIndex={0}
@@ -3761,7 +3927,7 @@ export default function Workspace({
                             aria-label="Previous news page"
                             className={`bg-transparent border-0 p-0 h-6 inline-flex items-center justify-center transition-colors ${
                               safePage <= 0
-                                ? 'text-zinc-600 cursor-default'
+                                ? 'text-zinc-400 cursor-default'
                                 : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
                             }`}
                           >
@@ -3774,7 +3940,7 @@ export default function Workspace({
                             aria-label="Next news page"
                             className={`bg-transparent border-0 p-0 h-6 inline-flex items-center justify-center transition-colors ${
                               safePage >= totalPages - 1
-                                ? 'text-zinc-600 cursor-default'
+                                ? 'text-zinc-400 cursor-default'
                                 : 'text-[#38bdf8] hover:text-[#7dd3fc] cursor-pointer'
                             }`}
                           >
@@ -4630,7 +4796,7 @@ export default function Workspace({
                   <span className="text-xs text-zinc-300 block mb-2 leading-snug">Used for retrieving market data, stock quotes, trade activity, and market scanner data.</span>
                   <div className="space-y-2">
                     <div>
-                      <label className="text-[10px] text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_KEY</label>
+                      <label className="text-xs text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_KEY</label>
                       <input
                         type="password"
                         value={alpacaConfigured ? '••••••••••••••••••••••••' : ''}
@@ -4641,7 +4807,7 @@ export default function Workspace({
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_SECRET</label>
+                      <label className="text-xs text-zinc-400 font-mono uppercase block mb-1">ALPACA_API_SECRET</label>
                       <input
                         type="password"
                         value={alpacaConfigured ? '••••••••••••••••••••••••' : ''}
@@ -4880,7 +5046,7 @@ export default function Workspace({
 
         return (
                   <div key={categoryName} className="space-y-2">
-                    <span className="text-zinc-400 text-[10px] font-bold uppercase tracking-wider block border-b border-[#222] pb-1">
+                    <span className="text-zinc-400 text-xs font-bold uppercase tracking-wider block border-b border-[#222] pb-1">
                       {categoryName}
                     </span>
                     <div className="space-y-2.5">
@@ -5300,6 +5466,7 @@ export default function Workspace({
                 }
               }}
               onVideoWatched={markTvVideoWatched}
+              onVideoProgress={handleTvVideoProgress}
               onVideoEnded={() => advanceToNextTvVideo(false)}
               onVideoError={() => advanceToNextTvVideo(true)}
             />
@@ -5313,7 +5480,7 @@ export default function Workspace({
                     setNewsHubTab('TV');
                     onSelectScreen ? onSelectScreen('NEWS') : onExecuteCommand('NEWS');
                   }}
-                  className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] transition-colors cursor-pointer"
+                  className="text-xs font-mono font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] transition-colors cursor-pointer"
                 >
                   BACK TO QTV
                 </button>

@@ -293,7 +293,7 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
       : 'ADD HOLDING';
 
   const inputClass =
-    'w-full bg-[#080808] border border-[#333] rounded px-2 py-1.5 text-xs text-zinc-100 font-mono tabular-nums outline-none focus:border-[#ff9900] placeholder:text-zinc-600';
+    'w-full bg-[#080808] border border-[#333] rounded px-2 py-1.5 text-xs text-zinc-100 font-mono tabular-nums outline-none focus:border-[#ff9900] placeholder:text-zinc-400';
   const labelClass = 'block text-xs text-zinc-300 uppercase mb-1 font-bold';
 
   return (
@@ -345,7 +345,7 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
                 placeholder="$0.00"
                 className={inputClass}
               />
-              {cashError && <div className="text-[11px] text-[#ff4444] mt-1">{cashError}</div>}
+              {cashError && <div className="text-xs text-[#ff4444] mt-1">{cashError}</div>}
             </div>
             <div className="flex items-end gap-2">
               <button
@@ -386,9 +386,9 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
                 placeholder="e.g. AVGO"
                 className={`${inputClass} ${mode === 'edit' ? 'opacity-70 cursor-not-allowed' : ''}`}
               />
-              {tickerError && <div className="text-[11px] text-[#ff4444] mt-1">{tickerError}</div>}
+              {tickerError && <div className="text-xs text-[#ff4444] mt-1">{tickerError}</div>}
               {isDuplicate && (
-                <div className="text-[11px] text-[#ff4444] mt-1 flex flex-wrap items-center gap-1.5">
+                <div className="text-xs text-[#ff4444] mt-1 flex flex-wrap items-center gap-1.5">
                   <span>{normalizedTicker} is already in this portfolio. Edit it instead.</span>
                   <button
                     type="button"
@@ -400,7 +400,7 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
                 </div>
               )}
               {!tickerError && !isDuplicate && lookupStatus === 'missing' && (
-                <div className="text-[11px] text-zinc-400 mt-1">
+                <div className="text-xs text-zinc-400 mt-1">
                   No market data found for {normalizedTicker}. Check the symbol.
                 </div>
               )}
@@ -424,7 +424,7 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
                 placeholder="0"
                 className={inputClass}
               />
-              {sharesError && <div className="text-[11px] text-[#ff4444] mt-1">{sharesError}</div>}
+              {sharesError && <div className="text-xs text-[#ff4444] mt-1">{sharesError}</div>}
             </div>
 
             {/* 3. COST BASIS / SHARE */}
@@ -445,7 +445,7 @@ export const InlineHoldingPanel: React.FC<InlineHoldingPanelProps> = ({
                 placeholder="$0.00"
                 className={inputClass}
               />
-              {costError && <div className="text-[11px] text-[#ff4444] mt-1">{costError}</div>}
+              {costError && <div className="text-xs text-[#ff4444] mt-1">{costError}</div>}
             </div>
 
             {/* 4. Action cell */}

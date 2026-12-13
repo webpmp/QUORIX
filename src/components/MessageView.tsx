@@ -538,11 +538,11 @@ export const MessageView: React.FC<MessageViewProps> = ({
                     <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
                       <div className="text-[#ff9900] font-bold uppercase tracking-wider">EXECUTION TRACE</div>
                       {traceSteps.length > 0 ? (
-                        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 text-[11px] text-zinc-400">
+                        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 text-xs text-zinc-400">
                           {traceSteps.map((s, idx) => (
                             <div key={`${s.at}-${idx}`} className="flex items-center justify-between gap-2">
                               <span className="truncate">✓ {s.label}</span>
-                              <span className="tabular-nums shrink-0 text-zinc-500">
+                              <span className="tabular-nums shrink-0 text-zinc-400">
                                 {(() => {
                                   const endAt =
                                     idx < traceSteps.length - 1
@@ -558,7 +558,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                           ))}
                         </div>
                       ) : (
-                        <div className="text-zinc-500 text-[11px]">NO TRACE DATA RECORDED</div>
+                        <div className="text-zinc-400 text-xs">NO TRACE DATA RECORDED</div>
                       )}
                     </div>
                   </div>

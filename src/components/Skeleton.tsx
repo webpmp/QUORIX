@@ -29,7 +29,7 @@ export const DesOverviewSkeleton: React.FC = () => {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           {['LAST PRICE', 'DAY RANGE', 'PREVIOUS CLOSE', 'TRADING VOLUME'].map((label) => (
             <div key={label} className="bg-[#050505] border border-[#333] p-3 rounded space-y-2">
-              <span className="text-zinc-500 block text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-zinc-400 block text-xs font-bold uppercase tracking-wider">
                 {label}
               </span>
               <Skeleton className="h-4 w-24" />
@@ -39,7 +39,7 @@ export const DesOverviewSkeleton: React.FC = () => {
 
         {/* MARKET & VALUATION METRICS */}
         <div className="space-y-2.5">
-          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-[11px] border-b border-zinc-800/80 pb-1">
+          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-xs border-b border-zinc-800/80 pb-1">
             MARKET &amp; VALUATION METRICS
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2.5">
@@ -54,7 +54,7 @@ export const DesOverviewSkeleton: React.FC = () => {
 
         {/* FINANCIAL HEALTH & CASH FLOW */}
         <div className="space-y-2.5">
-          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-[11px] border-b border-zinc-800/80 pb-1">
+          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-xs border-b border-zinc-800/80 pb-1">
             FINANCIAL HEALTH &amp; CASH FLOW
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-2.5">
@@ -69,7 +69,7 @@ export const DesOverviewSkeleton: React.FC = () => {
 
         {/* BUSINESS OVERVIEW */}
         <div className="space-y-2">
-          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-[11px] border-b border-zinc-800/80 pb-1">
+          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-xs border-b border-zinc-800/80 pb-1">
             BUSINESS OVERVIEW
           </div>
           <div className="space-y-1.5 pt-0.5">
@@ -82,7 +82,7 @@ export const DesOverviewSkeleton: React.FC = () => {
 
         {/* KEY EXECUTIVES */}
         <div className="space-y-2">
-          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-[11px] border-b border-zinc-800/80 pb-1">
+          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-xs border-b border-zinc-800/80 pb-1">
             KEY EXECUTIVES
           </div>
           <div className="space-y-2 pt-0.5">
@@ -97,7 +97,7 @@ export const DesOverviewSkeleton: React.FC = () => {
 
         {/* RECENT HEADLINES */}
         <div className="space-y-2">
-          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-[11px] border-b border-zinc-800/80 pb-1">
+          <div className="text-[#ff9900] font-bold uppercase tracking-wider text-xs border-b border-zinc-800/80 pb-1">
             RECENT HEADLINES
           </div>
           <div className="space-y-2 pt-0.5">

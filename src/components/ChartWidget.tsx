@@ -2401,7 +2401,7 @@ export default function ChartWidget({
             {fiftyTwoWeekBadge && (
               <span
                 data-testid="52w-badge"
-                className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded border border-[#CA8A04] bg-[#FACC15] text-[#181818] text-[11px] sm:text-xs font-bold tracking-wider uppercase"
+                className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded border border-[#CA8A04] bg-[#FACC15] text-[#181818] text-xs sm:text-xs font-bold tracking-wider uppercase"
               >
                 {fiftyTwoWeekBadge}
               </span>

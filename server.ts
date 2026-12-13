@@ -2234,7 +2234,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     } else {
       const tried: string[] = [];
       if (eff.mode === "auto" || eff.mode === "gemini") {
-        tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus(eff.geminiModel) : "not configured"})`);
+        tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus() : "not configured"})`);
       }
       if (eff.mode === "auto" || eff.mode === "local") {
         tried.push("Local (unreachable)");

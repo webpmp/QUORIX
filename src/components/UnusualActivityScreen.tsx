@@ -265,7 +265,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'PRICE MOMENTUM SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
+          <div className="space-y-1.5 text-xs font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Intraday price momentum and breakout strength.
             </div>
@@ -315,7 +315,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'UNUSUAL VOLUME SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
+          <div className="space-y-1.5 text-xs font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Volume intensity compared against 20-day historical baseline.
             </div>
@@ -375,7 +375,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: 'TRADE VELOCITY SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
+          <div className="space-y-1.5 text-xs font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Consolidated execution intensity and trade count velocity.
             </div>
@@ -417,7 +417,7 @@ function getSignalCategoryLegend(tab: SignalTab) {
       return {
         title: '52-WEEK HIGH / LOW SIGNALS',
         content: (
-          <div className="space-y-1.5 text-[11px] font-mono whitespace-normal break-words">
+          <div className="space-y-1.5 text-xs font-mono whitespace-normal break-words">
             <div className="text-zinc-400 pb-1 border-b border-[#262626]">
               Price testing or breaking 52-week historical boundary extremes.
             </div>
@@ -755,7 +755,7 @@ export default function UnusualActivityScreen({
               )}
             </div>
 
-            <div className="flex items-center gap-1 text-[11px] text-zinc-300 bg-[#111] border border-[#333] px-2 py-1 rounded">
+            <div className="flex items-center gap-1 text-xs text-zinc-300 bg-[#111] border border-[#333] px-2 py-1 rounded">
               <span className="text-zinc-300">MIN PX:</span>
               <select
                 value={minPrice}
@@ -810,7 +810,7 @@ export default function UnusualActivityScreen({
             ) : (
               <>
                 <span>NO QUALIFYING CANDIDATES FOUND</span>
-                <span className="text-[11px] text-zinc-300">
+                <span className="text-xs text-zinc-300">
                   Try adjusting the minimum price filter or searching for a different ticker.
                 </span>
               </>
@@ -818,7 +818,7 @@ export default function UnusualActivityScreen({
           </div>
         ) : (
           <table className="w-full text-left border-collapse font-mono text-xs">
-            <thead className="sticky top-0 bg-[#0d0d0d] border-b border-[#2a2a2a] text-zinc-300 uppercase tracking-wider text-[11px] select-none z-10">
+            <thead className="sticky top-0 bg-[#0d0d0d] border-b border-[#2a2a2a] text-zinc-300 uppercase tracking-wider text-xs select-none z-10">
               <tr>
                 <th
                   onClick={() => handleSort('symbol')}
@@ -999,7 +999,7 @@ export default function UnusualActivityScreen({
                         >
                           {cand.relativeVolume !== null ? (
                             <span
-                              className={`px-1.5 py-0.5 rounded text-[11px] ${
+                              className={`px-1.5 py-0.5 rounded text-xs ${
                                 cand.relativeVolume >= 3.0
                                   ? 'bg-amber-950/60 text-amber-300 border border-amber-600/40'
                                   : cand.relativeVolume >= 1.5
@@ -1010,7 +1010,7 @@ export default function UnusualActivityScreen({
                               {cand.relativeVolume.toFixed(2)}x
                             </span>
                           ) : (
-                            <span className="text-zinc-600">UNAVAILABLE</span>
+                            <span className="text-zinc-400">UNAVAILABLE</span>
                           )}
                         </td>
                       </>

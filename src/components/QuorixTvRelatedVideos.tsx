@@ -141,16 +141,16 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
                   />
                 )}
                 {playingVideoId === video.videoId ? (
-                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-xs font-mono font-bold tracking-wider uppercase shadow">
                     NOW PLAYING
                   </span>
                 ) : isLive ? (
-                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-xs font-mono font-bold tracking-wider uppercase shadow">
                     LIVE NOW
                   </span>
                 ) : null}
                 {!isLive && playingVideoId !== video.videoId && upNextVideoId === video.videoId && (
-                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                  <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-xs font-mono font-bold tracking-wider uppercase shadow">
                     UP NEXT
                   </span>
                 )}
@@ -167,7 +167,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
                     </span>
                   )}
                 {video.broadcastStatus === 'upcoming' && (
-                  <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                  <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-xs font-mono font-bold tracking-wider uppercase shadow">
                     UPCOMING
                   </span>
                 )}
@@ -182,7 +182,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
                     {video.title}
                   </span>
                   {relTime && (
-                    <span className="text-[10px] font-mono text-zinc-500">{relTime}</span>
+                    <span className="text-xs font-mono text-zinc-400">{relTime}</span>
                   )}
                 </div>
               )}
@@ -191,7 +191,7 @@ export const QuorixTvRelatedVideos: React.FC<QuorixTvRelatedVideosProps> = ({
         })}
       </div>
       {hasMore && (
-        <div ref={sentinelRef} className="min-h-[20px] py-1 text-center text-[10px] font-mono text-zinc-500">
+        <div ref={sentinelRef} className="min-h-[20px] py-1 text-center text-xs font-mono text-zinc-400">
           {loadingMore ? 'LOADING MORE...' : ''}
         </div>
       )}

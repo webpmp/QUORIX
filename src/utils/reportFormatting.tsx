@@ -176,7 +176,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
               <span className={`font-bold ${marginColor(grossVal)}`}>
                 {formatAnimatedPct(grossRaw, grossVal, progress.margin)}
               </span>
-              <span className="text-zinc-500 mx-1">/</span>
+              <span className="text-zinc-400 mx-1">/</span>
               <span className={`font-bold ${marginColor(operVal)}`}>
                 {formatAnimatedPct(operRaw, operVal, progress.margin)}
               </span>
@@ -185,7 +185,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
           <div className="space-y-1.5">
             {/* Gross Margin Track */}
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-zinc-400 w-16 shrink-0">GROSS</span>
+              <span className="text-xs font-mono text-zinc-400 w-16 shrink-0">GROSS</span>
               <div className="h-2 flex-1 rounded-xs bg-zinc-900 relative overflow-hidden">
                 <div
                   className="absolute top-0 bottom-0 w-px bg-zinc-500 z-10"
@@ -201,7 +201,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
             </div>
             {/* Operating Margin Track */}
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-mono text-zinc-400 w-16 shrink-0">OPERATING</span>
+              <span className="text-xs font-mono text-zinc-400 w-16 shrink-0">OPERATING</span>
               <div className="h-2 flex-1 rounded-xs bg-zinc-900 relative overflow-hidden">
                 <div
                   className="absolute top-0 bottom-0 w-px bg-zinc-500 z-10"
@@ -256,7 +256,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
               </div>
             </div>
           ) : (
-            <div className="text-xs font-mono text-zinc-500">
+            <div className="text-xs font-mono text-zinc-400">
               Valuation scale unavailable
             </div>
           )}
