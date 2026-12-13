@@ -122,7 +122,7 @@ export async function withProviderTimeout<T>(
 }
 
 const DATA_INTENT_RE =
-  /\b(describe|overview|business|valuation|fundamentals|margin|margins|cash\s+flow|risks|bull|bear|analyze|analyse|price|quote|earnings|analyst|rating|ratings|target|compare|vs\.?|versus|segments)\b/i;
+  /\b(tell\s+me\s+about|about|describe|overview|profile|summary|business|valuation|fundamentals|financials|revenue|sales|income|profit|ebitda|eps|margin|margins|cash\s+flow|fcf|free\s+cash\s+flow|debt|roe|roa|current\s+ratio|market\s+cap|dividend|yield|risks?|bull|bear|analyze|analyse|performance|outlook|price|quote|earnings|analyst|rating|ratings|target|compare|vs\.?|versus|segments|latest|current)\b/i;
 
 export function buildQiDataPlan(
   command: string,
@@ -160,44 +160,63 @@ export function buildQiDataPlan(
 
 export const NUMERIC_GROUNDING_THRESHOLD = 0.75;
 
+const FINANCIAL_CLAIM_RE =
+  /(?:\$\s*\d+(?:,\d{3})*(?:\.\d+)?(?:\s*[BMKTbmkt](?:illion|rillion)?)?|\d+(?:,\d{3})*(?:\.\d+)?\s*(?:%|percent|billion|million|trillion|[BMKT]|\bx\b))/gi;
+
 export function checkNumericGrounding(
   answerText: string,
   contextText: string
-): { ok: boolean; grounded: number; total: number; threshold: number } {
+): { ok: boolean; grounded: number; total: number; threshold: number; unsupported: string[] } {
   if (!answerText || !contextText) {
-    return { ok: true, grounded: 0, total: 0, threshold: NUMERIC_GROUNDING_THRESHOLD };
+    return { ok: true, grounded: 0, total: 0, threshold: NUMERIC_GROUNDING_THRESHOLD, unsupported: [] };
   }
-  // Strip [n] citation markers before extracting numbers
+  // Strip [n] citation markers before extracting financial claims
   const cleanedAnswer = answerText.replace(/\[\d+\]/g, '');
-  const answerNums = cleanedAnswer.match(/\d+(?:,\d{3})*(?:\.\d+)?/g) || [];
-  if (answerNums.length === 0) {
-    return { ok: true, grounded: 0, total: 0, threshold: NUMERIC_GROUNDING_THRESHOLD };
+  const claims = cleanedAnswer.match(FINANCIAL_CLAIM_RE) || [];
+  if (claims.length === 0) {
+    return { ok: true, grounded: 0, total: 0, threshold: NUMERIC_GROUNDING_THRESHOLD, unsupported: [] };
   }
 
   const normalizedContext = contextText.replace(/,/g, '');
   let grounded = 0;
+  const unsupported: string[] = [];
 
-  for (const rawNum of answerNums) {
-    const norm = rawNum.replace(/,/g, '');
-    if (normalizedContext.includes(norm)) {
+  for (const claim of claims) {
+    const numMatch = claim.match(/\d+(?:,\d{3})*(?:\.\d+)?/);
+    if (!numMatch) {
       grounded++;
       continue;
     }
-    // Allow 1-decimal rounding match (e.g. 3.88 -> 3.9)
+    const norm = numMatch[0].replace(/,/g, '');
     const val = parseFloat(norm);
+    const candidates = [norm];
     if (!isNaN(val)) {
-      const rounded1 = val.toFixed(1);
-      const rounded0 = Math.round(val).toString();
-      if (normalizedContext.includes(rounded1) || normalizedContext.includes(rounded0)) {
-        grounded++;
+      candidates.push(val.toFixed(1), val.toFixed(2), Math.round(val).toString());
+      // Scale conversions: B <-> M <-> T
+      if (/(?:b|billion)\b/i.test(claim)) {
+        candidates.push((val * 1000).toFixed(0), (val * 1000).toFixed(1), (val / 1000).toFixed(2));
+      } else if (/(?:m|million)\b/i.test(claim)) {
+        candidates.push((val / 1000).toFixed(2), (val / 1000).toFixed(1));
+      } else if (/(?:t|trillion)\b/i.test(claim)) {
+        candidates.push((val * 1000).toFixed(1), (val * 1000).toFixed(2));
       }
+      // Percentage <-> decimal (e.g. 31.5% <-> 0.315)
+      if (/%|percent/i.test(claim)) {
+        candidates.push((val / 100).toFixed(3), (val / 100).toFixed(2));
+      }
+    }
+    if (candidates.some((c) => normalizedContext.includes(c))) {
+      grounded++;
+    } else {
+      unsupported.push(claim.trim());
     }
   }
 
   return {
-    ok: grounded / answerNums.length >= NUMERIC_GROUNDING_THRESHOLD,
+    ok: grounded / claims.length >= NUMERIC_GROUNDING_THRESHOLD,
     grounded,
-    total: answerNums.length,
+    total: claims.length,
     threshold: NUMERIC_GROUNDING_THRESHOLD,
+    unsupported,
   };
 }

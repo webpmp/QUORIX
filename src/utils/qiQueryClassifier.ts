@@ -11,6 +11,9 @@ export const EXPLICIT_NEWS_CUE_RE = /\b(news|headlines?|search the web|latest ne
 export const ANALYSIS_INTENT_RE =
   /\b(explain|analy[sz]e|compare|summari[sz]e|describe|why|how\s+(?:do|does|would|will)|what\s+(?:is|are)|impact|affects?)\b/i;
 
+const FINANCIAL_METRIC_CUE_RE =
+  /\b(revenue|sales|net\s+income|operating\s+income|gross\s+profit|ebitda|eps|margin|margins|cash\s+flow|fcf|free\s+cash\s+flow|market\s+cap|p\/e|pe\s+ratio|dividend|roe|roa|debt|balance\s+sheet|income\s+statement|earnings|valuation|fundamentals|financials)\b/i;
+
 export function shouldRouteToNews(command: string, screen?: string): boolean {
   if (screen === 'NEWS') return true;
   const cmd = (command || '').trim();
@@ -18,7 +21,8 @@ export function shouldRouteToNews(command: string, screen?: string): boolean {
   if (EXPLICIT_NEWS_CUE_RE.test(cmd)) return true;
   if (!NEWS_QUERY_RE.test(cmd)) return false;
   // Broad news match (e.g. "latest", "movers") without explicit news cue:
-  // if it also has analysis intent, route to Gemini/DES/macro instead.
+  // if it has financial-metric or analysis intent, route to data-first analysis instead.
+  if (FINANCIAL_METRIC_CUE_RE.test(cmd)) return false;
   if (ANALYSIS_INTENT_RE.test(cmd)) return false;
   return true;
 }
