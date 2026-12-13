@@ -27,6 +27,26 @@ async function runTerminalCommand(page: Page, command: string): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
+async function waitForFontsAndImages(page: Page, timeout = 15000): Promise<void> {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForFunction(
+    () => {
+      const imgs = Array.from(document.querySelectorAll('img'));
+      return imgs.every((img) => {
+        const style = window.getComputedStyle(img);
+        if (style.display === 'none' || style.visibility === 'hidden' || img.offsetParent === null) {
+          return true;
+        }
+        return img.complete && img.naturalWidth > 0;
+      });
+    },
+    { timeout }
+  ).catch(() => {});
+  await page.evaluate(async () => {
+    const imgs = Array.from(document.querySelectorAll('img')).filter((img) => img.complete && img.naturalWidth > 0);
+    await Promise.all(imgs.map((img) => img.decode().catch(() => {})));
+  });
+}
 async function waitForNoSpinners(page: Page, timeout = 15000): Promise<void> {
   try {
     await page.waitForFunction(
@@ -85,12 +105,33 @@ const SCREENS: ScreenSpec[] = [
     command: 'NEWS',
     filename: 'news.png',
     waitForReady: async (page) => {
-      await waitForNoSpinners(page);
+      await waitForNoSpinners(page, 25000);
       await page.waitForFunction(
-        () => document.body.innerText.length > 500,
-        { timeout: 15000 }
+        () => {
+          const text = document.body.innerText;
+          return /NEWS HUB/i.test(text) && /LATEST MARKET NEWS/i.test(text);
+        },
+        { timeout: 25000 }
       );
-      await page.waitForTimeout(600);
+      // Wait for the right-side featured article (WEEKEND READING / DAILY MARKET BRIEF + pullQuote)
+      const featuredArticle = page.locator('a[aria-label^="Read original article:"]').first();
+      try {
+        await featuredArticle.waitFor({ state: 'visible', timeout: 30000 });
+        await page.waitForFunction(
+          () => {
+            const el = document.querySelector('a[aria-label^="Read original article:"]');
+            return Boolean(el && el.textContent && el.textContent.trim().length > 10);
+          },
+          { timeout: 15000 }
+        );
+      } catch (err) {
+        const hasLabel = await page.getByText(/WEEKEND READING|DAILY MARKET BRIEF/i).first().isVisible().catch(() => false);
+        throw new Error(
+          `NEWS HUB featured article did not render within timeout (outlookLabel visible: ${hasLabel}). ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      await waitForFontsAndImages(page, 20000);
+      await page.waitForTimeout(500);
     },
   },
   {
@@ -131,8 +172,9 @@ const SCREENS: ScreenSpec[] = [
         throw new Error('Selected QTV video is unavailable for embedded playback.');
       }
 
-      // Allow video frame to render
-      await page.waitForTimeout(1500);
+      // Move mouse away from the player and wait 10s for YouTube controls to auto-hide
+      await page.mouse.move(10, 10);
+      await page.waitForTimeout(10000);
     },
   },
   {
@@ -307,7 +349,52 @@ function isValidPng(buffer: Buffer): boolean {
   return buffer.length > 1024 && buffer.subarray(0, 8).equals(PNG_SIGNATURE);
 }
 
+function printUsage(): void {
+  const validScreens = SCREENS.map((s) => s.id).join(', ');
+  console.log(`Usage: npm run screenshots [-- --help] [-- --screen=<NAME>]
+
+Options:
+  --help            Show this help message and exit without capturing
+  --screen=<NAME>   Capture only the specified screen
+                    Valid screens: ${validScreens}`);
+}
+
+function parseArgs(argv: string[]): { help: boolean; screenId?: string } {
+  let help = false;
+  let screenId: string | undefined;
+
+  for (const arg of argv) {
+    if (arg === '--help' || arg === '-h') {
+      help = true;
+    } else if (arg.startsWith('--screen=')) {
+      screenId = arg.slice('--screen='.length).trim().toUpperCase();
+    } else {
+      console.error(`Unknown argument: ${arg}`);
+      printUsage();
+      process.exit(1);
+    }
+  }
+
+  return { help, screenId };
+}
+
 async function main(): Promise<void> {
+  const { help, screenId } = parseArgs(process.argv.slice(2));
+  if (help) {
+    printUsage();
+    process.exit(0);
+  }
+
+  let targetScreens = SCREENS;
+  if (screenId !== undefined) {
+    const match = SCREENS.find((s) => s.id.toUpperCase() === screenId);
+    if (!match) {
+      console.error(`Error: Unknown screen "${screenId}".`);
+      console.error(`Valid screens: ${SCREENS.map((s) => s.id).join(', ')}`);
+      process.exit(1);
+    }
+    targetScreens = [match];
+  }
   // Verify application is reachable before launching browser
   try {
     const res = await fetch(BASE_URL);
@@ -336,7 +423,7 @@ async function main(): Promise<void> {
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.locator('header form input').first().waitFor({ state: 'visible', timeout: 15000 });
 
-    for (const screen of SCREENS) {
+    for (const screen of targetScreens) {
       const targetPath = path.join(OUTPUT_DIR, screen.filename);
       try {
         await page.setViewportSize(screen.viewport ?? VIEWPORT);
@@ -372,7 +459,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`\nAll ${SCREENS.length} screenshots captured successfully in docs/screenshots/.`);
+  console.log(`\nAll ${targetScreens.length} screenshot(s) captured successfully in docs/screenshots/.`);
 }
 
 main();
