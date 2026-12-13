@@ -109,7 +109,7 @@ export const SourcesSection: React.FC<SourcesSectionProps> = ({
         className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
       >
         <span className="text-[#ff9900]">{expanded ? '▾' : '▸'}</span>
-        <span>SOURCES ({safeLinks.length})</span>
+        <span>SOURCES</span>
       </button>
 
       {expanded && (
@@ -470,20 +470,22 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   {answer.text}
                 </div>
               )}
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
-              {(answer.provider === 'gemini' || answer.provider === 'local' || (answer.dataProviders && answer.dataProviders.length > 0)) && (
-                <div className="mt-2 flex items-center justify-end">
+              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
+                  <SourcesSection
+                    links={answer.links}
+                    expanded={sourcesExpanded}
+                    onToggle={() => setSourcesExpanded((prev) => !prev)}
+                    highlightedIndex={highlightedSource}
+                  />
+                </div>
+                {(answer.provider === 'gemini' || answer.provider === 'local' || (answer.dataProviders && answer.dataProviders.length > 0)) && (
                   <button
                     type="button"
                     onClick={() => setDetailsModalSection(answer.provider === 'gemini' || answer.provider === 'local' ? 'model' : 'data')}
                     aria-label={`Model & data details: ${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
                     title={`${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` · ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
-                    className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
                   >
                     {answer.provider === 'gemini' ? (
                       <Sparkles size={12} />
@@ -493,8 +495,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       <Database size={12} />
                     )}
                   </button>
-                </div>
-              )}
+                )}
+              </div>
               {detailsModalSection && (
                 <div
                   role="dialog"
@@ -529,7 +531,11 @@ export const MessageView: React.FC<MessageViewProps> = ({
                           Fallback: {answer.fallbackReason || (answer.limitReached ? 'GEMINI LIMIT REACHED' : 'GEMINI UNAVAILABLE')}
                         </div>
                       )}
-                      {answer.elapsedMs !== undefined && <div>Elapsed: {answer.elapsedMs}ms</div>}
+                      {answer.elapsedMs !== undefined && (
+                        <div>
+                          Elapsed: {answer.elapsedMs >= 1000 ? `${(answer.elapsedMs / 1000).toFixed(1)}s` : `${answer.elapsedMs}ms`}
+                        </div>
+                      )}
                     </div>
                     <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
                       <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>

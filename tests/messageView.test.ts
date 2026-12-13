@@ -43,7 +43,7 @@ test('SourcesSection renders nothing when links are empty or all unsafe', () => 
   );
 });
 
-test('SourcesSection is collapsed by default with SOURCES (N)', () => {
+test('SourcesSection is collapsed by default with SOURCES', () => {
   const html = renderToStaticMarkup(
     React.createElement(SourcesSection, {
       links: [
@@ -53,7 +53,8 @@ test('SourcesSection is collapsed by default with SOURCES (N)', () => {
     })
   );
   assert.equal(html.includes('aria-expanded="false"'), true);
-  assert.equal(html.includes('SOURCES (2)'), true);
+  assert.equal(html.includes('SOURCES'), true);
+  assert.equal(html.includes('SOURCES (2)'), false);
   assert.equal(html.includes('https://reuters.com/a'), false);
 });
 
@@ -86,8 +87,8 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   // Both contain the exact same QI inner block
   assert.equal(standaloneHtml.includes('AAPL closed higher.'), true);
   assert.equal(pairedHtml.includes('AAPL closed higher.'), true);
-  assert.equal(standaloneHtml.includes('SOURCES (1)'), true);
-  assert.equal(pairedHtml.includes('SOURCES (1)'), true);
+  assert.equal(standaloneHtml.includes('SOURCES'), true);
+  assert.equal(pairedHtml.includes('SOURCES'), true);
 });
 
 test('MessageView pending state shows live trace with QiBadge and no bare QI label', () => {

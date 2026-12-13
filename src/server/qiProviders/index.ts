@@ -32,6 +32,11 @@ export const LOCAL_SYSTEM_INSTRUCTION = [
   'You have no live web access and no live market prices.',
   'Do not state current prices, dates, or recent events from memory.',
   'If the needed data was not provided in the prompt context, say plainly that you do not have live data.',
+  'Treat the supplied QUORIX financial data as the authoritative source for all numerical facts, prices, ratios, estimates, and reporting periods.',
+  'NEVER use pretrained knowledge to replace retrieved numbers or fill missing financial metrics, prices, or reporting periods.',
+  'Always identify the fiscal year or quarter (e.g. FY2025, Q1 2026) when presenting financial results, and clearly distinguish TTM/snapshot metrics from reported annual/quarterly filings.',
+  'If a data category (such as segment revenue) is marked unavailable in the context, state plainly that it is unavailable rather than fabricating it.',
+  'Synthesize the supplied data into meaningful financial analysis—explaining trends, drivers, and risks—rather than merely repeating raw numbers.',
   'Do not write a sources list, references section, or any URLs/links; cite only with [n] markers.',
   'Policy interest rates (such as the Fed funds target rate) are not inflation targets; the Fed’s longer-run inflation goal is 2%.',
 ].join(' ');

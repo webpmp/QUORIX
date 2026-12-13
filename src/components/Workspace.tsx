@@ -393,6 +393,8 @@ export default function Workspace({
   const lastProcessedPrefillIdRef = useRef<number | null>(null);
   const lastPrefillTextRef = useRef<string | null>(askPrefillPrompt?.text || null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const lastMessageRef = useRef<HTMLDivElement | null>(null);
+  const prevMessagesLenRef = useRef<number>(0);
   const bwriteInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -2270,8 +2272,20 @@ export default function Workspace({
   }, [activeScreen, userInput]);
 
   useEffect(() => {
-    if (activeScreen === 'ASK' || activeScreen === 'BWRITE') {
+    if (activeScreen === 'BWRITE') {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      prevMessagesLenRef.current = messages.length;
+      return;
+    }
+    if (activeScreen === 'ASK') {
+      const lenIncreased = messages.length > prevMessagesLenRef.current;
+      prevMessagesLenRef.current = messages.length;
+      const lastMsg = messages[messages.length - 1];
+      if (isAiLoading || lastMsg?.sender === 'user') {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      } else if (lenIncreased && lastMsg?.sender === 'terminal') {
+        lastMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }, [messages, isAiLoading, activeScreen]);
 
@@ -4458,9 +4472,10 @@ export default function Workspace({
         : undefined;
 
       return (
-        <MessageView
-          key={idx}
-          question={questionMsg}
+        <React.Fragment key={idx}>
+          {idx === entries.length - 1 && <div ref={lastMessageRef} />}
+          <MessageView
+            question={questionMsg}
           answer={answerMsg}
           isPending={entry.isPending}
           pendingStatus={entry.isPending ? qiPendingStatus : undefined}
@@ -4492,6 +4507,7 @@ export default function Workspace({
             }
           }}
         />
+        </React.Fragment>
       );
     });
   })()}

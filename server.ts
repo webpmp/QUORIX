@@ -39,6 +39,7 @@ import {
   buildQiDataPlan,
   checkNumericGrounding,
 } from "./src/server/qiData";
+import { buildAskFinancialContext } from "./src/server/askFinancialContext";
 import { qiStatusTracker } from "./src/server/qiStatusTracker";
 import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
@@ -1826,7 +1827,9 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
 
   // 1d. Inline fundamentals query (no model call)
-  const fndQuery = parseFundamentalsQuery(cmdStr);
+  // Skip FND widget for segment-revenue queries so ASK explicitly explains segment data is unavailable.
+  const isSegmentQuery = /\b(segment|segments|business\s+unit|product\s+breakdown)\b/i.test(cmdStr);
+  const fndQuery = isSegmentQuery ? { isFundamentals: false as const } : parseFundamentalsQuery(cmdStr);
   if (fndQuery.isFundamentals) {
     const explicitFndTickers = extractTickersFromCommand(cmdStr, ticker);
     const { tickers: fndTickers, unresolvedReference } = resolveQueryTickers(
@@ -1883,7 +1886,18 @@ app.post("/api/terminal/analyze", async (req, res) => {
 
   // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
   qiStatusTracker.emit(requestId, "PLANNING");
-  const explicitTickers = extractTickersFromCommand(cmdStr, ticker);
+  let explicitTickers = extractTickersFromCommand(cmdStr, ticker);
+  if (explicitTickers.length === 0 && !MACRO_QUERY_RE.test(cmdStr) && cmdStr.trim().length > 2) {
+    try {
+      const searchRes = await fetchYahooSearch(cmdStr, 3, 2);
+      const eq = searchRes.quotes.find((q: any) => q.quoteType === "EQUITY" && q.symbol);
+      if (eq?.symbol) {
+        explicitTickers = [eq.symbol.toUpperCase()];
+      }
+    } catch {
+      // ignore search resolution errors
+    }
+  }
   const { tickers: cmdTickers, unresolvedReference } = resolveQueryTickers(
     cmdStr,
     explicitTickers,
@@ -1927,66 +1941,100 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
 
   let localPrompt = `User query: "${cmdStr}"${cmdTickers.length > 0 ? `\nCurrent terminal context: ${JSON.stringify(context || {})}` : ""}`;
+  let geminiDataPrompt = prompt;
   let localSources: Array<{ title: string; publisher: string; domain: string; url: string }> = [];
 
   const needsLocalContext =
     hasTickerOrDataIntent &&
     screen !== "DES" &&
-    screen !== "ANR" &&
-    (eff.mode === "local" || !ai || qiQuotaBreaker.isOpen(eff.geminiModel));
+    screen !== "ANR";
 
   if (needsLocalContext) {
     const tickerPart = cmdTickers.length > 0 ? `${cmdTickers.join(", ")} · ` : "";
     qiStatusTracker.emit(requestId, `DATA PULLED · ${tickerPart}${dataProviders.join(", ") || "YAHOO"}`);
     try {
-      const ctxData = await runExistingApiFallback({
-        command: cmdStr || ticker || "",
-        screen,
-        ticker,
-        fredKey,
-      });
-      if (ctxData?.output) {
-        const asOfDate = new Date().toISOString().slice(0, 10);
-        const relabeledOutput = ctxData.output
-          .replace(/Fed Target:/gi, "Fed funds target rate (upper bound):")
-          .replace(/CPI YoY:/gi, "CPI inflation, year over year:");
-        localPrompt += `\n\nProvided terminal data (as of ${asOfDate}; use only these facts):\n${relabeledOutput.slice(0, 3500)}`;
-      }
-      if (Array.isArray(ctxData?.links) && ctxData.links.length > 0) {
-        const FRED_SERIES_MAP: Array<[RegExp, string, string]> = [
-          [/\bCPI\b/i, "CPIAUCSL", "FRED CPIAUCSL"],
-          [/\b10Y\b|\b10-Year\b/i, "DGS10", "FRED DGS10"],
-          [/\b2Y\b|\b2-Year\b/i, "DGS2", "FRED DGS2"],
-          [/\b10Y-2Y\b|\bT10Y2Y\b/i, "T10Y2Y", "FRED T10Y2Y"],
-          [/\bFed\s*Target\b/i, "DFEDTARU", "FRED DFEDTARU"],
-          [/\bFed\s*Funds\b|\bEffective\b/i, "FEDFUNDS", "FRED FEDFUNDS"],
-          [/\bMortgage\b/i, "MORTGAGE30US", "FRED MORTGAGE30US"],
-          [/\bGDP\b/i, "GDP", "FRED GDP"],
-          [/\bUnemployment\b/i, "UNRATE", "FRED UNRATE"],
-        ];
-        const expandedLinks: Array<{ title: string; url: string }> = [];
-        for (const l of ctxData.links) {
-          if (l.url === "https://fred.stlouisfed.org/" || l.url === "https://fred.stlouisfed.org") {
-            const matched = FRED_SERIES_MAP.filter(([re]) => re.test(cmdStr) || re.test(ctxData.output || ""));
-            if (matched.length > 0) {
-              for (const [, seriesId, label] of matched) {
-                expandedLinks.push({
-                  title: label,
-                  url: `https://fred.stlouisfed.org/series/${seriesId}`,
-                });
-              }
-              continue;
-            }
-          }
-          expandedLinks.push(l);
-        }
-        localSources = expandedLinks.slice(0, 8).map((l) => {
-          const { publisher, domain } = derivePublisherAndDomain(l.url, l.title);
-          return { title: l.title || publisher, publisher: l.title || publisher, domain, url: l.url };
+      if (cmdTickers.length > 0 && !dataPlan.includes("macro")) {
+        const askCtx = await buildAskFinancialContext({
+          command: cmdStr || ticker || "",
+          tickers: cmdTickers,
+          fetchers: {
+            fetchYahooQuoteSummary,
+            fetchYahooChartSnapshot,
+            fetchYahooSearch,
+          },
         });
-        localPrompt +=
-          "\n\nNumbered sources (cite as [n] when referencing):\n" +
-          localSources.map((s, idx) => `[${idx + 1}] ${s.publisher}`).join("\n");
+        if (askCtx.providersCalled.length > 0) {
+          for (const p of askCtx.providersCalled) {
+            if (!dataProviders.includes(p)) dataProviders.push(p);
+          }
+        }
+        if (askCtx.promptBlock) {
+          const asOfDate = new Date().toLocaleDateString("en-CA");
+          const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}`;
+          localPrompt += dataSection;
+          geminiDataPrompt += dataSection;
+        }
+        if (askCtx.sources.length > 0) {
+          localSources = askCtx.sources;
+          const sourcesSection =
+            "\n\nNumbered sources (cite as [n] when referencing):\n" +
+            localSources.map((s, idx) => `[${idx + 1}] ${s.publisher}`).join("\n");
+          localPrompt += sourcesSection;
+          geminiDataPrompt += sourcesSection;
+        }
+        console.log(
+          `[ASK CONTEXT] tickers=${cmdTickers.join(",")} scope=${askCtx.scope} providers=${askCtx.providersCalled.join(",") || "cache"} apiCalls=${askCtx.apiCallsConsumed}`
+        );
+      } else {
+        const ctxData = await runExistingApiFallback({
+          command: cmdStr || ticker || "",
+          screen,
+          ticker,
+          fredKey,
+        });
+        if (ctxData?.output) {
+          const asOfDate = new Date().toISOString().slice(0, 10);
+          const relabeledOutput = ctxData.output
+            .replace(/Fed Target:/gi, "Fed funds target rate (upper bound):")
+            .replace(/CPI YoY:/gi, "CPI inflation, year over year:");
+          localPrompt += `\n\nProvided terminal data (as of ${asOfDate}; use only these facts):\n${relabeledOutput.slice(0, 3500)}`;
+        }
+        if (Array.isArray(ctxData?.links) && ctxData.links.length > 0) {
+          const FRED_SERIES_MAP: Array<[RegExp, string, string]> = [
+            [/\bCPI\b/i, "CPIAUCSL", "FRED CPIAUCSL"],
+            [/\b10Y\b|\b10-Year\b/i, "DGS10", "FRED DGS10"],
+            [/\b2Y\b|\b2-Year\b/i, "DGS2", "FRED DGS2"],
+            [/\b10Y-2Y\b|\bT10Y2Y\b/i, "T10Y2Y", "FRED T10Y2Y"],
+            [/\bFed\s*Target\b/i, "DFEDTARU", "FRED DFEDTARU"],
+            [/\bFed\s*Funds\b|\bEffective\b/i, "FEDFUNDS", "FRED FEDFUNDS"],
+            [/\bMortgage\b/i, "MORTGAGE30US", "FRED MORTGAGE30US"],
+            [/\bGDP\b/i, "GDP", "FRED GDP"],
+            [/\bUnemployment\b/i, "UNRATE", "FRED UNRATE"],
+          ];
+          const expandedLinks: Array<{ title: string; url: string }> = [];
+          for (const l of ctxData.links) {
+            if (l.url === "https://fred.stlouisfed.org/" || l.url === "https://fred.stlouisfed.org") {
+              const matched = FRED_SERIES_MAP.filter(([re]) => re.test(cmdStr) || re.test(ctxData.output || ""));
+              if (matched.length > 0) {
+                for (const [, seriesId, label] of matched) {
+                  expandedLinks.push({
+                    title: label,
+                    url: `https://fred.stlouisfed.org/series/${seriesId}`,
+                  });
+                }
+                continue;
+              }
+            }
+            expandedLinks.push(l);
+          }
+          localSources = expandedLinks.slice(0, 8).map((l) => {
+            const { publisher, domain } = derivePublisherAndDomain(l.url, l.title);
+            return { title: l.title || publisher, publisher: l.title || publisher, domain, url: l.url };
+          });
+          localPrompt +=
+            "\n\nNumbered sources (cite as [n] when referencing):\n" +
+            localSources.map((s, idx) => `[${idx + 1}] ${s.publisher}`).join("\n");
+        }
       }
     } catch {
       // ignore context pre-fetch errors
@@ -2015,7 +2063,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     wantGrounding,
     geminiSystem: systemInstruction,
     localSystem: LOCAL_SYSTEM_INSTRUCTION,
-    geminiPrompt: prompt,
+    geminiPrompt: geminiDataPrompt,
     localPrompt,
     history: Array.isArray(history) ? history.slice(-6) : undefined,
     localSources,
@@ -2080,9 +2128,41 @@ app.post("/api/terminal/analyze", async (req, res) => {
 
   if (chainRes) {
     // Numeric grounding check on Tier 1/2 (data-first) answers when data context was actually provided
+    let dataGrounded = false;
     if (needsLocalContext && dataPlan.length > 0 && localPrompt) {
       qiStatusTracker.emit(requestId, "CHECKING NUMBERS");
-      const numCheck = checkNumericGrounding(chainRes.text, localPrompt);
+      let numCheck = checkNumericGrounding(chainRes.text, localPrompt);
+      if (numCheck.ok) {
+        dataGrounded = true;
+      } else if (numCheck.unsupported.length > 0) {
+        const retryPrompt = `${localPrompt}\n\nCORRECTION REQUIRED: Your previous draft contained unsupported financial numbers (${numCheck.unsupported.join(", ")}). Regenerate your answer using ONLY the supplied QUORIX financial data above.`;
+        const retryRes = await runQiProviderChain({
+          providers: {
+            gemini: ai ? createGeminiProvider(ai) : undefined,
+            local: screen === "DES" || screen === "ANR" ? undefined : createLocalProvider(),
+          },
+          breaker: qiQuotaBreaker,
+          providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+          providerOrder: eff.order,
+          groundingSetting: "off",
+          geminiModel: eff.geminiModel,
+          localModel: eff.localModel,
+          wantGrounding: false,
+          geminiSystem: systemInstruction,
+          localSystem: LOCAL_SYSTEM_INSTRUCTION,
+          geminiPrompt: retryPrompt,
+          localPrompt: retryPrompt,
+          localSources,
+        });
+        if (retryRes.result) {
+          const retryCheck = checkNumericGrounding(retryRes.result.text, localPrompt);
+          if (retryCheck.ok) {
+            chainRes = retryRes.result;
+            numCheck = retryCheck;
+            dataGrounded = true;
+          }
+        }
+      }
       if (!numCheck.ok) {
         console.log(
           `[QI ANALYZE] route=data-fallback-grounding reason=numeric-check-failed (${numCheck.grounded}/${numCheck.total} < ${numCheck.threshold}) plan=${dataPlan.join(",")} provider=fallback model=${chainRes.modelId || "unknown"} tier=0 elapsed=${Date.now() - startedAt}ms`
@@ -2100,7 +2180,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
           links: fallback.links,
           headlines: (fallback as any).headlines || [],
           provider: "fallback",
-          grounded: false,
+          grounded: Boolean(fallback?.output && dataProviders.length > 0),
           limitReached,
           geminiUnavailable,
           timestamp: new Date().toISOString(),
@@ -2122,7 +2202,8 @@ app.post("/api/terminal/analyze", async (req, res) => {
       modelId: chainRes.modelId,
       dataProviders,
       resolvedTickers: cmdTickers,
-      grounded: chainRes.grounded,
+      grounded: Boolean(chainRes.grounded || dataGrounded),
+      groundingType: chainRes.grounded ? "web" : dataGrounded ? "data" : "none",
       limitReached,
       geminiUnavailable,
       elapsedMs: Date.now() - startedAt,
