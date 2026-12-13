@@ -6,14 +6,69 @@ The documentation below details each module in the exact order it appears in the
 
 ### 1. Ask QUORIX (`ASK`)
 
-The Ask QUORIX workspace (`ASK` or `BWRITE`) provides conversational market and macro analysis using Google Gemini (`@google/genai`).
+Ask QUORIX is the terminal's natural-language financial and macroeconomic research assistant. It combines market data, financial fundamentals, economic indicators, and news to answer questions about securities, markets, and the broader economy. It supports hosted Google Gemini as well as optional local open models.
 
-- **Search Grounding**: Enriches prompts with live Google Search web grounding to capture breaking news and market-moving events.
+- **Search Grounding**: Enriches prompts with live Google Search web grounding through the Gemini provider to capture breaking news and market-moving events.
 - **Context Awareness**: Automatically pulls in quote data, price action, and macroeconomic context for the currently selected security or topic.
 - **Macro Integration**: Combines Federal Reserve economic indicators and current market stats into AI synthesis.
 - **Quick Prompts**: Supports natural language inquiries directly from the command bar (e.g., `Give me a brief analysis of NVDA`).
 
-<!-- TODO: screenshot of ASK module with search grounding -->
+<img src="screenshots/ask.png" alt="QUORIX Ask QUORIX (ASK)" width="800">
+
+#### Model Options
+- **Auto:** Automatically selects available providers according to the configured provider preference, using Gemini and optionally a local model as configured.
+- **Gemini:** Uses Google Gemini, with Search Grounding when enabled and available.
+- **Local:** Uses a configured local OpenAI-compatible model server, such as LM Studio. Local mode does not provide Gemini Search Grounding.
+- **Off:** Disables open-ended AI-generated answers while retaining supported deterministic data responses and inline data blocks.
+
+Gemini and local models are configurable options; a local model is not required to use ASK.
+
+#### Provider Configuration
+Gemini is the hosted provider, while local models can run optionally through LM Studio or another OpenAI-compatible server.
+
+**Google Gemini:**
+- `GEMINI_API_KEY` (or `API_KEY`)
+- `GEMINI_FALLBACK_MODELS`
+
+**Local Open Models:**
+- `LOCAL_LLM_BASE_URL` (default `http://localhost:1234/v1`)
+- `LOCAL_LLM_MODEL`
+- `LOCAL_LLM_API_KEY` (default `lm-studio`)
+- `LOCAL_LLM_TIMEOUT_MS` (default `45000`)
+
+**Provider Selection:**
+- `QI_PROVIDER_ORDER` (default `gemini,local`)
+- `QI_PROVIDER` (`auto`, `gemini`, `local`, or `none`)
+- `QI_GROUNDING` (`auto` or `off`)
+
+#### Research Capabilities
+- Financial and macroeconomic research using natural-language questions.
+- Market quotes and price information.
+- Company fundamentals and financial performance.
+- Economic indicators and Federal Reserve data.
+- Current financial news and headlines.
+- Context-aware follow-up questions about previously discussed securities.
+- Numeric responses grounded against available market and financial data.
+
+#### Inline Data Responses
+Certain questions can produce structured responses directly in the conversation without requiring a generated AI answer:
+- Financial news and headline summaries.
+- Interactive price charts with supported timeframes.
+- Company fundamentals and financial metric visualizations.
+- Links or command shortcuts to open the corresponding terminal views where available.
+
+#### Conversation Context
+- ASK maintains conversational context during the active session.
+- Follow-up questions can refer to previously discussed companies and tickers.
+- It can request clarification when the security or topic is ambiguous.
+
+#### INST and Congressional Trading
+For institutional Form 13F holdings and House congressional member trade records, see [Institutional Activity Monitor (`INST`)](#10-institutional-activity-monitor-inst) and [Congressional Trading (`CON`)](#congressional-trading-con).
+
+#### Known Limitations
+- Conversations are not persisted across page reloads.
+- One ticker per inline chart or fundamentals request; no multi-ticker chart comparison.
+- Local model response times depend on the selected local model and hardware.
 
 ---
 
@@ -28,7 +83,19 @@ The News Hub provides a consolidated, real-time stream of financial and market n
   - Clicking **SHOW ALL** returns the workspace to the broad-market news stream while preserving the global active ticker context.
 - **Live News Ticker Tape**: A continuous, auto-scrolling news ticker at the bottom of the screen displays real-time headlines with source indicators and hover-to-pause capability.
 
-<!-- TODO: screenshot of News Hub with ticker filter -->
+<img src="screenshots/news.png" alt="QUORIX News Hub (NEWS)" width="800">
+
+---
+
+### QUORIX TV (`QTV`)
+
+QUORIX TV (`QTV`) provides financial video discovery, an electronic program guide (EPG), and live/on-demand playback with ticker-linked market context.
+
+- **Electronic Program Guide (EPG)**: Displays scheduled financial programming across major business broadcasters.
+- **Ticker-Filtered Discovery**: Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
+- **Integrated Playback**: Watch broadcasts alongside live market quotes and transcripts.
+
+<img src="screenshots/qtv.png" alt="QUORIX TV (QTV)" width="800">
 
 ---
 
@@ -77,7 +144,7 @@ Graph Price (`GP`) displays direct SEC insider ownership filings below the chart
 
 *Note: SEC insider disclosures reflect reported filings and should not be interpreted as confirmation of future stock performance or investment recommendations. Insider reports do not require an API key.*
 
-<!-- TODO: screenshot of Graph Price with studies and insider transactions -->
+<img src="screenshots/gp.png" alt="QUORIX Graph Price (GP)" width="800">
 
 ---
 
@@ -90,7 +157,7 @@ The Correlation Analyzer evaluates statistical price movement relationships betw
 - **Overlapping Exposure Detection**: Identifies assets that appear diversified on the surface but share high correlation coefficients.
 - **Historical Basis**: Computes rolling correlation coefficients based on historical price series. Historical correlation does not guarantee identical relationships during future volatility regimes.
 
-<!-- TODO: screenshot of Correlation Analyzer matrix -->
+<img src="screenshots/corr.png" alt="QUORIX Correlation Analyzer (CORR)" width="800">
 
 ---
 
@@ -105,7 +172,7 @@ The Portfolio Risk Monitor provides institutional-grade portfolio risk decomposi
 - **Downside Risk & Stress Testing**: Analyzes potential portfolio drawdowns across historical market shock scenarios.
 - **Input Methods**: Supports interactive manual position entry, CSV portfolio file upload, and saved portfolio configurations.
 
-<!-- TODO: screenshot of Portfolio Risk Monitor dashboard -->
+<img src="screenshots/prm.png" alt="QUORIX Portfolio Risk Monitor (PRM)" width="800">
 
 ---
 
@@ -118,7 +185,7 @@ Historical Pricing provides an expansive, tabular view of historical market pric
 - **Earnings Highlights**: Integrates historical earnings report dates and announcement timing directly into the price history log.
 - **Data Export & Analysis**: Allows traders to inspect historical volatility, gap behavior, and price levels across multi-year lookback windows.
 
-<!-- TODO: screenshot of Historical Pricing with logo and earnings indicators -->
+<img src="screenshots/hp.png" alt="QUORIX Historical Pricing (HP)" width="800">
 
 ---
 
@@ -133,7 +200,7 @@ Security Analytics (`DES`) acts as the company descriptive bio and fundamentals 
 - **Valuation & Fundamentals**: Summarizes key metrics including market capitalization, P/E ratio, enterprise value, beta, 52-week ranges, dividend yield, revenue, margins, and free cash flow.
 - **Executive Roster & Headlines**: Structured executive personnel breakdown and recent news headline feed.
 
-<!-- TODO: screenshot of DES screen with company logo, quote strip, and structured layout -->
+<img src="screenshots/des.png" alt="QUORIX Security Analytics (DES)" width="800">
 
 ---
 
@@ -147,7 +214,7 @@ The Analyst Recommendations screen aggregates sell-side equity research ratings 
 - **Price Target Distribution**: Displays the mean, median, high, and low 12-month analyst price targets alongside implied upside/downside percentages.
 - **Key Fundamental Drivers**: Structured label/value list of revenue growth, earnings growth, margins, and forward valuation multiples.
 
-<!-- TODO: screenshot of ANR consensus table and target distribution -->
+<img src="screenshots/anr.png" alt="QUORIX Analyst Recs (ANR)" width="800">
 
 ---
 
@@ -228,6 +295,8 @@ Unusual Activity requires server-side Alpaca credentials:
 
 Credentials can be configured either through the server `.env` file or at runtime in the **System Settings** (`SETT`) workspace. Credentials remain exclusively on the server backend and are never sent to the browser or logged in error messages.
 
+<img src="screenshots/ua.png" alt="QUORIX Unusual Activity (UA)" width="800">
+
 ---
 
 ### 10. Institutional Activity Monitor (`INST`)
@@ -256,7 +325,15 @@ The Institutional Activity Monitor provides visibility into institutional owners
   - **Compliance & Legal Notice**: Sourced under Title I of the Ethics in Government Act (5 U.S.C. app. § 105). Disclosures arrive up to 45 days after trade execution (members must report within 30 days of notification and no later than 45 days after the trade). Amounts are statutory ranges, not exact figures. Disclosed transactions are public records and imply no wrongdoing. Not investment advice. Disclosures do not require a 3spread API key. Sourced exclusively from the U.S. House of Representatives; U.S. Senate disclosures are excluded.
 - **Disclosure Timing**: Institutional holdings reflect quarterly SEC Form 13F filings. Institutional investment managers have up to 45 days after the end of each calendar quarter to file Form 13F with the SEC. Data reflects filed holdings, not real-time trading activity.
 
-<!-- TODO: screenshot of INST with 48px logo and holdings table -->
+<img src="screenshots/inst.png" alt="QUORIX Institutional Activity Monitor (INST)" width="800">
+
+---
+
+### Congressional Trading (`CON`)
+
+The Congressional Trading command (`CON` or `CON [politician name]`) opens the Institutional Activity Monitor directly to its `CONGRESS` tab, displaying U.S. House of Representatives STOCK Act Periodic Transaction Reports (PTRs) with optional politician filtering (e.g., `CON Pelosi`).
+
+<img src="screenshots/con.png" alt="QUORIX Congressional Trading (CON)" width="800">
 
 ---
 
@@ -268,7 +345,7 @@ The Currencies screen provides foreign exchange market intelligence, cross-rates
 - **H.10 Daily Rates**: Connects directly to the Federal Reserve Board's H.10 release for official foreign exchange rates.
 - **Historical FX Trajectories**: Chart and inspect multi-year currency strength trends and volatility.
 
-<!-- TODO: screenshot of Currencies FX dashboard -->
+<img src="screenshots/crnc.png" alt="QUORIX Currencies FX (CRNC)" width="800">
 
 ---
 
@@ -283,7 +360,7 @@ The Economic Indicator workspace delivers macro surveillance by connecting to th
   - **Monetary & Rates**: Effective Federal Funds Rate, Treasury Yields (2Y, 10Y, 30Y), 10Y–2Y Yield Curve Spread, SOFR.
 - **FRED Release Calendar**: Interactive calendar tracking upcoming economic releases and FOMC policy announcements.
 
-<!-- TODO: screenshot of ECO macro calendar and indicator grid -->
+<img src="screenshots/eco.png" alt="QUORIX Economic Indicator (ECO)" width="800">
 
 ---
 
@@ -295,7 +372,7 @@ The Polymarket Screener surfaces live predictive market odds, trading volume, li
 - **Volume & Liquidity**: Screen active markets by 24-hour volume, total market liquidity, and open interest.
 - **Search & Ticker Linking**: Filter prediction events by ticker symbol or keyword to discover markets relevant to active securities.
 
-<!-- TODO: screenshot of Polymarket screener -->
+<img src="screenshots/poly.png" alt="QUORIX Polymarket Screener (POLY)" width="800">
 
 ---
 
@@ -307,10 +384,12 @@ System Settings provides security-focused management of API integrations, connec
 - **Runtime Key Configuration**: Add or update API credentials in server process memory without modifying files on disk. Runtime keys are never written to disk or browser storage and expire when the server process stops.
 - **Environment Precedence**: Credentials defined in `.env` are protected by the backend and cannot be overwritten by runtime inputs.
 
-<!-- TODO: screenshot of System Settings credential manager -->
+<img src="screenshots/sett.png" alt="QUORIX System Settings (SETT)" width="800">
 
 ---
 
 ### 15. User Manual (`HELP`)
 
 The User Manual provides terminal syntax rules, keyboard navigation reference, screen alias dictionaries, and CLI command formatting guidelines.
+
+<img src="screenshots/help.png" alt="QUORIX User Manual (HELP)" width="800">
