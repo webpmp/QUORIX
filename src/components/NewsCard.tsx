@@ -158,7 +158,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
       {shouldRenderFooter && (
         <div className="space-y-1.5 mt-2 pt-2 border-t border-[#151515] text-xs">
           {/* Related Tickers row */}
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-400">
             {relatedTickers.map((t, tIdx) => (
               <React.Fragment key={t}>
                 {tIdx > 0 && <span className="text-zinc-400">, </span>}

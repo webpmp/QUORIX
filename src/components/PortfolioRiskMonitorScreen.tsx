@@ -874,7 +874,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                     aria-label="Portfolio actions"
                     className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
                   >
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Data
                     </div>
                     <button
@@ -935,7 +935,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
 
                     <div className="my-1 border-t border-[#2a2a2a]" />
 
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Portfolio Management
                     </div>
                     <button
@@ -965,7 +965,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
 
                     <div className="my-1 border-t border-[#2a2a2a]" />
 
-                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                    <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Configuration
                     </div>
                     <button

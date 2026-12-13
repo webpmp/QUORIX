@@ -76,6 +76,12 @@ interface QuorixTvHeroPlayerProps {
   initialTimeSeconds?: number;
   initialPlaying?: boolean;
   onPlaybackStateChange?: (videoId: string, timeSeconds: number, isPlaying: boolean) => void;
+  onVideoProgress?: (
+    videoId: string,
+    currentTimeSeconds: number,
+    durationSeconds: number,
+    ended: boolean
+  ) => void;
   onNavigateGp?: (symbol: string) => void;
   onVideoPlaying?: (videoId: string) => void;
   onVideoWatched?: (videoId: string) => void;
@@ -92,6 +98,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   initialTimeSeconds,
   initialPlaying = true,
   onPlaybackStateChange,
+  onVideoProgress,
   onNavigateGp,
   onVideoPlaying,
   onVideoWatched,
@@ -153,6 +160,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const pendingAutoplayRef = useRef<boolean>(initialPlaying);
   const onPlaybackStateChangeRef = useRef(onPlaybackStateChange);
   onPlaybackStateChangeRef.current = onPlaybackStateChange;
+  const onVideoProgressRef = useRef(onVideoProgress);
+  onVideoProgressRef.current = onVideoProgress;
 
   const togglePanel = () => {
     const currentlyVisible = showSidebarToggle && layoutSettled && isPanelOpen && (assets.length > 0 || userOpenedEmpty);
@@ -503,11 +512,20 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
                 isPlayingRef.current = false;
                 setIsPlayerPlaying(false);
                 const t = ytPlayerRef.current?.getCurrentTime?.() ?? 0;
+                const d = ytPlayerRef.current?.getDuration?.() ?? 0;
                 onPlaybackStateChangeRef.current?.(video.videoId, t, false);
+                if (video.broadcastStatus !== 'live' && Number.isFinite(d) && d > 0) {
+                  onVideoProgressRef.current?.(video.videoId, t, d, false);
+                }
               }
               // YT.PlayerState.ENDED === 0
               if (!cancelled && event.data === 0 && !hasAdvancedRef.current) {
                 hasAdvancedRef.current = true;
+                const d = ytPlayerRef.current?.getDuration?.() ?? 0;
+                const t = ytPlayerRef.current?.getCurrentTime?.() ?? d;
+                if (video.broadcastStatus !== 'live') {
+                  onVideoProgressRef.current?.(video.videoId, t, d, true);
+                }
                 onVideoEndedRef.current?.();
               }
             },
@@ -574,17 +592,18 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         }
       }
       if (
-        !hasMarkedWatchedRef.current &&
         video.broadcastStatus !== 'live' &&
         typeof currentTime === 'number' &&
         typeof duration === 'number' &&
         Number.isFinite(currentTime) &&
         Number.isFinite(duration) &&
-        duration > 0 &&
-        currentTime / duration >= 0.8
+        duration > 0
       ) {
-        hasMarkedWatchedRef.current = true;
-        onVideoWatchedRef.current?.(video.videoId);
+        onVideoProgressRef.current?.(video.videoId, currentTime, duration, false);
+        if (!hasMarkedWatchedRef.current && currentTime / duration >= 0.8) {
+          hasMarkedWatchedRef.current = true;
+          onVideoWatchedRef.current?.(video.videoId);
+        }
       }
     }, 1000);
     return () => window.clearInterval(timer);

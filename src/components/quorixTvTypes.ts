@@ -13,6 +13,7 @@ export interface QuorixTvVideo {
   concurrentViewers?: string;
   scheduledStartTime?: string;
   channelAvatarUrl?: string;
+  durationSeconds?: number;
 }
 
 export interface QuorixTvBroadcasterSection {

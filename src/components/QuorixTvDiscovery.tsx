@@ -179,7 +179,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
           type="button"
           onClick={onRetry}
           disabled={loading}
-          className="px-3 py-1 bg-[#0a0a0a] border border-[#333] hover:border-[#38bdf8] disabled:opacity-50 text-[#38bdf8] rounded text-[11px] font-mono uppercase tracking-wider transition-colors cursor-pointer"
+          className="px-3 py-1 bg-[#0a0a0a] border border-[#333] hover:border-[#38bdf8] disabled:opacity-50 text-[#38bdf8] rounded text-xs font-mono uppercase tracking-wider transition-colors cursor-pointer"
         >
           {loading ? 'RETRYING...' : 'RETRY'}
         </button>
@@ -264,18 +264,18 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                     </span>
                   )}
                   {playingVideoId === video.videoId ? (
-                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                    <span className="absolute top-1.5 right-1.5 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-xs font-mono font-bold tracking-wider uppercase shadow">
                       NOW PLAYING
                     </span>
                   ) : (
                     <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
                       {upNextVideoId === video.videoId && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] text-xs font-mono font-bold tracking-wider uppercase shadow">
                           UP NEXT
                         </span>
                       )}
                       {isLive && (
-                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600/95 text-white text-xs font-mono font-bold tracking-wider uppercase shadow">
                           LIVE NOW
                         </span>
                       )}
@@ -294,7 +294,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                       </span>
                     )}
                   {video.broadcastStatus === 'upcoming' && (
-                    <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-[9px] font-mono font-bold tracking-wider uppercase shadow">
+                    <span className="absolute top-1.5 left-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/90 text-black text-xs font-mono font-bold tracking-wider uppercase shadow">
                       UPCOMING
                     </span>
                   )}
@@ -308,7 +308,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                     >
                       {video.title}
                     </span>
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-zinc-500">
+                    <div className="flex items-center justify-between gap-2 text-xs font-mono text-zinc-400">
                       <span className="truncate">{video.broadcasterName}</span>
                       {relTime && <span className="shrink-0">{relTime}</span>}
                     </div>
@@ -319,7 +319,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
           })}
         </div>
       ) : (
-        <div className="py-4 px-3 bg-[#0a0a0a] border border-[#222] rounded text-[11px] font-mono text-zinc-500">
+        <div className="py-4 px-3 bg-[#0a0a0a] border border-[#222] rounded text-xs font-mono text-zinc-400">
           {channel.error || 'No recent videos available from this broadcaster.'}
         </div>
       )}

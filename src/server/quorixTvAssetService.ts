@@ -77,7 +77,7 @@ const captionSegmentsCache = new Map<
 >();
 const CAPTION_UNAVAILABLE_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour negative cache
 const resolutionCache = new Map<string, { asset: IdentifiedAssetRaw | null; timestamp: number }>();
-const IDENTIFICATION_CACHE_VERSION = 'v2';
+const IDENTIFICATION_CACHE_VERSION = 'v3';
 const identificationCache = new Map<
   string,
   { status: 'ok' | 'unavailable' | 'error'; assets: IdentifiedAssetRaw[]; message?: string; timestamp: number }
@@ -639,9 +639,24 @@ async function resolveCandidates(
   return out;
 }
 
+export function isIbdChannel(channelTitle?: string): boolean {
+  if (!channelTitle) return false;
+  return /\binvestor['’]?s\s+business\s+daily\b|\bIBD\b/i.test(channelTitle);
+}
+
+export function shouldExcludeIbdBroadcasterTicker(
+  symbol: string,
+  channelTitle?: string,
+  contextText?: string
+): boolean {
+  if (symbol.toUpperCase() !== 'IBD') return false;
+  if (!isIbdChannel(channelTitle)) return false;
+  return !/\binspire\s+corporate\s+bond\b/i.test(contextText || '');
+}
+
 export function stripPublisherBrandReferences(text: string): string {
   const outlets =
-    '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch)';
+    '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch|Investor[\'’]?s\\s+Business\\s+Daily|IBD)';
   return text
     .replace(/\bFox\s+Business(?:'s|’s)?\b/gi, '')
     .replace(/\|\s*FT\b/gi, '')
@@ -694,7 +709,10 @@ export async function identifyAssetsFromMetadata(
     }
   }
 
-  return Array.from(merged.values()).slice(0, 10);
+  const fullContextText = `${meta.title}\n${meta.description || ''}`;
+  return Array.from(merged.values())
+    .filter((a) => !shouldExcludeIbdBroadcasterTicker(a.symbol, meta.channelTitle, fullContextText))
+    .slice(0, 10);
 }
 
 function decodeXmlEntities(text: string): string {
@@ -1095,11 +1113,12 @@ export async function getQuorixTvProgressiveTranscriptAssets(
 
   const hasPrimaryMetadataAsset = metadataAssets.some((a) => a.relevance === 'PRIMARY');
   const rawEvidenceRecords = await selectTranscriptAssetEvidence(segments, existingSymbols);
+  const transcriptContextText = `${meta?.title || ''}\n${meta?.description || ''}\n${segments.map((s) => s.text).join(' ')}`;
   const evidenceRecords = filterIncidentalTranscriptEvidence(
     rawEvidenceRecords,
     segments.length,
     hasPrimaryMetadataAsset
-  );
+  ).filter((r) => !shouldExcludeIbdBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText));
   if (evidenceRecords.length === 0) {
     return { videoId, status: 'unavailable', assets: [] };
   }

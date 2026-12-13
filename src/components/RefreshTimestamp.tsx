@@ -47,7 +47,7 @@ export const RefreshTimestamp: React.FC<RefreshTimestampProps> = ({ timestampMs,
 
   return (
     <span
-      className={`text-[11px] font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
+      className={`text-xs font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
         visible && hasTs ? 'text-zinc-400 opacity-100' : 'opacity-0 pointer-events-none'
       } ${className}`.trim()}
     >

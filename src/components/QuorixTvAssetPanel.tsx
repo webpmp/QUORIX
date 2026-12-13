@@ -302,12 +302,12 @@ const TickerChartTile: React.FC<{
 
       <div className="relative z-10 flex justify-between items-start gap-2 px-[12px] pt-[8px] pr-[10px]">
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-mono font-semibold tracking-wide text-zinc-200 leading-none mb-1 truncate">
+          <div className="text-sm font-mono font-semibold tracking-wide text-zinc-200 leading-none mb-1 truncate">
             {asset.symbol}
           </div>
           <div
             style={{ textShadow: '0 1px 6px rgba(0,0,0,0.6)' }}
-            className={`inline-block max-w-full whitespace-nowrap rounded-[2px] px-0.5 -mx-0.5 text-[20px] font-mono font-semibold tabular-nums text-white leading-[1.2] ${tickClass}`}
+            className={`inline-block max-w-full whitespace-nowrap rounded-[2px] px-0.5 -mx-0.5 text-xl font-mono font-semibold tabular-nums text-white leading-[1.2] ${tickClass}`}
           >
             {formatPrice(asset.price)}
           </div>
@@ -315,7 +315,7 @@ const TickerChartTile: React.FC<{
 
         <span
           style={pillStyle}
-          className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-[3px] leading-none shrink-0 min-w-[62px] text-right whitespace-nowrap"
+          className="text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-[3px] leading-none shrink-0 min-w-[62px] text-right whitespace-nowrap"
         >
           {arrow}
           {absPct}
@@ -666,7 +666,7 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
 
         {(effectiveStatus === 'unavailable' || effectiveStatus === 'error') && (
           <div className="h-full min-h-[120px] flex items-center justify-center p-3 text-center">
-            <p className="text-xs font-mono text-zinc-500 leading-relaxed">
+            <p className="text-xs font-mono text-zinc-400 leading-relaxed">
               No financial assets identified for this video.
             </p>
           </div>

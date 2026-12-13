@@ -17,6 +17,8 @@ const ALLOWLIST = [
   { file: 'PortfolioRiskMonitorScreen.tsx', pattern: /text-\[10px\] leading-relaxed text-zinc-400 marker:text-zinc-500/ },
   // Pre-market micro badge in CommandPanel.tsx
   { file: 'CommandPanel.tsx', pattern: /text-\[10px\] leading-tight bg-amber-500\/20/ },
+  // Subdued secondary metadata (PROJECT LINEUP) in QuorixTvGuide.tsx
+  { file: 'QuorixTvGuide.tsx', pattern: /text-\[10px\] font-sans font-semibold text-zinc-400 uppercase tracking-wide truncate/ },
 ];
 
 // Helper for relative luminance and contrast ratio

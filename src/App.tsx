@@ -845,7 +845,7 @@ export default function App() {
       {/* Bottom status boundary line */}
       <footer className="bg-black text-xs text-zinc-300 border-t border-[#333] px-3 py-1.5 flex justify-center items-center gap-2 select-none font-mono">
         <span>QUORIX © 2026 Chris Adkins</span>
-        <span aria-hidden="true" className="text-zinc-500">·</span>
+        <span aria-hidden="true" className="text-zinc-400">·</span>
         <a
           href="https://forms.gle/yy4kk11Mu47rxcZ28"
           target="_blank"

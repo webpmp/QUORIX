@@ -1093,13 +1093,13 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                     </dd>
                     {entry.formula && (
                       <div className="mt-2 px-2.5 py-1.5 rounded bg-zinc-950 border border-zinc-800 text-xs font-mono text-[#38bdf8]">
-                        <span className="text-zinc-500 uppercase mr-2">Formula:</span>
+                        <span className="text-zinc-400 uppercase mr-2">Formula:</span>
                         {entry.formula}
                       </div>
                     )}
                     {entry.interpretation && entry.interpretation.length > 0 && (
                       <div className="mt-2 pt-2 border-t border-zinc-900">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-1">
+                        <div className="text-xs font-bold uppercase tracking-wider text-zinc-400 mb-1">
                           How to interpret it
                         </div>
                         <ul className="space-y-1 text-xs text-zinc-300 list-disc list-inside leading-relaxed">
@@ -1111,7 +1111,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                     )}
                     {entry.goodBenchmark && (
                       <div className="mt-2 pt-2 border-t border-zinc-900">
-                        <div className="text-[11px] font-bold uppercase tracking-wider text-[#00ff00]/80 mb-1">
+                        <div className="text-xs font-bold uppercase tracking-wider text-[#00ff00]/80 mb-1">
                           What is considered good
                         </div>
                         <p className="text-xs text-zinc-300 leading-relaxed">{entry.goodBenchmark}</p>
@@ -1157,7 +1157,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                           <text x="520" y="53" fill="#a1a1aa" fontSize="12" textAnchor="end">19,649,184</text>
                           <text x="624" y="53" fill="#ff4444" fontSize="12" fontWeight="700" textAnchor="end">-3.41%</text>
                         </svg>
-                        <p className="text-[11px] text-zinc-400 leading-relaxed">
+                        <p className="text-xs text-zinc-400 leading-relaxed">
                           Example of an earnings announcement row. The orange indicator identifies an earnings date on the historical price chart. Expand the row to view the associated historical trading data.
                         </p>
                       </div>

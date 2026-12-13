@@ -167,7 +167,7 @@ const QiListBlock: React.FC<{
         }
       });
       setMultilineSet((prev) => {
-        if (prev.size === next.size && Array.from(prev).every((v) => next.has(v))) {
+        if (prev.size === next.size && Array.from<number>(prev).every((v) => next.has(v))) {
           return prev;
         }
         return next;
