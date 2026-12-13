@@ -26,6 +26,20 @@ function formatTimeLabel(ms: number): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function formatDuration(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+  const totalSeconds = Math.floor(seconds);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
 function formatLiveTitle(title: string): string {
   return title.replace(/🚨/g, '').replace(/\s+/g, ' ').trim();
 }
@@ -323,10 +337,8 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                           progress?.completed || (progress && progress.percent >= 98)
                         );
                         const isDimmed = Boolean(progress && progress.percent >= 80);
-                        const timeRange =
-                          !block.isIndeterminate && block.startMs !== null && block.endMs !== null
-                            ? `${formatTimeLabel(block.startMs)} - ${formatTimeLabel(block.endMs)}`
-                            : 'Duration unavailable';
+                        const durationLabel =
+                          formatDuration(block.video.durationSeconds) ?? 'Duration unavailable';
 
                         return (
                           <button
@@ -337,8 +349,8 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                                 onSelectVideo(block.video);
                               }
                             }}
-                            aria-label={`${block.video.title} (${timeRange})`}
-                            title={`${block.video.title} (${timeRange})`}
+                            aria-label={`${block.video.title} (${durationLabel})`}
+                            title={`${block.video.title} (${durationLabel})`}
                             className={`relative w-[200px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                               isPlaying
                                 ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
@@ -358,7 +370,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                               )}
                             </div>
                             <div className="text-xs font-sans text-zinc-400 truncate">
-                              {timeRange}
+                              {durationLabel}
                             </div>
                             {hasProgress && (
                               <div className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#14171d]">
