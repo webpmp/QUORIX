@@ -2089,8 +2089,28 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
   const hasTickerOrDataIntent = dataPlan.length > 0;
 
-  // Inline ANALYST CONSENSUS block for ASK (QI) queries
-  if (isAnalystQuery(cmdStr, cmdTickers) && cmdTickers.length > 0 && screen !== "ANR") {
+  // Inline ANALYST CONSENSUS block for ASK (QI) queries (skip for why/how/explain follow-ups)
+  const isExplainFollowUp = /\b(why|how|explain)\b/i.test(cmdStr);
+  if (isAnalystQuery(cmdStr, cmdTickers) && cmdTickers.length === 0 && screen !== "ANR") {
+    return res.json({
+      success: true,
+      output: [
+        `Which stock's analyst ratings would you like to see?`,
+        `Try an example:`,
+        `  • "aapl analyst ratings"`,
+        `  • "MU consensus"`,
+        `  • "should I buy NVDA"`,
+      ].join("\n"),
+      format: "plain",
+      links: [],
+      headlines: [],
+      resolvedTickers: [],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+  if (isAnalystQuery(cmdStr, cmdTickers) && cmdTickers.length > 0 && screen !== "ANR" && !isExplainFollowUp) {
     try {
       const targetSyms = cmdTickers.slice(0, 3);
       const isBuyAdviceQuery = BUY_ADVICE_QUERY_RE.test(cmdStr);

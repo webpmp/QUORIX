@@ -4692,6 +4692,7 @@ export default function Workspace({
             onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
             onChangeFundamentalsPeriod={makeFundamentalsPeriodHandler(entry.message)}
             onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
+            onOpenInAnr={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`ANR ${sym}`)}
             onRefreshNews={async (q) => {
               try {
                 const res = await fetch('/api/terminal/analyze', {
@@ -4758,6 +4759,7 @@ export default function Workspace({
           onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
           onChangeFundamentalsPeriod={entry.answer ? makeFundamentalsPeriodHandler(entry.answer) : async () => {}}
           onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
+          onOpenInAnr={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`ANR ${sym}`)}
           onRefreshNews={async (q) => {
             try {
               const res = await fetch('/api/terminal/analyze', {
