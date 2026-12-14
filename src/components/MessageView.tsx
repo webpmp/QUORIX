@@ -5,6 +5,7 @@ import { NewsResponse } from './NewsResponse';
 import { QiNewsPayload } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
 import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
+import { QiAnalystBlock, QiAnalystPayload } from './QiAnalystBlock';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
 import { QiBadge } from './QiBadge';
 
@@ -178,6 +179,7 @@ export interface MessageViewProps {
   onOpenInGp: (ticker: string) => void;
   onChangeFundamentalsPeriod: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
   onOpenInFnd: (ticker: string) => void;
+  onOpenInAnr?: (ticker: string) => void;
 }
 
 const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fundamentals' }> = ({ shape }) => (
@@ -254,6 +256,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
   onOpenInGp,
   onChangeFundamentalsPeriod,
   onOpenInFnd,
+  onOpenInAnr,
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [traceExpanded, setTraceExpanded] = useState(false);
@@ -377,6 +380,19 @@ export const MessageView: React.FC<MessageViewProps> = ({
               payload={answer.payload as QiNewsPayload}
               onRefresh={onRefreshNews}
             />
+          ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
+            <>
+              <QiAnalystBlock
+                payload={answer.payload as QiAnalystPayload}
+                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
           ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
             <>
               <QiFundamentalsBlock
@@ -397,6 +413,19 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiChartPayload}
                 onChangePeriod={onChangeChartPeriod}
                 onOpenInGp={onOpenInGp}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
+            <>
+              <QiAnalystBlock
+                payload={answer.payload as QiAnalystPayload}
+                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
               />
               <SourcesSection
                 links={answer.links}
@@ -427,7 +456,20 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   sourceCount={safeLinks.length}
                   onCitationClick={handleCitationClick}
                 />
-              ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+              ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
+            <>
+              <QiAnalystBlock
+                payload={answer.payload as QiAnalystPayload}
+                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
             <>
               <QiFundamentalsBlock
                 payload={answer.payload as QiFundamentalsPayload}
@@ -517,7 +559,20 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>
                       {answer.dataProviders && answer.dataProviders.length > 0 ? (
                         <div>{answer.dataProviders.join(' · ')}</div>
-                      ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
+                      ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
+            <>
+              <QiAnalystBlock
+                payload={answer.payload as QiAnalystPayload}
+                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+              />
+              <SourcesSection
+                links={answer.links}
+                expanded={sourcesExpanded}
+                onToggle={() => setSourcesExpanded((prev) => !prev)}
+                highlightedIndex={highlightedSource}
+              />
+            </>
+          ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
             <>
               <QiFundamentalsBlock
                 payload={answer.payload as QiFundamentalsPayload}

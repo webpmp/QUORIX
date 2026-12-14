@@ -193,7 +193,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
                 />
                 {grossBarStyle && (
                   <div
-                    className={`h-full absolute top-0 ${grossVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
+                    className={`h-full absolute top-0 anr-grow ${grossVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
                     style={grossBarStyle}
                   />
                 )}
@@ -209,7 +209,7 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
                 />
                 {operBarStyle && (
                   <div
-                    className={`h-full absolute top-0 ${operVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
+                    className={`h-full absolute top-0 anr-grow ${operVal! < 0 ? 'bg-[#ff4444]' : 'bg-[#00ff00]'}`}
                     style={operBarStyle}
                   />
                 )}
@@ -219,8 +219,8 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
         </div>
 
         {/* C. FORWARD P/E CARD */}
-        <div className="md:col-span-2 p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
+        <div className="md:col-span-2 p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+          <div className="shrink-0 sm:min-w-[110px]">
             <div className="text-xs font-bold font-mono uppercase tracking-wider text-zinc-400">
               FORWARD P/E
             </div>
@@ -241,18 +241,18 @@ const KeyFundamentalDriversCards: React.FC<KeyFundamentalDriversProps> = ({
               Forward earnings are negative. A conventional P/E valuation comparison is not meaningful.
             </div>
           ) : isValidPositivePe ? (
-            <div className="flex-1 max-w-sm space-y-1">
+            <div className="flex-1 max-w-md space-y-1">
               <div className="h-2 w-full rounded-xs bg-zinc-900 relative overflow-hidden">
                 <div className="h-full w-full bg-gradient-to-r from-[#00ff00]/45 via-[#ff9900]/45 to-[#ff4444]/45" />
                 <div
-                  className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-white shadow-[0_0_6px_#fff]"
-                  style={{ left: `${peMarkerPct}%` }}
+                  className="absolute top-0 bottom-0 w-1 -translate-x-1/2 bg-white shadow-[0_0_6px_#fff] anr-marker"
+                  style={{ left: `${peMarkerPct}%`, '--anr-left': `${peMarkerPct}%` } as React.CSSProperties}
                 />
               </div>
-              <div className="flex justify-between text-xs font-mono text-zinc-400">
+              <div className="grid grid-cols-3 text-xs font-mono text-zinc-400">
                 <span>0x</span>
-                <span>25x</span>
-                <span>50x+</span>
+                <span className="text-center">25x</span>
+                <span className="text-right">50x+</span>
               </div>
             </div>
           ) : (
@@ -288,7 +288,7 @@ interface RatingBreakdownRow {
   strongSell: number | string;
 }
 
-const RATING_CATEGORIES = [
+export const RATING_CATEGORIES = [
   { key: 'strongBuy' as const, label: 'STRONG BUY', barClass: 'bg-[#00ff00]', textClass: 'text-[#00ff00]' },
   { key: 'buy' as const, label: 'BUY', barClass: 'bg-[#00ff00]/65', textClass: 'text-[#00ff00]' },
   { key: 'hold' as const, label: 'HOLD', barClass: 'bg-[#ff9900]', textClass: 'text-[#ff9900]' },
@@ -424,8 +424,8 @@ const RatingBreakdownSection: React.FC<{ heading: string; tableRows: RatingBreak
                         <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
                           {count > 0 && (
                             <div
-                              style={{ width: `${pct}%` }}
-                              className={`h-full ${cat.barClass}`}
+                              style={{ width: `${pct}%`, '--anr-delay': `${cIdx * 80}ms` } as React.CSSProperties}
+                              className={`h-full anr-grow ${cat.barClass}`}
                             />
                           )}
                         </div>
@@ -631,6 +631,7 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
 
   const sections: Section[] = [];
   let currentSection: Section | null = null;
+  let yahooConsensusText: string | null = null;
 
   for (let i = startIdx; i < lines.length; i++) {
     const line = lines[i];
@@ -935,6 +936,53 @@ interface StructuredAnrReportProps {
   onSelectTicker?: (ticker: string) => void;
 }
 
+interface AnrMetricBoxProps {
+  label: string;
+  value: React.ReactNode;
+  valueClassName?: string;
+  footer?: React.ReactNode;
+  title?: string;
+  className?: string;
+}
+
+export const AnrBoxFooter: React.FC<{ bar?: React.ReactNode; caption: string }> = ({
+  bar,
+  caption,
+}) => (
+  <div className="mt-2 space-y-1.5">
+    <div className="h-2 w-full rounded-xs bg-zinc-900 overflow-hidden">{bar}</div>
+    <div className="h-4 text-xs font-mono text-zinc-400 leading-4 truncate" title={caption}>
+      {caption}
+    </div>
+  </div>
+);
+
+export const AnrMetricBox: React.FC<AnrMetricBoxProps> = ({
+  label,
+  value,
+  valueClassName = 'text-zinc-100',
+  footer,
+  title,
+  className = '',
+}) => (
+  <div
+    className={`bg-zinc-900/40 border border-[#333] rounded px-4 py-3 flex flex-col justify-start ${className}`.trim()}
+    title={title}
+  >
+    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 leading-4 mb-2">
+      {label}
+    </span>
+    <div className="h-10 flex items-center">
+      <span
+        className={`text-2xl sm:text-3xl font-extrabold font-mono leading-none ${valueClassName}`}
+      >
+        {value}
+      </span>
+    </div>
+    {footer}
+  </div>
+);
+
 export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
   rawText,
   consensusLabel,
@@ -958,6 +1006,7 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
 
   const sections: Section[] = [];
   let currentSection: Section | null = null;
+  let yahooConsensusText: string | null = null;
 
   // Process remaining lines
   for (let i = 0; i < remainingLines.length; i++) {
@@ -1000,6 +1049,11 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
       continue;
     }
 
+    if (!currentSection && trimmed.startsWith('YAHOO CONSENSUS:')) {
+      yahooConsensusText = trimmed.replace(/^YAHOO CONSENSUS:\s*/i, '').trim();
+      continue;
+    }
+
     // Top summary section (RECOMMENDATION, CURRENT PRICE, TARGET MEAN, TARGET RANGE)
     if (
       !currentSection &&
@@ -1039,36 +1093,151 @@ export const StructuredAnrReport: React.FC<StructuredAnrReportProps> = ({
       {sections.map((sec, sIdx) => {
         if (sec.type === 'summary' && sec.metrics) {
           const recMetric = sec.metrics.find((m) => m.label.toUpperCase() === 'RECOMMENDATION');
+          const meanMetric = sec.metrics.find((m) => m.label.toUpperCase() === 'MEAN');
           const countMetric = sec.metrics.find((m) => m.label.toUpperCase() === 'ANALYST COUNT');
           const otherMetrics = sec.metrics.filter(
-            (m) => m.label.toUpperCase() !== 'RECOMMENDATION' && m.label.toUpperCase() !== 'ANALYST COUNT'
+            (m) =>
+              m.label.toUpperCase() !== 'RECOMMENDATION' &&
+              m.label.toUpperCase() !== 'MEAN' &&
+              m.label.toUpperCase() !== 'ANALYST COUNT'
           );
+          const meanMatch = meanMetric?.value.match(/(\d+(?:\.\d+)?)/);
+          const parsedMean = meanMatch ? parseFloat(meanMatch[1]) : null;
+          const validMean = parsedMean !== null && Number.isFinite(parsedMean) ? parsedMean : null;
+          const gaugePct =
+            validMean !== null
+              ? Math.max(0, Math.min(100, ((validMean - 1) / 4) * 100))
+              : null;
+
+          const currentRow =
+            tableRows.find((r) => r.period.trim().toLowerCase() === '0m') || tableRows[0];
+          const sb = currentRow ? Number(currentRow.strongBuy) || 0 : 0;
+          const b = currentRow ? Number(currentRow.buy) || 0 : 0;
+          const h = currentRow ? Number(currentRow.hold) || 0 : 0;
+          const s = currentRow ? Number(currentRow.sell) || 0 : 0;
+          const ss = currentRow ? Number(currentRow.strongSell) || 0 : 0;
+          const distTotal = sb + b + h + s + ss;
+
+          const activeTier = (consensusLabel || recMetric?.value || '').trim().toUpperCase();
+          const tierSegments = [
+            { label: 'STRONG BUY', colorClass: 'bg-[#00ff00]' },
+            { label: 'BUY', colorClass: 'bg-[#00ff00]/65' },
+            { label: 'HOLD', colorClass: 'bg-[#ff9900]' },
+            { label: 'SELL', colorClass: 'bg-[#ff4444]/70' },
+            { label: 'STRONG SELL', colorClass: 'bg-[#ff4444]' },
+          ];
+          const yahooKeyOnly = yahooConsensusText
+            ? yahooConsensusText.split('(')[0].trim().toUpperCase()
+            : null;
+          const recCaption =
+            distTotal === 0 || activeTier === 'N/A'
+              ? 'N/A'
+              : yahooKeyOnly
+                ? `YAHOO: ${yahooKeyOnly}`
+                : 'CONSENSUS TIER';
+
+          const meanCaption = validMean !== null ? 'LOWER = MORE BULLISH' : 'N/A';
+          const countCaption =
+            distTotal > 0
+              ? `${sb + b} BUY · ${h} HOLD · ${s + ss} SELL`
+              : 'N/A';
 
           return (
             <div key={sIdx} className="space-y-3">
-              {(recMetric || countMetric) && (
-                <div className="flex flex-col sm:flex-row sm:items-stretch gap-3 w-full sm:w-fit">
+              {(recMetric || meanMetric || countMetric) && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full max-w-3xl">
                   {recMetric && (
-                    <div className="bg-zinc-900/50 border border-[#333] rounded px-4 py-3 flex flex-col justify-center min-w-[180px]">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
-                        RECOMMENDATION
-                      </span>
-                      <span
-                        className={`text-2xl sm:text-3xl font-extrabold font-mono uppercase tracking-wider leading-none ${consensusColorClass}`}
-                      >
-                        {consensusLabel || recMetric.value}
-                      </span>
-                    </div>
+                    <AnrMetricBox
+                      label="RECOMMENDATION"
+                      value={consensusLabel || recMetric.value}
+                      valueClassName={`uppercase tracking-wider ${consensusColorClass}`}
+                      title={yahooConsensusText ? `Yahoo consensus: ${yahooConsensusText}` : undefined}
+                      footer={
+                        <AnrBoxFooter
+                          caption={recCaption}
+                          bar={
+                            distTotal > 0 && activeTier !== 'N/A' ? (
+                              <div className="flex h-full w-full gap-0.5">
+                                {tierSegments.map((seg, idx) => (
+                                  <div
+                                    key={seg.label}
+                                    className={`h-full flex-1 anr-fade ${seg.colorClass}`}
+                                    style={{
+                                      '--anr-opacity': activeTier === seg.label ? 1 : 0.2,
+                                      '--anr-delay': `${idx * 70}ms`,
+                                    } as React.CSSProperties}
+                                  />
+                                ))}
+                              </div>
+                            ) : null
+                          }
+                        />
+                      }
+                    />
+                  )}
+                  {(meanMetric || recMetric) && (
+                    <AnrMetricBox
+                      label="MEAN SCORE"
+                      value={
+                        validMean !== null ? (
+                          <>
+                            <span className="tabular-nums">{validMean.toFixed(2)}</span>
+                            <span className="text-sm text-zinc-400 font-normal ml-1.5">/ 5</span>
+                          </>
+                        ) : (
+                          'N/A'
+                        )
+                      }
+                      valueClassName={validMean !== null ? consensusColorClass : 'text-zinc-400'}
+                      footer={
+                        <AnrBoxFooter
+                          caption={meanCaption}
+                          bar={
+                            gaugePct !== null ? (
+                              <div className="relative h-full w-full bg-gradient-to-r from-[#00ff00] via-[#ff9900] to-[#ff4444]">
+                                <div
+                                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2.5 rounded-xs bg-white border border-black shadow anr-marker"
+                                  style={{ left: `${gaugePct}%`, '--anr-left': `${gaugePct}%` } as React.CSSProperties}
+                                />
+                              </div>
+                            ) : null
+                          }
+                        />
+                      }
+                    />
                   )}
                   {countMetric && (
-                    <div className="bg-zinc-900/30 border border-[#2a2a2a] rounded px-4 py-3 flex flex-col justify-center">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-1">
-                        ANALYST COUNT
-                      </span>
-                      <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-zinc-100 leading-none">
-                        {countMetric.value}
-                      </span>
-                    </div>
+                    <AnrMetricBox
+                      label="ANALYST COUNT"
+                      value={countMetric.value}
+                      valueClassName="tabular-nums text-zinc-100"
+                      footer={
+                        <AnrBoxFooter
+                          caption={countCaption}
+                          bar={
+                            distTotal > 0 ? (
+                              <div className="flex h-full w-full anr-grow">
+                                {[
+                                  { count: sb, colorClass: 'bg-[#00ff00]' },
+                                  { count: b, colorClass: 'bg-[#00ff00]/65' },
+                                  { count: h, colorClass: 'bg-[#ff9900]' },
+                                  { count: s, colorClass: 'bg-[#ff4444]/70' },
+                                  { count: ss, colorClass: 'bg-[#ff4444]' },
+                                ].map((seg, idx) =>
+                                  seg.count > 0 ? (
+                                    <div
+                                      key={idx}
+                                      className={`h-full ${seg.colorClass}`}
+                                      style={{ width: `${(seg.count / distTotal) * 100}%` }}
+                                    />
+                                  ) : null
+                                )}
+                              </div>
+                            ) : null
+                          }
+                        />
+                      }
+                    />
                   )}
                 </div>
               )}

@@ -27,7 +27,21 @@ export function shouldRouteToNews(command: string, screen?: string): boolean {
   return true;
 }
 
-export const ANR_QUERY_RE = /\b(analyst|consensus|rating|ratings|price target|recommendations)\b/i;
+export const ANR_QUERY_RE =
+  /\b(analysts?|consensus|recommendations?|price\s+target|(?:buy|sell|hold)\s+rating|is\s+[a-z0-9.-]+\s+a\s+buy|should\s+i\s+(?:buy|sell)|(?:stock|analyst|equity|consensus|buy|sell|hold)\s+ratings?|(?:stock|analyst|equity)\s+(?:upgrade|downgrade)s?|(?:upgrade|downgrade)s?\s+(?:for|on|of)\s+[a-z0-9.-]+)\b/i;
+
+export function isAnalystQuery(command: string, resolvedTickers: string[] = []): boolean {
+  const cmd = (command || '').trim();
+  if (ANR_QUERY_RE.test(cmd)) return true;
+  if (
+    resolvedTickers.length > 0 &&
+    /\bratings?\b/i.test(cmd) &&
+    !/\b(esg|credit|bond|debt|sovereign|moody'?s|s&p|fitch)\s+ratings?\b/i.test(cmd)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const DES_QUERY_RE =
   /\b(describe|description|overview|segment|segments|business|valuation|fundamentals|cash flow|margin|margins|bull|bear|risks|analyze)\b/i;
