@@ -399,11 +399,14 @@ function isTimePeriodReference(
       !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3])) &&
       !isTimePeriodReference(text, m.index, m[0], sym, Boolean(m[3]))
     ) {
-      // Skip geographic abbreviations after a comma (e.g., "WASHINGTON, DC", "Austin, TX")
-      // or "Washington DC" without a comma
-      const beforeToken = text.slice(Math.max(0, m.index - 24), m.index);
-      if (/[A-Za-z]{2,},\s*$/.test(beforeToken)) continue;
-      if (sym === 'DC' && /\bWashington\s+$/i.test(beforeToken)) continue;
+      // Skip bare uppercase geographic abbreviations after a comma (e.g., "WASHINGTON, DC",
+      // "Austin, TX") or "Washington DC" without a comma. Explicitly formatted tickers
+      // ($NVDA, (NYSE: ET)) are deliberate and must never be skipped, even after a comma.
+      if (Boolean(m[3])) {
+        const beforeToken = text.slice(Math.max(0, m.index - 24), m.index);
+        if (/[A-Za-z]{2,},\s*$/.test(beforeToken)) continue;
+        if (sym === 'DC' && /\bWashington\s+$/i.test(beforeToken)) continue;
+      }
       add(sym, 'explicit_ticker', m[0]);
     }
   }
