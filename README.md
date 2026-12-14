@@ -58,23 +58,23 @@ The QUORIX terminal provides 17 commands covering financial research, market ana
 
 | Command | Module | Description |
 |---|---|---|
-| `ASK` | [Ask QUORIX](docs/modules.md#1-ask-quorix-ask) | AI financial and macro analyst assistant powered by Google Gemini with live Search Grounding, plus optional local open-model support through LM Studio or another OpenAI-compatible model server. |
-| `NEWS` | [News Hub](docs/modules.md#2-news-hub-news) | Multi-source real-time financial news stream combining Yahoo Finance, NewsAPI, and NewsData.io. |
+| `ASK` | [Ask QUORIX](docs/modules.md#ask-quorix-ask) | AI financial and macro analyst assistant powered by Google Gemini with live Search Grounding, plus optional local open-model support through LM Studio or another OpenAI-compatible model server. |
+| `NEWS` | [News Hub](docs/modules.md#news-hub-news) | Multi-source real-time financial news stream combining Yahoo Finance, NewsAPI, and NewsData.io. |
 | `QTV` | [QUORIX TV](docs/modules.md#quorix-tv-qtv) | Financial video discovery and playback with ticker-linked market information, optionally filtered by ticker. |
-| `GP` | [Graph Price](docs/modules.md#3-graph-price-gp) | Interactive OHLCV charts (`5M`–`1Y` timeframes, including unsampled daily `3M`/`6M`/`1Y` views) with live previous-close change readout, technical studies, automated candlestick, structural & trendline chart pattern recognition (triangles, wedges, broadening, flags, pennants, 2B reversals, bull/bear traps, and island reversals on daily views only: `3M`, `6M`, `1Y`; cup and handle and rounding bottom were deliberately left out because they depend on curve fitting) with family/status/sensitivity settings, terminal glossary modal, company logos, and SEC Forms 3, 4, and 5 insider ownership reports. |
-| `CORR` | [Correlation Analyzer](docs/modules.md#4-correlation-analyzer-corr) | Multi-asset correlation matrix and pairwise relationship analyzer to evaluate co-movement and diversification boundaries. |
-| `PRM` | [Portfolio Risk Monitor](docs/modules.md#5-portfolio-risk-monitor-prm) | Institutional-grade portfolio risk decomposition, GICS sector/industry exposure, and downside shock stress-testing. |
-| `HP` | [Historical Pricing](docs/modules.md#6-historical-pricing-hp) | Tabular archive of historical OHLCV pricing, intraday bars, company logos, volume analysis, and earnings reporting dates. |
-| `DES` | [Security Analytics](docs/modules.md#7-security-analytics-des) | Corporate bio and fundamentals with company logo, fixed header, quote matrix strip, and structured financial metrics. |
-| `ANR` | [Analyst Recs](docs/modules.md#8-analyst-recs-anr) | Street consensus ratings, company logo, structured breakdown table, and 12-month analyst price target distributions. |
-| `UA` | [Unusual Activity](docs/modules.md#9-unusual-activity-ua) | Real-time Alpaca-powered market scanner identifying price momentum, unusual relative volume, trade activity, and 52-week highs and lows using consolidated SIP market data. |
-| `INST` | [Institutional Activity](docs/modules.md#10-institutional-activity-monitor-inst) | Form 13F ownership analytics via 3spread, 48px company logo, position changes, multi-period accumulation, manager profiles, and House Congressional Trading feed (`CONGRESS` tab; House PTRs only under Title I Ethics in Government Act, personal non-commercial research). |
+| `GP` | [Graph Price](docs/modules.md#graph-price-gp) | Interactive OHLCV charts (`5M`–`1Y` timeframes, including unsampled daily `3M`/`6M`/`1Y` views) with live previous-close change readout, technical studies, automated candlestick, structural & trendline chart pattern recognition (triangles, wedges, broadening, flags, pennants, 2B reversals, bull/bear traps, and island reversals on daily views only: `3M`, `6M`, `1Y`; cup and handle and rounding bottom were deliberately left out because they depend on curve fitting) with family/status/sensitivity settings, terminal glossary modal, company logos, and SEC Forms 3, 4, and 5 insider ownership reports. |
+| `CORR` | [Correlation Analyzer](docs/modules.md#correlation-analyzer-corr) | Multi-asset correlation matrix and pairwise relationship analyzer to evaluate co-movement and diversification boundaries. |
+| `PRM` | [Portfolio Risk Monitor](docs/modules.md#portfolio-risk-monitor-prm) | Institutional-grade portfolio risk decomposition, GICS sector/industry exposure, and downside shock stress-testing. |
+| `HP` | [Historical Pricing](docs/modules.md#historical-pricing-hp) | Tabular archive of historical OHLCV pricing, intraday bars, company logos, volume analysis, and earnings reporting dates. |
+| `DES` | [Security Analytics](docs/modules.md#security-analytics-des) | Corporate bio and fundamentals with company logo, fixed header, quote matrix strip, and structured financial metrics. |
+| `ANR` | [Analyst Recs](docs/modules.md#analyst-recs-anr) | Street consensus ratings, company logo, structured breakdown table, and 12-month analyst price target distributions. |
+| `UA` | [Unusual Activity](docs/modules.md#unusual-activity-ua) | Real-time Alpaca-powered market scanner identifying price momentum, unusual relative volume, trade activity, and 52-week highs and lows using consolidated SIP market data. |
+| `INST` | [Institutional Activity](docs/modules.md#institutional-activity-monitor-inst) | Form 13F ownership analytics via 3spread, 48px company logo, position changes, multi-period accumulation, manager profiles, and House Congressional Trading feed (`CONGRESS` tab; House PTRs only under Title I Ethics in Government Act, personal non-commercial research). |
 | `CON` | [Congressional Trading](docs/modules.md#congressional-trading-con) | Opens Institutional Activity Monitor (`CONGRESS` tab) filtered by politician name. |
-| `CRNC` | [Currencies FX](docs/modules.md#11-currencies-fx-crnc) | Foreign exchange intelligence and cross-rates powered by St. Louis Fed FRED H.10 daily currency series. |
-| `ECO` | [Economic Indicator](docs/modules.md#12-economic-indicator-eco) | Macroeconomic dashboard tracking GDP, CPI, PCE, unemployment, Fed Funds, Treasury yields, and FOMC calendar via FRED. |
-| `POLY` | [Polymarket Screener](docs/modules.md#13-polymarket-screener-poly) | Real-time prediction market event screener tracking probabilities, volume, liquidity, and spreads via Polymarket Gamma API. |
-| `SETT` | [System Settings](docs/modules.md#14-system-settings-sett) | Terminal configuration workspace for managing session API credentials at runtime and verifying masked status indicators. |
-| `HELP` | [User Manual](docs/modules.md#15-user-manual-help) | Built-in CLI reference guide, navigation shortcuts, syntax rules, and terminal capability documentation. |
+| `CRNC` | [Currencies FX](docs/modules.md#currencies-fx-crnc) | Foreign exchange intelligence and cross-rates powered by St. Louis Fed FRED H.10 daily currency series. |
+| `ECO` | [Economic Indicator](docs/modules.md#economic-indicator-eco) | Macroeconomic dashboard tracking GDP, CPI, PCE, unemployment, Fed Funds, Treasury yields, and FOMC calendar via FRED. |
+| `POLY` | [Polymarket Screener](docs/modules.md#polymarket-screener-poly) | Real-time prediction market event screener tracking probabilities, volume, liquidity, and spreads via Polymarket Gamma API. |
+| `SETT` | [System Settings](docs/modules.md#system-settings-sett) | Terminal configuration workspace for managing session API credentials at runtime and verifying masked status indicators. |
+| `HELP` | [User Manual](docs/modules.md#user-manual-help) | Built-in CLI reference guide, navigation shortcuts, syntax rules, and terminal capability documentation. |
 
 ### Command Syntax & Ticker Handling
 
