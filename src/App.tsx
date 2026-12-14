@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
 import TerminalGlossaryModal, { resolveGlossaryCode, type TerminalGlossaryCode } from './components/PortfolioGlossaryModal';
 import TickerTape, { TapeDisplayMode } from './components/TickerTape';
+import { resolveSidebarScreenTarget, resolveSelectedSidebarCommand } from './utils/commandVisibility';
 
 const TAPE_MODE_STORAGE_KEY = 'quorix_tape_display_mode_v1';
 
@@ -566,7 +567,22 @@ export default function App() {
   };
 
   const handleSelectScreen = (screenCode: string) => {
-    setActiveScreen(screenCode);
+    const target = resolveSidebarScreenTarget(screenCode);
+    setActiveScreen(target.screen);
+    if (target.newsTab) {
+      setActiveNewsTab(target.newsTab);
+    }
+    if (target.instTab) {
+      setActiveInstTab(target.instTab);
+      if (target.instTab === 'CONGRESS') {
+        setCongressSubmissionSignal({ id: Date.now() });
+      } else {
+        setCongressSubmissionSignal(null);
+      }
+    }
+    if (target.desTab) {
+      setActiveDesTab(target.desTab);
+    }
     if (screenCode === 'ASK' || screenCode === 'BWRITE') {
       setFocusAskQuorixSignal((n) => n + 1);
     }
@@ -738,7 +754,11 @@ export default function App() {
           onReorderTicker={handleReorderTicker}
           onRemoveTicker={handleRemoveTicker}
           onResetTrackedTickers={handleResetTrackedTickers}
-          activeScreen={activeScreen}
+          activeScreen={resolveSelectedSidebarCommand(activeScreen, {
+            newsTab: activeNewsTab,
+            instTab: activeInstTab,
+            desTab: activeDesTab,
+          })}
           onSelectScreen={handleSelectScreen}
         />
 

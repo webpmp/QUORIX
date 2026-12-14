@@ -1,6 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { StockData } from '../types';
-import { COMMAND_DEFINITIONS } from '../utils/commandParser';
+import {
+  getVisibleSidebarCommands,
+  loadCommandVisibilityPreferences,
+  TERMINAL_COMMAND_VISIBILITY_STORAGE_KEY,
+} from '../utils/commandVisibility';
 import { GripHorizontal, ChevronUp, ChevronDown, X, GripVertical, RotateCcw } from 'lucide-react';
 
 interface CommandPanelProps {
@@ -44,7 +48,34 @@ export default function CommandPanel({
   const [isEditingEquities, setIsEditingEquities] = useState<boolean>(false);
   const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+  const [hiddenCommands, setHiddenCommands] = useState<string[]>(() =>
+    loadCommandVisibilityPreferences().hiddenCommands,
+  );
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleVisibilityChange = (event: Event) => {
+      const customEvent = event as CustomEvent<string[]>;
+      if (Array.isArray(customEvent.detail)) {
+        setHiddenCommands(customEvent.detail);
+      } else {
+        setHiddenCommands(loadCommandVisibilityPreferences().hiddenCommands);
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === TERMINAL_COMMAND_VISIBILITY_STORAGE_KEY) {
+        setHiddenCommands(loadCommandVisibilityPreferences().hiddenCommands);
+      }
+    };
+
+    window.addEventListener('quorix-command-visibility-changed', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('quorix-command-visibility-changed', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -88,8 +119,8 @@ export default function CommandPanel({
     };
   }, [isDragging]);
 
-  // Command structures - exclude subcommands marked hideInSidebar from left sidebar navigation
-  const commands = COMMAND_DEFINITIONS.filter((cmd) => !cmd.hideInSidebar);
+  // Command structures - exclude subcommands marked hideInSidebar and user-hidden commands (SETT is always visible)
+  const commands = getVisibleSidebarCommands(hiddenCommands);
 
   return (
     <div className="w-full lg:w-72 h-full bg-[#050505] border-[#333] border-r flex flex-col font-mono text-xs select-none overflow-hidden">
@@ -111,7 +142,7 @@ export default function CommandPanel({
                 <button
                   key={cmd.code}
                   onClick={() => onSelectScreen(cmd.code)}
-                  title={`${cmd.code} - ${cmd.name}: ${cmd.desc}`}
+                  title={`${cmd.code} - ${cmd.name}: ${cmd.description}`}
                   className={`w-full text-left min-h-8 px-2 py-1.5 rounded transition-all flex items-center space-x-2.5 ${
                     isSelected
                       ? 'bg-[#1a1a1a] border border-[#ff9900] text-white'

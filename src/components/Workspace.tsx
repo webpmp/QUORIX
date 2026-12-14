@@ -10,6 +10,16 @@ import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassi
 import type { QiChartPayload } from './QiChartBlock';
 import type { QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 import { RefreshTimestamp } from './RefreshTimestamp';
+import {
+  getSidebarCommands,
+  hideAllSidebarCommands,
+  loadCommandVisibilityPreferences,
+  PERMANENT_VISIBLE_COMMAND_CODE,
+  saveCommandVisibilityPreferences,
+  showAllSidebarCommands,
+  TERMINAL_COMMAND_VISIBILITY_VERSION,
+  toggleCommandVisibility,
+} from '../utils/commandVisibility';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
   StockData,
@@ -800,8 +810,99 @@ export default function Workspace({
     }
   };
 
+  const [hiddenSidebarCommands, setHiddenSidebarCommands] = useState<string[]>(() =>
+    loadCommandVisibilityPreferences().hiddenCommands,
+  );
+  const [expandedSettingsSections, setExpandedSettingsSections] = useState<{
+    market: boolean;
+    news: boolean;
+    economic: boolean;
+    diagnostics: boolean;
+  }>({
+    market: false,
+    news: false,
+    economic: false,
+    diagnostics: false,
+  });
+
+  const updateHiddenSidebarCommands = (nextHidden: string[]) => {
+    const saved = saveCommandVisibilityPreferences({
+      version: TERMINAL_COMMAND_VISIBILITY_VERSION,
+      hiddenCommands: nextHidden,
+    });
+    setHiddenSidebarCommands(saved.hiddenCommands);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('quorix-command-visibility-changed', {
+          detail: saved.hiddenCommands,
+        }),
+      );
+    }
+  };
+
+  const toggleSettingsSection = (
+    section: 'market' | 'news' | 'economic' | 'diagnostics',
+  ) => {
+    setExpandedSettingsSections((prev) => ({
+      ...prev,
+      [section]: !prev[section],
+    }));
+  };
+
+  const renderApiFormActions = () => (
+    <div className="flex flex-col sm:flex-row items-center gap-3 pt-3 mt-3 select-none border-t border-[#3a3a3a]">
+      <button
+        type="submit"
+        disabled={keysSaving || keysLoading}
+        className="w-full sm:w-auto px-5 py-2.5 bg-[#ff9900] text-black font-extrabold rounded text-xs select-none hover:bg-amber-500 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+      >
+        {keysSaving ? (
+          <>
+            <RefreshCw size={12} className="animate-spin" />
+            <span>SAVING CONFIG...</span>
+          </>
+        ) : (
+          <span>SAVE API CONFIGURATION</span>
+        )}
+      </button>
+
+      <button
+        type="button"
+        onClick={handleCancelKeys}
+        disabled={keysSaving || keysLoading}
+        className="w-full sm:w-auto px-5 py-2.5 bg-[#111] hover:bg-[#222] border border-[#333] hover:border-zinc-500 text-zinc-300 hover:text-white font-extrabold rounded text-xs select-none transition-colors flex items-center justify-center cursor-pointer"
+      >
+        <span>CANCEL</span>
+      </button>
+
+      {saveSuccess && (
+        <span className="text-[#00ff00] font-bold text-xs">
+          ● CREDENTIALS STORED SAFELY IN SERVER MEMORY
+        </span>
+      )}
+
+      {saveError && (
+        <span className="text-[#ff4444] font-bold text-xs">
+          ● {saveError}
+        </span>
+      )}
+
+      {cancelNotice && (
+        <span className="text-zinc-300 font-bold text-xs">
+          ● CHANGES DISCARDED
+        </span>
+      )}
+    </div>
+  );
+
   useEffect(() => {
     if (activeScreen === 'SETT' || activeScreen === 'SETTINGS') {
+      setExpandedSettingsSections({
+        market: false,
+        news: false,
+        economic: false,
+        diagnostics: false,
+      });
       fetchCurrentKeys();
     }
   }, [activeScreen]);
@@ -4770,18 +4871,114 @@ export default function Workspace({
           </div>
 
           <div className="text-xs">
+          {/* 1. TERMINAL COMMANDS (Always expanded) */}
+          <div className="mb-6">
+            <div className="border-b border-[#333] pb-1.5 mb-3 flex items-center justify-between gap-2">
+              <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                TERMINAL COMMANDS
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateHiddenSidebarCommands(showAllSidebarCommands())}
+                  className="min-h-8 px-2.5 py-1 rounded border border-[#3a3a3a] bg-black text-xs font-bold uppercase text-zinc-200 hover:border-[#38bdf8] hover:text-[#38bdf8] transition-colors"
+                >
+                  SHOW ALL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateHiddenSidebarCommands(hideAllSidebarCommands())}
+                  className="min-h-8 px-2.5 py-1 rounded border border-[#3a3a3a] bg-black text-xs font-bold uppercase text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900] transition-colors"
+                >
+                  HIDE ALL
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+              {getSidebarCommands().map((cmd) => {
+                if (cmd.code === PERMANENT_VISIBLE_COMMAND_CODE) {
+                  return (
+                    <div
+                      key={cmd.code}
+                      className="min-h-8 px-2.5 py-1.5 rounded border border-[#3a3a3a] bg-[#0a0a0a] flex items-center justify-between gap-2 select-none"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold shrink-0">
+                          {cmd.code}
+                        </span>
+                        <span className="text-xs font-bold text-zinc-200 truncate">
+                          {cmd.name}
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold uppercase text-zinc-400 shrink-0">
+                        ALWAYS VISIBLE
+                      </span>
+                    </div>
+                  );
+                }
+
+                const isVisible = !hiddenSidebarCommands.includes(cmd.code);
+                return (
+                  <button
+                    key={cmd.code}
+                    type="button"
+                    aria-pressed={isVisible}
+                    onClick={() =>
+                      updateHiddenSidebarCommands(
+                        toggleCommandVisibility(hiddenSidebarCommands, cmd.code),
+                      )
+                    }
+                    className={`min-h-8 px-2.5 py-1.5 rounded border text-left flex items-center justify-between gap-2 transition-colors ${
+                      isVisible
+                        ? 'bg-black/60 border-[#38bdf8] text-zinc-100 hover:bg-[#0f172a]/50'
+                        : 'bg-black/30 border-[#3a3a3a] text-zinc-400 hover:border-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold shrink-0">
+                        {cmd.code}
+                      </span>
+                      <span className="text-xs font-bold truncate">
+                        {cmd.name}
+                      </span>
+                    </div>
+                    <span
+                      className={`text-xs font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                        isVisible
+                          ? 'border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/10'
+                          : 'border-[#3a3a3a] text-zinc-400 bg-black'
+                      }`}
+                    >
+                      {isVisible ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <p className="mb-4 leading-relaxed text-zinc-300">
             Configure third-party API connectivity keys in server memory for this session. Environment-provided credentials always take precedence and cannot be overwritten from this panel.
           </p>
 
-          <form onSubmit={handleSaveKeys} className="space-y-6">
-            {/* 1. MARKET & INVESTMENT DATA */}
-            <div>
-              <div className="border-b border-[#333] pb-1 mb-3">
+          <form onSubmit={handleSaveKeys} className="space-y-4">
+            {/* 2. MARKET & INVESTMENT DATA */}
+            <div className="border-b border-[#333] pb-2">
+              <button
+                type="button"
+                aria-expanded={expandedSettingsSections.market}
+                onClick={() => toggleSettingsSection('market')}
+                className="w-full min-h-8 flex items-center justify-between text-left py-1 hover:text-white transition-colors"
+              >
                 <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
                   MARKET &amp; INVESTMENT DATA
                 </span>
-              </div>
+                <span className="text-xs font-bold text-zinc-300 uppercase">
+                  {expandedSettingsSections.market ? '[-]' : '[+]'}
+                </span>
+              </button>
+              <div className={expandedSettingsSections.market ? 'pt-3' : 'hidden'}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* ALPACA API */}
                 <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
@@ -4874,15 +5071,26 @@ export default function Workspace({
                   />
                 </div>
               </div>
+              {renderApiFormActions()}
+            </div>
             </div>
 
-            {/* 2. NEWS & BUSINESS DATA */}
-            <div>
-              <div className="border-b border-[#333] pb-1 mb-3">
+            {/* 3. NEWS & BUSINESS DATA */}
+            <div className="border-b border-[#333] pb-2">
+              <button
+                type="button"
+                aria-expanded={expandedSettingsSections.news}
+                onClick={() => toggleSettingsSection('news')}
+                className="w-full min-h-8 flex items-center justify-between text-left py-1 hover:text-white transition-colors"
+              >
                 <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
                   NEWS &amp; BUSINESS DATA
                 </span>
-              </div>
+                <span className="text-xs font-bold text-zinc-300 uppercase">
+                  {expandedSettingsSections.news ? '[-]' : '[+]'}
+                </span>
+              </button>
+              <div className={expandedSettingsSections.news ? 'pt-3' : 'hidden'}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* News API */}
                 <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
@@ -4938,15 +5146,26 @@ export default function Workspace({
                   />
                 </div>
               </div>
+              {renderApiFormActions()}
+            </div>
             </div>
 
-            {/* 3. ECONOMIC DATA */}
-            <div>
-              <div className="border-b border-[#333] pb-1 mb-3">
+            {/* 4. ECONOMIC DATA */}
+            <div className="border-b border-[#333] pb-2">
+              <button
+                type="button"
+                aria-expanded={expandedSettingsSections.economic}
+                onClick={() => toggleSettingsSection('economic')}
+                className="w-full min-h-8 flex items-center justify-between text-left py-1 hover:text-white transition-colors"
+              >
                 <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
                   ECONOMIC DATA
                 </span>
-              </div>
+                <span className="text-xs font-bold text-zinc-300 uppercase">
+                  {expandedSettingsSections.economic ? '[-]' : '[+]'}
+                </span>
+              </button>
+              <div className={expandedSettingsSections.economic ? 'pt-3' : 'hidden'}>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* FRED API */}
                 <div className="bg-black/40 border border-[#3a3a3a] p-3 rounded hover:border-zinc-800 transition-all">
@@ -4975,58 +5194,27 @@ export default function Workspace({
                   />
                 </div>
               </div>
+              {renderApiFormActions()}
             </div>
-
-            {/* Form actions */}
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-2 select-none border-t border-[#3a3a3a]">
-              <button
-                type="submit"
-                disabled={keysSaving || keysLoading}
-                className="w-full sm:w-auto px-5 py-2.5 bg-[#ff9900] text-black font-extrabold rounded text-xs select-none hover:bg-amber-500 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                {keysSaving ? (
-                  <>
-                    <RefreshCw size={12} className="animate-spin" />
-                    <span>SAVING CONFIG...</span>
-                  </>
-                ) : (
-                  <span>SAVE API CONFIGURATION</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCancelKeys}
-                disabled={keysSaving || keysLoading}
-                className="w-full sm:w-auto px-5 py-2.5 bg-[#111] hover:bg-[#222] border border-[#333] hover:border-zinc-500 text-zinc-300 hover:text-white font-extrabold rounded text-xs select-none transition-colors flex items-center justify-center cursor-pointer"
-              >
-                <span>CANCEL</span>
-              </button>
-
-              {saveSuccess && (
-                <span className="text-[#00ff00] font-bold text-xs">
-                  ● CREDENTIALS STORED SAFELY IN SERVER MEMORY
-                </span>
-              )}
-
-              {saveError && (
-                <span className="text-[#ff4444] font-bold text-xs">
-                  ● {saveError}
-                </span>
-              )}
-
-              {cancelNotice && (
-                <span className="text-zinc-300 font-bold text-xs">
-                  ● CHANGES DISCARDED
-                </span>
-              )}
             </div>
           </form>
 
-          {/* Connection Test / Diagnostic Panel */}
-          <div className="mt-5 border-t border-[#333] pt-4">
-            <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block mb-2.5">DIAGNOSTIC &amp; TEST PIPELINES</span>
-            <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+          {/* 5. DIAGNOSTIC & TEST PIPELINES */}
+          <div className="mt-4">
+            <button
+              type="button"
+              aria-expanded={expandedSettingsSections.diagnostics}
+              onClick={() => toggleSettingsSection('diagnostics')}
+              className="w-full min-h-8 flex items-center justify-between text-left py-1 hover:text-white transition-colors"
+            >
+              <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                DIAGNOSTIC &amp; TEST PIPELINES
+              </span>
+              <span className="text-xs font-bold text-zinc-300 uppercase">
+                {expandedSettingsSections.diagnostics ? '[-]' : '[+]'}
+              </span>
+            </button>
+            <div className={expandedSettingsSections.diagnostics ? 'pt-2.5 space-y-4 flex-1 min-h-0 overflow-y-auto pr-1' : 'hidden'}>
               {(['STOCK MARKET DATA', 'NEWS & BUSINESS DATA', 'INSTITUTIONAL DATA', 'ECONOMIC DATA'] as const).map((categoryName) => {
                 const categoryPipelines = DIAGNOSTIC_PIPELINES.filter((p) => p.category === categoryName);
                 if (categoryPipelines.length === 0) return null;
@@ -5136,6 +5324,7 @@ export default function Workspace({
             </div>
           </div>
 
+          {/* 6. SYSTEM ARCHITECTURE & DATA ROUTING */}
           <div className="mt-5 bg-[#050505] border border-[#333] p-3 rounded text-xs text-zinc-300/90 leading-relaxed select-none">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block mb-1">
               SYSTEM ARCHITECTURE &amp; DATA ROUTING
