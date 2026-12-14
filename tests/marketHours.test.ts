@@ -39,7 +39,7 @@ test('Scenario 1: Normal weekday during regular trading hours displays INDEX TAP
 
   const style = getMarketStatusBadgeStyle(details.status);
   assert.equal(style.text, 'INDEX TAPE');
-  assert.match(style.className, /bg-\[#ff9900\]/);
+  assert.match(style.className, /bg-\[#ffaa00\]/);
 });
 
 test('Scenario 2: Normal weekday before market open displays PRE-MARKET', () => {

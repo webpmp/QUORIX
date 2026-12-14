@@ -159,7 +159,8 @@ console.log('Test 3: Render StockScreenerScreen markup');
   assert.ok(html.includes('OVER $2B'), 'Expected OVER $2B button');
   assert.ok(html.includes('OVER $10B'), 'Expected OVER $10B button');
   assert.ok(html.includes('SEARCH TICKER OR COMPANY...'), 'Expected search input placeholder');
-  assert.ok(html.includes('GLOSSARY'), 'Expected GLOSSARY modal trigger button');
+  // Glossary is opened from the global header button (see Header.tsx), not from the SCR toolbar
+  assert.ok(!html.includes('aria-label="Open glossary"'), 'SCR toolbar must not render its own glossary button');
 
   // Verify completeness tooltips are present on controls
   assert.ok(
