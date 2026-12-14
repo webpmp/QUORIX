@@ -8,6 +8,7 @@ interface QuorixTvGuideProps {
   channels: QuorixTvBroadcasterSection[];
   selectedChannelId?: string | null;
   selectedVideoId?: string | null;
+  playingVideoId?: string | null;
   upNextVideoId?: string | null;
   watchedVideoIds?: Set<string>;
   playingBroadcasterId?: string | null;
@@ -50,6 +51,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   channels,
   selectedChannelId,
   selectedVideoId,
+  playingVideoId,
   upNextVideoId,
   watchedVideoIds,
   playingBroadcasterId,
@@ -64,7 +66,9 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const prevSelectedVideoIdRef = useRef<string | null | undefined>(undefined);
+  const rowScrollRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const cardRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const prevScrolledVideoIdRef = useRef<string | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -82,13 +86,10 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const windowEndMs = windowStartMs + TIMELINE_HOURS * 60 * 60_000;
 
   useEffect(() => {
-    const prevVideoId = prevSelectedVideoIdRef.current;
-    prevSelectedVideoIdRef.current = selectedVideoId;
-
-    if (!selectedVideoId || prevVideoId === selectedVideoId) return;
+    if (!playingVideoId || prevScrolledVideoIdRef.current === playingVideoId) return;
 
     const currentChannelId =
-      channels.find((c) => c.videos.some((v) => v.videoId === selectedVideoId))?.id ??
+      channels.find((c) => c.videos.some((v) => v.videoId === playingVideoId))?.id ??
       playingBroadcasterId ??
       selectedChannelId;
     if (!currentChannelId) return;
@@ -97,6 +98,8 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     const currentRow = rowRefs.current.get(currentChannelId);
     if (!container || !currentRow) return;
 
+    prevScrolledVideoIdRef.current = playingVideoId;
+
     const upNextChannelId = upNextVideoId
       ? channels.find((c) => c.videos.some((v) => v.videoId === upNextVideoId))?.id ?? null
       : null;
@@ -104,6 +107,8 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       upNextChannelId && upNextChannelId !== currentChannelId
         ? rowRefs.current.get(upNextChannelId) ?? null
         : null;
+
+    const rafId = window.requestAnimationFrame(() => {
 
     const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height ?? 0;
     const containerRect = container.getBoundingClientRect();
@@ -120,7 +125,9 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       !upNextRect ||
       (upNextRect.top >= visibleTop - 1 && upNextRect.bottom <= visibleBottom + 1);
 
-    if (isCurrentVisible && isUpNextVisible) return;
+    if (isCurrentVisible && isUpNextVisible) {
+      // No vertical scroll needed; still check horizontal scroll below.
+    } else {
 
     let targetTop = container.scrollTop;
     if (upNextRect) {
@@ -144,17 +151,60 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     }
 
     targetTop = Math.max(0, targetTop);
-    if (Math.abs(targetTop - container.scrollTop) < 1) return;
-
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    container.scrollTo({
-      top: targetTop,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    if (!(isCurrentVisible && isUpNextVisible) && Math.abs(targetTop - container.scrollTop) >= 1) {
+      container.scrollTo({
+        top: targetTop,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    }
+    }
+
+    const rowScrollContainer = rowScrollRefs.current.get(currentChannelId);
+    const playingCard = cardRefs.current.get(playingVideoId);
+    if (rowScrollContainer && playingCard) {
+      const rowRect = rowScrollContainer.getBoundingClientRect();
+      const cardRect = playingCard.getBoundingClientRect();
+      const nextCard = playingCard.nextElementSibling as HTMLElement | null;
+      const nextRect = nextCard?.getBoundingClientRect() ?? null;
+      const leftMargin = 8;
+      const rightMargin = 8;
+      const combinedLeft = cardRect.left;
+      const combinedRight = nextRect ? Math.max(cardRect.right, nextRect.right) : cardRect.right;
+
+      let targetLeft: number | null = null;
+      if (combinedLeft < rowRect.left - 1) {
+        targetLeft = Math.max(0, rowScrollContainer.scrollLeft + (combinedLeft - rowRect.left) - leftMargin);
+      } else if (combinedRight > rowRect.right - rightMargin + 1) {
+        if (combinedRight - combinedLeft <= rowRect.width - leftMargin - rightMargin) {
+          targetLeft = Math.max(
+            0,
+            rowScrollContainer.scrollLeft + (combinedRight - (rowRect.right - rightMargin))
+          );
+        } else {
+          targetLeft = Math.max(
+            0,
+            rowScrollContainer.scrollLeft + (combinedLeft - rowRect.left) - leftMargin
+          );
+        }
+      }
+      if (targetLeft !== null && Math.abs(targetLeft - rowScrollContainer.scrollLeft) >= 1) {
+        const prefersReducedMotion =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        rowScrollContainer.scrollTo({
+          left: targetLeft,
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        });
+      }
+    }
     });
-  }, [selectedVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [playingVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
   if (loading && channels.length === 0) {
     return (
@@ -281,7 +331,16 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                   </div>
 
                   {/* Unified horizontal program-card row */}
-                  <div className="flex-1 min-w-0 bg-[#050608] flex items-center overflow-x-auto scrollbar-none px-2 py-1.5 gap-1.5">
+                  <div
+                    ref={(el) => {
+                      if (el) {
+                        rowScrollRefs.current.set(channel.id, el);
+                      } else {
+                        rowScrollRefs.current.delete(channel.id);
+                      }
+                    }}
+                    className="flex-1 min-w-0 bg-[#050608] flex items-center overflow-x-auto scrollbar-none px-2 py-1.5 gap-1.5"
+                  >
                     {liveVideo && (() => {
                       const cleanLiveTitle = formatLiveTitle(liveVideo.title);
                       const isLivePlaying = liveVideo.videoId === selectedVideoId;
@@ -289,6 +348,13 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                       return (
                         <button
                           key={`live-${liveVideo.videoId}`}
+                          ref={(el) => {
+                            if (el) {
+                              cardRefs.current.set(liveVideo.videoId, el);
+                            } else {
+                              cardRefs.current.delete(liveVideo.videoId);
+                            }
+                          }}
                           type="button"
                           onClick={() => {
                             if (!isLivePlaying) {
@@ -353,6 +419,13 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                         return (
                           <button
                             key={block.videoId}
+                            ref={(el) => {
+                              if (el) {
+                                cardRefs.current.set(block.videoId, el);
+                              } else {
+                                cardRefs.current.delete(block.videoId);
+                              }
+                            }}
                             type="button"
                             onClick={() => {
                               if (!isPlaying) {
@@ -378,7 +451,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                                 <Check size={11} strokeWidth={2.5} />
                               </span>
                             )}
-                            <div className="flex items-start justify-between gap-1">
+                            <div className={`flex items-start justify-between gap-1 ${isWatched ? 'pr-6' : ''}`}>
                               <span className="text-xs font-sans leading-snug line-clamp-2">
                                 {block.video.title}
                               </span>
