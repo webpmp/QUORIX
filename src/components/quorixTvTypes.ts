@@ -124,7 +124,10 @@ export function selectNextChannelQueueVideo(params: {
   const recorded = queueVideos.filter((v) => v.broadcastStatus !== 'live');
   const live = queueVideos.find((v) => v.broadcastStatus === 'live') ?? null;
 
-  const nextUnplayed = recorded.find(
+  const currentIndex = recorded.findIndex((v) => v.videoId === currentVideo.videoId);
+  const searchOrder = currentIndex >= 0 ? recorded.slice(currentIndex + 1) : recorded;
+
+  const nextUnplayed = searchOrder.find(
     (v) => v.videoId !== currentVideo.videoId && !cycleWatchedIds.has(v.videoId)
   );
   if (nextUnplayed) {

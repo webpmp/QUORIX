@@ -8,6 +8,8 @@ interface QuorixTvGuideProps {
   channels: QuorixTvBroadcasterSection[];
   selectedChannelId?: string | null;
   selectedVideoId?: string | null;
+  upNextVideoId?: string | null;
+  watchedVideoIds?: Set<string>;
   playingBroadcasterId?: string | null;
   currentTimeSeconds?: number;
   progressByVideoId?: QtvProgressMap;
@@ -48,6 +50,8 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   channels,
   selectedChannelId,
   selectedVideoId,
+  upNextVideoId,
+  watchedVideoIds,
   playingBroadcasterId,
   currentTimeSeconds = 0,
   progressByVideoId = {},
@@ -60,10 +64,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const userHasScrolledRef = useRef<boolean>(false);
-  const isProgrammaticScrollRef = useRef<boolean>(false);
-  const programmaticScrollTimerRef = useRef<number | null>(null);
-  const prevSelectedChannelIdRef = useRef<string | null | undefined>(undefined);
+  const prevSelectedVideoIdRef = useRef<string | null | undefined>(undefined);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -81,75 +82,79 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const windowEndMs = windowStartMs + TIMELINE_HOURS * 60 * 60_000;
 
   useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container) return;
+    const prevVideoId = prevSelectedVideoIdRef.current;
+    prevSelectedVideoIdRef.current = selectedVideoId;
 
-    const handleScroll = () => {
-      if (isProgrammaticScrollRef.current) return;
-      userHasScrolledRef.current = true;
-    };
+    if (!selectedVideoId || prevVideoId === selectedVideoId) return;
 
-    const handleScrollEnd = () => {
-      isProgrammaticScrollRef.current = false;
-      if (programmaticScrollTimerRef.current !== null) {
-        window.clearTimeout(programmaticScrollTimerRef.current);
-        programmaticScrollTimerRef.current = null;
-      }
-    };
-
-    container.addEventListener('scroll', handleScroll, { passive: true });
-    container.addEventListener('scrollend', handleScrollEnd, { passive: true });
-    return () => {
-      container.removeEventListener('scroll', handleScroll);
-      container.removeEventListener('scrollend', handleScrollEnd);
-      if (programmaticScrollTimerRef.current !== null) {
-        window.clearTimeout(programmaticScrollTimerRef.current);
-        programmaticScrollTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    const isExplicitChannelChange =
-      prevSelectedChannelIdRef.current !== undefined &&
-      prevSelectedChannelIdRef.current !== selectedChannelId;
-    prevSelectedChannelIdRef.current = selectedChannelId;
-
-    if (!selectedChannelId) return;
-    if (!isExplicitChannelChange && userHasScrolledRef.current) return;
+    const currentChannelId =
+      channels.find((c) => c.videos.some((v) => v.videoId === selectedVideoId))?.id ??
+      playingBroadcasterId ??
+      selectedChannelId;
+    if (!currentChannelId) return;
 
     const container = scrollContainerRef.current;
-    const row = rowRefs.current.get(selectedChannelId);
-    if (!container || !row) return;
+    const currentRow = rowRefs.current.get(currentChannelId);
+    if (!container || !currentRow) return;
+
+    const upNextChannelId = upNextVideoId
+      ? channels.find((c) => c.videos.some((v) => v.videoId === upNextVideoId))?.id ?? null
+      : null;
+    const upNextRow =
+      upNextChannelId && upNextChannelId !== currentChannelId
+        ? rowRefs.current.get(upNextChannelId) ?? null
+        : null;
 
     const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height ?? 0;
     const containerRect = container.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    const targetTop = Math.max(
-      0,
-      container.scrollTop + (rowRect.top - containerRect.top) - headerHeight
-    );
+    const visibleTop = containerRect.top + headerHeight;
+    const visibleBottom = containerRect.bottom;
+    const visibleHeight = visibleBottom - visibleTop;
 
+    const currentRect = currentRow.getBoundingClientRect();
+    const isCurrentVisible =
+      currentRect.top >= visibleTop - 1 && currentRect.bottom <= visibleBottom + 1;
+
+    const upNextRect = upNextRow?.getBoundingClientRect() ?? null;
+    const isUpNextVisible =
+      !upNextRect ||
+      (upNextRect.top >= visibleTop - 1 && upNextRect.bottom <= visibleBottom + 1);
+
+    if (isCurrentVisible && isUpNextVisible) return;
+
+    let targetTop = container.scrollTop;
+    if (upNextRect) {
+      const combinedTop = Math.min(currentRect.top, upNextRect.top);
+      const combinedBottom = Math.max(currentRect.bottom, upNextRect.bottom);
+      if (combinedBottom - combinedTop <= visibleHeight) {
+        if (combinedTop < visibleTop) {
+          targetTop = container.scrollTop + (combinedTop - visibleTop);
+        } else if (combinedBottom > visibleBottom) {
+          targetTop = container.scrollTop + (combinedBottom - visibleBottom);
+        }
+      } else if (!isCurrentVisible) {
+        targetTop = container.scrollTop + (currentRect.top - visibleTop);
+      }
+    } else if (!isCurrentVisible) {
+      if (currentRect.top < visibleTop) {
+        targetTop = container.scrollTop + (currentRect.top - visibleTop);
+      } else if (currentRect.bottom > visibleBottom) {
+        targetTop = container.scrollTop + (currentRect.bottom - visibleBottom);
+      }
+    }
+
+    targetTop = Math.max(0, targetTop);
     if (Math.abs(targetTop - container.scrollTop) < 1) return;
 
     const prefersReducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    isProgrammaticScrollRef.current = true;
-    if (programmaticScrollTimerRef.current !== null) {
-      window.clearTimeout(programmaticScrollTimerRef.current);
-    }
-    programmaticScrollTimerRef.current = window.setTimeout(() => {
-      isProgrammaticScrollRef.current = false;
-      programmaticScrollTimerRef.current = null;
-    }, prefersReducedMotion ? 50 : 600);
-
     container.scrollTo({
       top: targetTop,
       behavior: prefersReducedMotion ? 'auto' : 'smooth',
     });
-  }, [selectedChannelId, channels]);
+  }, [selectedVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
   if (loading && channels.length === 0) {
     return (
@@ -192,7 +197,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                 CH
               </span>
             </div>
-            <div className="flex-1 min-w-0 px-3 py-2 flex items-center justify-between gap-3">
+            <div className="flex-1 min-w-0 px-3 py-2 flex items-center justify-between gap-3 bg-gradient-to-r from-[#38bdf8]/12 via-[#38bdf8]/4 to-transparent">
               <span className="text-xs font-mono text-[#38bdf8] font-bold uppercase tracking-wider">
                 {formatTimeLabel(nowMs)}
               </span>
@@ -280,6 +285,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                     {liveVideo && (() => {
                       const cleanLiveTitle = formatLiveTitle(liveVideo.title);
                       const isLivePlaying = liveVideo.videoId === selectedVideoId;
+                      const isLiveUpNext = !isLivePlaying && liveVideo.videoId === upNextVideoId;
                       return (
                         <button
                           key={`live-${liveVideo.videoId}`}
@@ -291,10 +297,12 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                           }}
                           aria-label={`LIVE: ${cleanLiveTitle}`}
                           title={`LIVE: ${cleanLiveTitle}`}
-                          className={`w-[210px] shrink-0 px-2.5 py-1.5 rounded border text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
+                          className={`relative w-[200px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                             isLivePlaying
-                              ? 'border-[#38bdf8] bg-rose-950/30 text-zinc-100'
-                              : 'border-rose-500/40 bg-rose-950/20 hover:border-[#38bdf8] text-zinc-200'
+                              ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
+                              : isLiveUpNext
+                                ? 'border-[#52525b] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
+                                : 'border-[#262626] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
                           }`}
                         >
                           <div className="flex items-center gap-1.5">
@@ -331,11 +339,13 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                     ) : (
                       visibleBlocks.map((block) => {
                         const isPlaying = block.videoId === selectedVideoId;
+                        const isUpNext = !isPlaying && block.videoId === upNextVideoId;
                         const progress = progressByVideoId[block.videoId];
                         const hasProgress = Boolean(progress);
                         const isCompleted = Boolean(
                           progress?.completed || (progress && progress.percent >= 98)
                         );
+                        const isWatched = Boolean(isCompleted || watchedVideoIds?.has(block.videoId));
                         const isDimmed = Boolean(progress && progress.percent >= 80);
                         const durationLabel =
                           formatDuration(block.video.durationSeconds) ?? 'Duration unavailable';
@@ -354,20 +364,24 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                             className={`relative w-[200px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                               isPlaying
                                 ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
-                                : 'border-[#262626] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
+                                : isUpNext
+                                  ? 'border-[#52525b] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
+                                  : 'border-[#262626] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
                             } ${isDimmed ? 'opacity-60' : ''}`}
                           >
+                            {isWatched && (
+                              <span
+                                title="Watched"
+                                aria-label="Watched"
+                                className="absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
+                              >
+                                <Check size={11} strokeWidth={2.5} />
+                              </span>
+                            )}
                             <div className="flex items-start justify-between gap-1">
                               <span className="text-xs font-sans leading-snug line-clamp-2">
                                 {block.video.title}
                               </span>
-                              {isCompleted && (
-                                <Check
-                                  size={12}
-                                  className="text-[#38bdf8] shrink-0 mt-0.5"
-                                  aria-label="Completed"
-                                />
-                              )}
                             </div>
                             <div className="text-xs font-sans text-zinc-400 truncate">
                               {durationLabel}

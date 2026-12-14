@@ -3895,6 +3895,8 @@ export default function Workspace({
                     channels={eligibleTvBroadcasters}
                     selectedChannelId={activeChannel?.id ?? null}
                     selectedVideoId={selectedTvVideo?.videoId ?? null}
+                    upNextVideoId={upNextTvVideoId}
+                    watchedVideoIds={watchedTvVideoIds}
                     playingBroadcasterId={selectedTvVideo?.broadcasterId ?? null}
                     currentTimeSeconds={tvPlaybackState?.timeSeconds ?? 0}
                     progressByVideoId={tvVideoProgressById}
