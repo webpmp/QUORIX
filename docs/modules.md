@@ -4,7 +4,7 @@ The documentation below details each module in the QUORIX left sidebar navigatio
 
 ---
 
-### 1. Ask QUORIX (`ASK`)
+### Ask QUORIX (`ASK`)
 
 Ask QUORIX is the terminal's natural-language financial and macroeconomic research assistant. It combines market data, financial fundamentals, economic indicators, and news to answer questions about securities, markets, and the broader economy. It supports hosted Google Gemini as well as optional local open models.
 
@@ -73,7 +73,7 @@ For institutional Form 13F holdings and House congressional member trade records
 
 ---
 
-### 2. News Hub (`NEWS`)
+### News Hub (`NEWS`)
 
 The News Hub provides a consolidated, real-time stream of financial and market news from multiple independent wire services and news organizations.
 
@@ -92,21 +92,23 @@ The News Hub provides a consolidated, real-time stream of financial and market n
 
 QUORIX TV (`QTV`) provides financial video discovery, an electronic program guide (EPG), and live/on-demand playback with ticker-linked market context.
 
-- **Electronic Program Guide (EPG)**: Displays scheduled financial programming across major business broadcasters.
-- **Ticker-Filtered Discovery**: Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
-- **Integrated Playback**: Watch broadcasts alongside live market quotes and transcripts.
+- **Video Discovery:** Browse financial programming through a visual thumbnail grid or switch to the Electronic Program Guide (EPG) for a program-guide view of available broadcasts.
+- **Ticker-Filtered Discovery:** Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
+- **Integrated Playback:** Watch broadcasts alongside live market quotes and transcripts.
 
 <img src="screenshots/qtv.png" alt="QUORIX TV (QTV)" width="800">
 
 ---
 
-### 3. Graph Price (`GP`)
+### Graph Price (`GP`)
 
 Graph Price is the primary technical analysis and chart workspace in QUORIX. It includes interactive charting, technical indicators, automated chart pattern recognition, a dedicated terminal glossary modal, company logo header display, and SEC insider ownership disclosures.
 
 - **Company Logo Header & Stats Strip**: Real-time equity logo rendered alongside ticker symbol, corporate name, exchange, and a layout-stable stats strip showing `LAST PRICE` (with regular-session change and percent vs. prior trading day's close), `EXT HOURS`, `OPEN`, `HIGH`, `LOW`, `DAY TOTAL`, and `RSI`.
 - **Timeframes (`5M`–`1Y`) & High-Density Rendering**: Supports intraday (`5M`, `15M`, `30M`, `1H`, `1D`, `1W`) and daily (`1M`, `3M`, `6M`, `1Y`) views with validated local persistence. `3M` (~63 bars), `6M` (~126 bars), and `1Y` (~252 bars) serve unsampled daily candles with pre-window history warmup so overlays and oscillators (`50 SMA`, `RSI`, `MACD`, `ATR`, `OBV`) populate from the first visible bar, dynamically scaling candle widths, wicks, hover stripes, and sub-panel strokes with bar spacing and rendering non-overlapping date axis ticks (`Nov 28`, `Nov '25`).
 - **Terminal Glossary (`GLOSSARY`)**: Opens the unified QUORIX Terminal Glossary pre-filtered to the `GP` tab, defining classic candlestick formations (Hammer, Engulfing, Stars, Soldiers/Crows), structural patterns (Double Top/Bottom, Triple Top/Bottom, Head and Shoulders / Inverse, Rectangle, Ascending/Descending/Symmetrical Triangles, Rising/Falling Wedges, Broadening Formation/Megaphone, Bull/Bear Flags, Pennant), and core concepts (Bullish/Bearish Bias, Preceding Trend, Closed Bars Only, Confirmation, ATR, Pattern Markers, Pivot, Neckline, Forming vs Confirmed, Breakout, Trendline, Convergence/Apex, Flagpole) with real-time text and definition search.
+
+<img src="screenshots/gp.png" alt="QUORIX Graph Price (GP)" width="800">
 
 #### Technical Studies & Indicators
 
@@ -145,11 +147,11 @@ Graph Price (`GP`) displays direct SEC insider ownership filings below the chart
 
 *Note: SEC insider disclosures reflect reported filings and should not be interpreted as confirmation of future stock performance or investment recommendations. Insider reports do not require an API key.*
 
-<img src="screenshots/gp.png" alt="QUORIX Graph Price (GP)" width="800">
+
 
 ---
 
-### 4. Correlation Analyzer (`CORR`)
+### Correlation Analyzer (`CORR`)
 
 The Correlation Analyzer evaluates statistical price movement relationships between securities to identify shared market behavior, redundant risk, and diversification opportunities.
 
@@ -162,7 +164,7 @@ The Correlation Analyzer evaluates statistical price movement relationships betw
 
 ---
 
-### 5. Portfolio Risk Monitor (`PRM`)
+### Portfolio Risk Monitor (`PRM`)
 
 The Portfolio Risk Monitor provides institutional-grade portfolio risk decomposition, exposure diagnostics, and downside scenario analysis.
 
@@ -177,7 +179,7 @@ The Portfolio Risk Monitor provides institutional-grade portfolio risk decomposi
 
 ---
 
-### 6. Historical Pricing (`HP`)
+### Historical Pricing (`HP`)
 
 Historical Pricing provides an expansive, tabular view of historical market pricing, volume history, and corporate reporting milestones.
 
@@ -190,7 +192,7 @@ Historical Pricing provides an expansive, tabular view of historical market pric
 
 ---
 
-### 7. Security Analytics (`DES`)
+### Security Analytics (`DES`)
 
 Security Analytics (`DES`) acts as the company descriptive bio and fundamentals dashboard for the selected equity.
 
@@ -205,7 +207,7 @@ Security Analytics (`DES`) acts as the company descriptive bio and fundamentals 
 
 ---
 
-### 8. Analyst Recs (`ANR`)
+### Analyst Recs (`ANR`)
 
 The Analyst Recommendations screen aggregates sell-side equity research ratings and price target consensus.
 
@@ -219,7 +221,7 @@ The Analyst Recommendations screen aggregates sell-side equity research ratings 
 
 ---
 
-### 9. Unusual Activity (`UA`)
+### Unusual Activity (`UA`)
 
 The Unusual Activity workspace (`UA`) is a real-time market scanner that screens US equities for intraday price breakouts, extreme volume spikes against 20-day historical baselines, rapid trade order flow, and 52-week price extremes.
 
@@ -300,7 +302,7 @@ Credentials can be configured either through the server `.env` file or at runtim
 
 ---
 
-### 10. Institutional Activity Monitor (`INST`)
+### Institutional Activity Monitor (`INST`)
 
 The Institutional Activity Monitor provides visibility into institutional ownership patterns, quarterly SEC Form 13F filings, and institutional accumulation trends powered by the **3spread** API.
 
@@ -338,7 +340,7 @@ The Congressional Trading command (`CON` or `CON [politician name]`) opens the I
 
 ---
 
-### 11. Currencies FX (`CRNC`)
+### Currencies FX (`CRNC`)
 
 The Currencies screen provides foreign exchange market intelligence, cross-rates, and central bank FX series powered by Federal Reserve Economic Data (FRED).
 
@@ -350,7 +352,7 @@ The Currencies screen provides foreign exchange market intelligence, cross-rates
 
 ---
 
-### 12. Economic Indicator (`ECO`)
+### Economic Indicator (`ECO`)
 
 The Economic Indicator workspace delivers macro surveillance by connecting to the Federal Reserve Bank of St. Louis FRED database.
 
@@ -365,7 +367,7 @@ The Economic Indicator workspace delivers macro surveillance by connecting to th
 
 ---
 
-### 13. Polymarket Screener (`POLY`)
+### Polymarket Screener (`POLY`)
 
 The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.
 
@@ -377,7 +379,7 @@ The Polymarket Screener surfaces live predictive market odds, trading volume, li
 
 ---
 
-### 14. System Settings (`SETT`)
+### System Settings (`SETT`)
 
 System Settings provides security-focused management of API integrations, connection diagnostics, and session credentials.
 
@@ -390,7 +392,7 @@ System Settings provides security-focused management of API integrations, connec
 
 ---
 
-### 15. User Manual (`HELP`)
+### User Manual (`HELP`)
 
 The User Manual provides terminal syntax rules, keyboard navigation reference, screen alias dictionaries, and CLI command formatting guidelines.
 
