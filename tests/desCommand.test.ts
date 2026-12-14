@@ -81,15 +81,15 @@ test('runExistingApiFallback handles DES screen with no profile cleanly without 
     'DES output must not contain FRED dump'
   );
 
-  // Other callers (e.g. ASK) still retain benchmarks
+  // Other callers (e.g. ASK) with an unresolvable query get a helpful clarification instead of benchmarks
   const askRes = await runExistingApiFallback({
     command: 'HONAV',
     screen: 'ASK',
   });
   assert.equal(
-    askRes.output.includes('LIVE CROSS-ASSET BENCHMARKS'),
+    askRes.output.includes("I couldn't match"),
     true,
-    'Non-DES callers like ASK must keep working and retain benchmarks'
+    'Non-DES callers like ASK should return a clarification for unresolvable queries'
   );
 });
 
