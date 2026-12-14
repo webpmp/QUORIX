@@ -32,7 +32,7 @@ console.log('✓ Test 1 passed: PRM, DES, SCR, and GP appear in order in tab str
 
 // 2. No tabs appear for screens without glossary content
 console.log('Test 2: Verify no tabs appear for screens without glossary content');
-const futureCodes = ['CORR', 'HP', 'ANR', 'US', 'INST', 'CRNC', 'ECO'];
+const futureCodes = ['US', 'QTV', 'CON', 'FND'];
 futureCodes.forEach((code) => {
   assert.ok(
     !TERMINAL_GLOSSARY_TABS.some((t) => t.code === (code as any)),
