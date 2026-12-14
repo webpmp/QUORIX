@@ -288,7 +288,7 @@ interface RatingBreakdownRow {
   strongSell: number | string;
 }
 
-const RATING_CATEGORIES = [
+export const RATING_CATEGORIES = [
   { key: 'strongBuy' as const, label: 'STRONG BUY', barClass: 'bg-[#00ff00]', textClass: 'text-[#00ff00]' },
   { key: 'buy' as const, label: 'BUY', barClass: 'bg-[#00ff00]/65', textClass: 'text-[#00ff00]' },
   { key: 'hold' as const, label: 'HOLD', barClass: 'bg-[#ff9900]', textClass: 'text-[#ff9900]' },
@@ -945,7 +945,7 @@ interface AnrMetricBoxProps {
   className?: string;
 }
 
-const AnrBoxFooter: React.FC<{ bar?: React.ReactNode; caption: string }> = ({
+export const AnrBoxFooter: React.FC<{ bar?: React.ReactNode; caption: string }> = ({
   bar,
   caption,
 }) => (
@@ -957,7 +957,7 @@ const AnrBoxFooter: React.FC<{ bar?: React.ReactNode; caption: string }> = ({
   </div>
 );
 
-const AnrMetricBox: React.FC<AnrMetricBoxProps> = ({
+export const AnrMetricBox: React.FC<AnrMetricBoxProps> = ({
   label,
   value,
   valueClassName = 'text-zinc-100',

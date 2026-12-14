@@ -15,6 +15,7 @@ import {
 } from "./src/server/qiGrounding";
 import { scoreArticleForTicker } from "./src/utils/gpNewsRelevance";
 import { computeAnrConsensus, formatAnrConsensusDisplay } from "./src/utils/anrConsensus";
+import { buildQiAnalystBlockItem, BUY_ADVICE_QUERY_RE } from "./src/utils/qiAnalyst";
 import {
   QiNewsItem,
   QiNewsPayload,
@@ -2086,6 +2087,44 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
   const hasTickerOrDataIntent = dataPlan.length > 0;
+
+  // Inline ANALYST CONSENSUS block for ASK (QI) queries
+  if (isAnalystQuery(cmdStr, cmdTickers) && cmdTickers.length > 0 && screen !== "ANR") {
+    try {
+      const targetSyms = cmdTickers.slice(0, 3);
+      const isBuyAdviceQuery = BUY_ADVICE_QUERY_RE.test(cmdStr);
+      const settled = await Promise.all(
+        targetSyms.map(async (sym) => {
+          const [summary, chart] = await Promise.all([
+            fetchYahooQuoteSummary(sym),
+            fetchYahooChartSnapshot(sym),
+          ]);
+          return buildQiAnalystBlockItem({ ticker: sym, summary, chart, isBuyAdviceQuery });
+        })
+      );
+      const items = settled.filter((x): x is NonNullable<typeof x> => x !== null);
+      if (items.length > 0) {
+        const links = items.flatMap((i) =>
+          i.sources.map((s) => ({ title: s.title, url: s.url }))
+        );
+        return res.json({
+          success: true,
+          output: items.map((i) => i.summaryLine).join("\n"),
+          format: "plain",
+          links,
+          headlines: [],
+          payload: { type: "analyst", items },
+          resolvedTickers: cmdTickers,
+          provider: "yahoo",
+          grounded: true,
+          dataProviders: ["YAHOO"],
+          timestamp: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Fall back to text/LLM path on data failure
+    }
+  }
   const wantGrounding = dataPlan.length === 0 || screen === "ANR" || screen === "DES";
 
   const dataProviders: string[] = [];
