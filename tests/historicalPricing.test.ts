@@ -296,46 +296,45 @@ test('Workspace HP screen renders INTERVAL VOLUME header, all 7 columns, A-/A+ c
     })
   );
 
-  // All 7 expected columns, with INTERVAL VOLUME instead of ACCUMULATED VOLUME
+  // All 7 expected columns: DATE replaces the old TIME column, INTERVAL VOLUME instead of ACCUMULATED VOLUME
   assert.equal(html.includes('INTERVAL VOLUME'), true);
   assert.equal(html.includes('ACCUMULATED VOLUME'), false);
-  assert.equal(html.includes('TIME'), true);
+  assert.equal(html.includes('>DATE<'), true);
   assert.equal(html.includes('OPEN VALUE'), true);
   assert.equal(html.includes('HIGH VALUE'), true);
   assert.equal(html.includes('LOW VALUE'), true);
   assert.equal(html.includes('CLOSE VALUE'), true);
   assert.equal(html.includes('DIFFERENTIAL'), true);
 
-  // Title updated without "System", fixed header with TEXT SIZE controls, stats right-aligned below header and above scrollable table
+  // Title without "System"; the A-/A+ text size controls were removed from HP
   assert.equal(html.includes('AAPL Historical Price Log'), true);
   assert.equal(html.includes('Historical Price Log System'), false);
-  assert.equal(html.includes('overflow-y-auto overflow-x-auto'), true);
   assert.equal(html.includes('overflow-x-auto'), true);
-  assert.equal(html.includes('A-'), true);
-  assert.equal(html.includes('A+'), true);
+  assert.equal(html.includes('TEXT SIZE'), false);
 
-  // Coverage indicator (trading days & 60M without bar count) and accurate 4:00 PM snapshot vs active intraday labeling
+  // Coverage indicator (trading days & 60M without bar count)
   assert.equal(html.includes('BARS'), false);
   assert.equal(html.includes('2 TRADING DAYS • 60M'), true);
-  assert.equal(html.includes('11/20 16:00 (Market Close)'), true);
-  assert.equal(html.includes('11/20 15:30 (Intraday)'), true);
-  assert.equal(html.includes('11/19 09:30 (Intraday)'), true);
 
-  // Header -> TEXT SIZE controls -> right-aligned statistics -> scrollable table ordering
+  // Header -> right-aligned statistics -> scrollable table ordering
   const idxTitle = html.indexOf('AAPL Historical Price Log');
-  const idxTextSize = html.indexOf('TEXT SIZE');
   const idxStats = html.indexOf('2 TRADING DAYS • 60M');
-  const idxTableScroll = html.indexOf('overflow-y-auto overflow-x-auto');
+  const idxTableScroll = html.indexOf('overflow-x-auto');
   assert.ok(
-    idxTitle > -1 && idxTextSize > idxTitle && idxStats > idxTextSize && idxTableScroll > idxStats,
-    'Expected fixed header & TEXT SIZE controls above right-aligned statistics and independent scrollable table'
+    idxTitle > -1 && idxStats > idxTitle && idxTableScroll > idxStats,
+    'Expected header above right-aligned statistics and independent scrollable table'
   );
 
-  // Strictly newest-first ordering in rendered DOM
-  const idxClose = html.indexOf('11/20 16:00 (Market Close)');
-  const idxLatestActive = html.indexOf('11/20 15:30 (Intraday)');
-  const idxEarlierDay = html.indexOf('11/19 09:30 (Intraday)');
-  assert.ok(idxClose > -1 && idxLatestActive > idxClose && idxEarlierDay > idxLatestActive);
+  // Rows are grouped per trading day (collapsed by default), strictly newest-first.
+  // The intraday bars (including the 16:00 close snapshot) render as time-only rows only when a day is expanded.
+  const tbodySlice = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
+  const dayRows = tbodySlice.match(/<tr\b/g) || [];
+  assert.equal(dayRows.length, 2, 'Expected one collapsed row per trading day');
+  const idxLatestDay = tbodySlice.indexOf('>11/20<');
+  const idxEarlierDay = tbodySlice.indexOf('>11/19<');
+  assert.ok(idxLatestDay > -1 && idxEarlierDay > idxLatestDay, 'Expected 11/20 above 11/19');
+  assert.equal(tbodySlice.includes('aria-expanded="false"'), true);
+  assert.equal(tbodySlice.includes('15:30'), false, 'Intraday bars must stay hidden until a day is expanded');
 
   // Without earnings dates, no earnings highlights or legend appear
   assert.equal(html.includes('data-earnings-date='), false);
@@ -499,17 +498,17 @@ test('Workspace HP screen highlights matching earnings-date rows, displays legen
     })
   );
 
-  // Legend appears above the table and both 2026-10-29 rows are highlighted while 2026-10-28 is not
-  assert.equal(aaplHtml.includes('EARNINGS DATE'), true);
+  // The 2026-10-29 day row is highlighted (one row per trading day) while 2026-10-28 is not.
+  // The EARNINGS DATE legend was removed from HP, so only the row highlight is asserted.
   const highlightedMatches = aaplHtml.match(/data-earnings-date="2026-10-29"/g) || [];
-  assert.equal(highlightedMatches.length, 2);
+  assert.equal(highlightedMatches.length, 1);
   assert.equal(aaplHtml.includes('data-earnings-date="2026-10-28"'), false);
   assert.equal(aaplHtml.includes('data-earnings-date="2026-07-30"'), false);
   assert.equal(aaplHtml.includes('bg-[#ff9900]/12'), true);
-  // Exact 3 rows rendered (no synthetic row added for 2026-07-30)
+  // Exact 2 daily rows rendered, collapsed by default (no synthetic row added for 2026-07-30)
   const tbodySlice = aaplHtml.slice(aaplHtml.indexOf('<tbody>'), aaplHtml.indexOf('</tbody>'));
   const rowCount = (tbodySlice.match(/<tr\b/g) || []).length;
-  assert.equal(rowCount, 3);
+  assert.equal(rowCount, 2);
 
   // Switching to MSFT (no matching earnings dates) renders no highlights and no legend
   const msftHtml = renderToStaticMarkup(
