@@ -142,6 +142,13 @@ export default function InstitutionalActivityScreen({
     }
   }, [congressSubmissionSignal, handleSetActiveTab]);
 
+  // Sync internal tab state when parent-driven initialTab changes (e.g. CON -> INST)
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTabState(initialTab);
+    }
+  }, [initialTab]);
+
   // Shared metadata & configuration state
   const [requiresKey, setRequiresKey] = useState<boolean>(false);
   const [rateLimited, setRateLimited] = useState<boolean>(false);
