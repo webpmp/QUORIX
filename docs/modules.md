@@ -213,7 +213,7 @@ The Analyst Recommendations screen aggregates sell-side equity research ratings 
 
 - **Company Logo Header**: Features corporate logo display with company title.
 - **Consensus Rating Summary**: Calculates the aggregate street rating (Strong Buy, Moderate Buy, Hold, Moderate Sell, Strong Sell) with color-coded rating badges.
-- **Structured Rating Breakdown Table**: Renders an interactive, tabular consensus breakdown across historical reporting periods (`0m`, `-1m`, `-2m`, `-3m`) with tabular numbers and sentiment highlights.
+- **Structured Rating Breakdown Table**: Renders an interactive, tabular consensus breakdown across historical reporting periods (`Current`, `1 MONTH AGO`, `2 MONTHS AGO`) with tabular numbers and sentiment highlights.
 - **Price Target Distribution**: Displays the mean, median, high, and low 12-month analyst price targets alongside implied upside/downside percentages.
 - **Key Fundamental Drivers**: Structured label/value list of revenue growth, earnings growth, margins, and forward valuation multiples.
 
@@ -224,6 +224,8 @@ The Analyst Recommendations screen aggregates sell-side equity research ratings 
 ### Unusual Activity (`UA`)
 
 The Unusual Activity workspace (`UA`) is a real-time market scanner that screens US equities for intraday price breakouts, extreme volume spikes against 20-day historical baselines, rapid trade order flow, and 52-week price extremes.
+
+<img src="screenshots/ua.png" alt="QUORIX Unusual Activity (UA)" width="800">
 
 #### Scanner Categories
 
@@ -298,7 +300,6 @@ Unusual Activity requires server-side Alpaca credentials:
 
 Credentials can be configured either through the server `.env` file or at runtime in the **System Settings** (`SETT`) workspace. Credentials remain exclusively on the server backend and are never sent to the browser or logged in error messages.
 
-<img src="screenshots/ua.png" alt="QUORIX Unusual Activity (UA)" width="800">
 
 ---
 
