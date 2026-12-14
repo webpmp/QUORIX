@@ -275,6 +275,24 @@ MSFT cloud revenue beat expectations.
     'Should extract both early (<4000 chars) and late (>4000 chars) mentions in chronological order without duplicates'
   );
 
+  // 13. Explicit cashtags and exchange-qualified tickers after a comma are deliberate and must not be
+  //     mistaken for geographic abbreviations (regression: "the BIG move, $NVDA" returned nothing)
+  assert.deepEqual(
+    extractCandidateEntities('the BIG move, $NVDA stock is leading.', 'transcript'),
+    ['NVDA'],
+    'Cashtag after a comma must still be extracted'
+  );
+  assert.deepEqual(
+    extractCandidateEntities('Shares rose today, (NYSE: ET) is up.', 'transcript'),
+    ['ET'],
+    'Exchange-qualified ticker after a comma must still be extracted'
+  );
+  assert.equal(
+    extractCandidateEntities('Meeting in Washington, DC today.', 'transcript').includes('DC'),
+    false,
+    'Geographic DC after a comma must still be skipped'
+  );
+
   console.log('All QUORIX TV caption fallback tests passed.');
 }
 
