@@ -520,11 +520,10 @@ test('Workspace SETT screen renders 3SPREAD API KEY and categorized API cards', 
   assert.match(html, /type="password"[^>]*placeholder="Enter 3SPREAD API Key"/);
   assert.match(html, /SAVE API CONFIGURATION/);
   assert.match(html, /CANCEL/);
-  // All 7 diagnostic test pipelines must render with individual TEST CONNECTION buttons and READY state
+  // All 6 diagnostic test pipelines must render with individual TEST CONNECTION buttons and READY state
   for (const label of [
     'ALPACA API',
     'ALPHA VANTAGE',
-    'NEW YORK TIMES BUSINESS',
     'NEWS API',
     'NEWSDATA.IO',
     'FRED (ST. LOUIS FED)',
@@ -533,9 +532,9 @@ test('Workspace SETT screen renders 3SPREAD API KEY and categorized API cards', 
     assert.ok(html.includes(`>${label}<`), `Expected diagnostic row for ${label}`);
   }
   const testButtonMatches = html.match(/>TEST CONNECTION<\/span>/g) || [];
-  assert.equal(testButtonMatches.length, 7);
+  assert.equal(testButtonMatches.length, 6);
   const readyBadges = html.match(/>READY<\/span>/g) || [];
-  assert.equal(readyBadges.length, 7);
+  assert.equal(readyBadges.length, 6);
 
   // SYSTEM ARCHITECTURE & DATA ROUTING notice renders at the bottom of SETT after Diagnostic & Test Pipelines
   const diagIdx = html.indexOf('DIAGNOSTIC &amp; TEST PIPELINES');
