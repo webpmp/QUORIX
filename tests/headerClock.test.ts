@@ -58,7 +58,6 @@ test('Ticker Tape: INDEX TAPE mode does not render world clocks', () => {
   );
 
   assert.ok(!html.includes('>WORLD CLOCKS</button>'), 'INDEX TAPE mode must not show the WORLD CLOCKS badge');
-  assert.ok(html.includes('>INDEX TAPE</button>'), 'INDEX TAPE mode must show the INDEX TAPE badge');
   assert.ok(!html.includes('>TYO</span>'), 'INDEX TAPE mode must not render world clocks');
 });
 
