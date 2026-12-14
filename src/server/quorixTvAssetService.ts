@@ -129,7 +129,7 @@ const STOP_WORDS = new Set([
   'japan', 'japanese', 'india', 'indian', 'russia', 'russian', 'ukraine', 'israel',
   'taiwan', 'korea', 'korean', 'canada', 'canadian', 'mexico', 'mexican', 'germany',
   'german', 'france', 'french', 'global', 'world', 'according', 'hugging', 'face',
-  'openai', 'anthropic', 'gemini', 'claude', 'chatgpt', 'frontier', 'nobody',
+  'openai', 'gemini', 'claude', 'chatgpt', 'frontier', 'nobody',
   'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
   'january', 'february', 'march', 'april', 'june', 'july', 'august',
   'september', 'october', 'november', 'december', 'jan', 'feb', 'mar', 'apr',
@@ -245,7 +245,7 @@ const KNOWN_SINGLE_WORD_COMPANIES = new Set([
   'apple', 'amazon', 'meta', 'zoom', 'snap', 'target', 'block', 'ford', 'visa', 'mastercard',
   'boeing', 'lockheed', 'raytheon', 'northrop', 'qualcomm', 'arm', 'tsmc', 'asml', 'rivian',
   'lucid', 'gamestop', 'snowflake', 'crowdstrike', 'servicenow', 'workday', 'datadog',
-  'monday.com', 'sandisk',
+  'monday.com', 'sandisk', 'anthropic',
 ]);
 
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
@@ -510,6 +510,9 @@ export async function resolveEntityToInstrument(
   if (!trimmed) return null;
 
   const lower = trimmed.toLowerCase();
+  if (lower === 'anthropic') {
+    return { symbol: 'ANT', name: 'Anthropic', category: 'EQUITY', relevance };
+  }
   if (CRYPTO_ALIASES[lower]) {
     const c = CRYPTO_ALIASES[lower];
     return { symbol: c.symbol, name: c.name, category: 'CRYPTO', relevance };
@@ -679,7 +682,9 @@ export async function identifyAssetsFromMetadata(
   const merged = new Map<string, IdentifiedAssetRaw>();
 
   // 1. Title (highest priority)
-  const titleCandidates = extractCandidateEntities(stripPublisherBrandReferences(meta.title));
+  const titleCandidates = extractCandidateEntities(stripPublisherBrandReferences(meta.title)).filter(
+    (c) => !new RegExp(`(?::|—|-|,)\\s*${c.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}'s\\s+[A-Z][a-z]+\\s+[A-Z][a-z]+`, 'i').test(meta.title)
+  );
   const titleAssets = await resolveCandidates(titleCandidates, 'PRIMARY');
   for (const a of titleAssets) merged.set(a.symbol, a);
 
