@@ -108,3 +108,24 @@ test('insertInlineCitations handles UTF-8 multibyte offsets, punctuation, max 2 
   // No supports returns unchanged
   assert.equal(insertInlineCitations(text, [], map), text);
 });
+
+import { stripTrailingSourceLines } from '../src/server/qiGrounding';
+
+test('stripTrailingSourceLines removes trailing provider/source lines and keeps real content', () => {
+  assert.equal(
+    stripTrailingSourceLines('AAPL is BUY (2.48).\n\nYahoo Finance\n3SPREAD'),
+    'AAPL is BUY (2.48).'
+  );
+  assert.equal(
+    stripTrailingSourceLines('AAPL is BUY (2.48).\nSources: Yahoo Finance'),
+    'AAPL is BUY (2.48).'
+  );
+  assert.equal(
+    stripTrailingSourceLines("Yahoo's consensus is STRONG BUY [1]"),
+    "Yahoo's consensus is STRONG BUY [1]"
+  );
+  assert.equal(
+    stripTrailingSourceLines('The rating is based on data from Yahoo Finance.'),
+    'The rating is based on data from Yahoo Finance.'
+  );
+});

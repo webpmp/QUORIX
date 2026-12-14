@@ -12,6 +12,7 @@ import {
   QI_SYSTEM_INSTRUCTION,
   normalizeGroundingSources,
   insertInlineCitations,
+  stripTrailingSourceLines,
 } from "./src/server/qiGrounding";
 import { scoreArticleForTicker } from "./src/utils/gpNewsRelevance";
 import { computeAnrConsensus, formatAnrConsensusDisplay } from "./src/utils/anrConsensus";
@@ -2395,7 +2396,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     );
     return res.json({
       success: true,
-      output: chainRes.text,
+      output: stripTrailingSourceLines(chainRes.text),
       format: "markdown",
       links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
       headlines: [],
