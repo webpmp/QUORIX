@@ -1,6 +1,6 @@
 # Module Documentation
 
-The documentation below details each module in the exact order it appears in the QUORIX left sidebar navigation.
+The documentation below details each module in the QUORIX left sidebar navigation.
 
 ---
 
