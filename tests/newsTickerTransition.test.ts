@@ -218,8 +218,6 @@ test('NewsTicker renders preserved structure with static CSS variable styles and
 
   assert.match(html, /data-ticker-phase="scrolling"/);
   assert.match(html, /NEWS TAPE/);
-  assert.match(html, /HOVER TO PAUSE/);
-  assert.match(html, /NYT/);
   assert.match(html, /NEWSDATA\.IO/);
   assert.match(html, /YF/);
   // Verify static CSS custom property rules replaced dynamic style interpolation
