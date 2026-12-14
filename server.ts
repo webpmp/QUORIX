@@ -990,7 +990,7 @@ async function isConfirmedTickerSymbol(sym: string): Promise<boolean> {
   }
 }
 
-async function resolveTickersWithLowercaseSearch(
+export async function resolveTickersWithLowercaseSearch(
   command: string,
   fallbackTicker?: string
 ): Promise<string[]> {
