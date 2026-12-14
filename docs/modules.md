@@ -16,27 +16,28 @@ Ask QUORIX is the terminal's natural-language financial and macroeconomic resear
 <img src="screenshots/ask.png" alt="QUORIX Ask QUORIX (ASK)" width="800">
 
 #### Model Options
-- **Auto:** Automatically selects available providers according to the configured provider preference, using Gemini and optionally a local model as configured.
+
+- **Auto:** Selects an available provider according to the configured provider preference.
 - **Gemini:** Uses Google Gemini, with Search Grounding when enabled and available.
-- **Local:** Uses a configured local OpenAI-compatible model server, such as LM Studio. Local mode does not provide Gemini Search Grounding.
+- **Local:** Uses a configured local OpenAI-compatible model server, such as LM Studio. Does not support Gemini Search Grounding.
 - **Off:** Disables open-ended AI-generated answers while retaining supported deterministic data responses and inline data blocks.
 
-Gemini and local models are configurable options; a local model is not required to use ASK.
-
 #### Provider Configuration
-Gemini is the hosted provider, while local models can run optionally through LM Studio or another OpenAI-compatible server.
 
 **Google Gemini:**
+
 - `GEMINI_API_KEY` (or `API_KEY`)
 - `GEMINI_FALLBACK_MODELS`
 
 **Local Open Models:**
+
 - `LOCAL_LLM_BASE_URL` (default `http://localhost:1234/v1`)
 - `LOCAL_LLM_MODEL`
 - `LOCAL_LLM_API_KEY` (default `lm-studio`)
 - `LOCAL_LLM_TIMEOUT_MS` (default `45000`)
 
 **Provider Selection:**
+
 - `QI_PROVIDER_ORDER` (default `gemini,local`)
 - `QI_PROVIDER` (`auto`, `gemini`, `local`, or `none`)
 - `QI_GROUNDING` (`auto` or `off`)
@@ -383,6 +384,7 @@ System Settings provides security-focused management of API integrations, connec
 - **Credential Status Monitoring**: Inspect which API integrations are active, whether credentials originate from the server environment (`.env`) or session runtime memory, and check masked status indicators.
 - **Runtime Key Configuration**: Add or update API credentials in server process memory without modifying files on disk. Runtime keys are never written to disk or browser storage and expire when the server process stops.
 - **Environment Precedence**: Credentials defined in `.env` are protected by the backend and cannot be overwritten by runtime inputs.
+- **Sidebar Navigation Customization**: Choose which terminal command buttons appear in the left sidebar, hiding commands you rarely use and keeping your most frequently accessed screens readily available for faster navigation.
 
 <img src="screenshots/sett.png" alt="QUORIX System Settings (SETT)" width="800">
 
