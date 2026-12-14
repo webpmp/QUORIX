@@ -20,6 +20,9 @@ export function stripTrailingSourceLines(text: string): string {
   const URL_ONLY_RE = /^https?:\/\/\S+$/i;
   const BRACKETS_ONLY_RE = /^(?:(?:\[\d+\]|【\d+】)\s*)+$/;
 
+  const isSourceOnly = (s: string): boolean =>
+    PROVIDER_LIST_RE.test(s) || URL_ONLY_RE.test(s) || BRACKETS_ONLY_RE.test(s);
+
   const lines = text.split('\n');
   while (lines.length > 0) {
     const trimmed = lines[lines.length - 1].trim();
@@ -27,14 +30,16 @@ export function stripTrailingSourceLines(text: string): string {
       lines.pop();
       continue;
     }
-    if (
-      PREFIX_RE.test(trimmed) ||
-      PROVIDER_LIST_RE.test(trimmed) ||
-      URL_ONLY_RE.test(trimmed) ||
-      BRACKETS_ONLY_RE.test(trimmed)
-    ) {
+    if (isSourceOnly(trimmed)) {
       lines.pop();
       continue;
+    }
+    if (PREFIX_RE.test(trimmed)) {
+      const rest = trimmed.replace(PREFIX_RE, '').trim();
+      if (!rest || isSourceOnly(rest)) {
+        lines.pop();
+        continue;
+      }
     }
     break;
   }

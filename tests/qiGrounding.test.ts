@@ -117,8 +117,20 @@ test('stripTrailingSourceLines removes trailing provider/source lines and keeps 
     'AAPL is BUY (2.48).'
   );
   assert.equal(
-    stripTrailingSourceLines('AAPL is BUY (2.48).\nSources: Yahoo Finance'),
+    stripTrailingSourceLines('AAPL is BUY (2.48).\nSources: Yahoo Finance, 3SPREAD'),
     'AAPL is BUY (2.48).'
+  );
+  assert.equal(
+    stripTrailingSourceLines('AAPL is BUY (2.48).\nVia: Yahoo Finance'),
+    'AAPL is BUY (2.48).'
+  );
+  assert.equal(
+    stripTrailingSourceLines('Data: as of 2026-12-11, mean 2.48 on 44 analysts'),
+    'Data: as of 2026-12-11, mean 2.48 on 44 analysts'
+  );
+  assert.equal(
+    stripTrailingSourceLines('Via the 0m trend counts, 6 analysts rate it Strong Buy'),
+    'Via the 0m trend counts, 6 analysts rate it Strong Buy'
   );
   assert.equal(
     stripTrailingSourceLines("Yahoo's consensus is STRONG BUY [1]"),
