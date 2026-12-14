@@ -1,6 +1,6 @@
 import {
   COMPARE_QUERY_RE,
-  ANR_QUERY_RE,
+  isAnalystQuery,
   DES_QUERY_RE,
   MACRO_QUERY_RE,
   shouldRouteToNews,
@@ -149,7 +149,7 @@ export function buildQiDataPlan(
   if (
     screen === 'DES' ||
     screen === 'ANR' ||
-    ANR_QUERY_RE.test(cmd) ||
+    isAnalystQuery(cmd, tickers) ||
     DES_QUERY_RE.test(cmd) ||
     (tickers.length >= 1 && DATA_INTENT_RE.test(cmd))
   ) {

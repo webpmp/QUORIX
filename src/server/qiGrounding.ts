@@ -6,10 +6,45 @@ export const QI_SYSTEM_INSTRUCTION = [
   'Use **bold** sparingly for key terms or numbers.',
   'No HTML, no emoji, no LaTeX ($...$ or $$...$$; write formulas in plain text), no decorative separators (such as ===== or long dashed lines), and no ASCII art.',
   'When quoting figures, state the as-of date when known and label estimates as estimates; say plainly when data is unavailable or uncertain.',
+  'Do not list sources, providers, publishers or links in the answer. The interface shows sources separately.',
   'For comparison questions, present the differences and trade-offs, and do not give a buy or sell recommendation or tell the user which stock to prefer.',
   'Never output phrases like "Target entity not specified in command buffer", and never produce a generic peer-group framework or comparable-valuation template in place of a real answer.',
   'Terminal commands available: GP <ticker> (price chart), DES <ticker> (company overview), ANR <ticker> (analyst consensus), FND <ticker> (fundamentals), INST <ticker> (institutional holdings), SCR (screener), NEWS (news hub). QI can also show price charts and fundamentals inline. When asked for something QI cannot render inline, name the right command (e.g. GP AMD, FND AMD); never say "I don\'t have access" to charts, financial statements, or price data.',
 ].join(' ');
+
+export function stripTrailingSourceLines(text: string): string {
+  if (!text) return text;
+  const PROVIDER_LIST_RE =
+    /^(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix)(?:\s*(?:\/|,|·|\||&|and)\s*(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix))*\.?$/i;
+  const PREFIX_RE = /^(?:sources?|via|data(?:\s+sources?)?|providers?)\s*:/i;
+  const URL_ONLY_RE = /^https?:\/\/\S+$/i;
+  const BRACKETS_ONLY_RE = /^(?:(?:\[\d+\]|【\d+】)\s*)+$/;
+
+  const isSourceOnly = (s: string): boolean =>
+    PROVIDER_LIST_RE.test(s) || URL_ONLY_RE.test(s) || BRACKETS_ONLY_RE.test(s);
+
+  const lines = text.split('\n');
+  while (lines.length > 0) {
+    const trimmed = lines[lines.length - 1].trim();
+    if (!trimmed) {
+      lines.pop();
+      continue;
+    }
+    if (isSourceOnly(trimmed)) {
+      lines.pop();
+      continue;
+    }
+    if (PREFIX_RE.test(trimmed)) {
+      const rest = trimmed.replace(PREFIX_RE, '').trim();
+      if (!rest || isSourceOnly(rest)) {
+        lines.pop();
+        continue;
+      }
+    }
+    break;
+  }
+  return lines.join('\n').trimEnd();
+}
 
 export interface GroundingSource {
   title: string;
