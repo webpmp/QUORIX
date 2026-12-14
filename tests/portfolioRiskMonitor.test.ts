@@ -599,10 +599,7 @@ test('PortfolioRiskMonitorScreen renders empty onboarding state and complete 7-s
   assert.doesNotMatch(fullHtml, />PRM<\/span>/);
   assert.match(fullHtml, /aria-label="Select portfolio"/);
   assert.match(fullHtml, />ADD HOLDING<\/span>/);
-  assert.match(fullHtml, />CSV IMPORT<\/span>/);
-  assert.match(fullHtml, />WATCHLIST<\/span>/);
-  assert.match(fullHtml, />PORTFOLIOS<\/span>/);
-  assert.match(fullHtml, />THRESHOLDS<\/span>/);
+  assert.match(fullHtml, /<span>ACTIONS<\/span>/);
 
   // Verify Risk Assessment prominence
   assert.match(fullHtml, /text-xs font-bold text-zinc-300 uppercase tracking-wider">RISK ASSESSMENT:<\/span>/);
