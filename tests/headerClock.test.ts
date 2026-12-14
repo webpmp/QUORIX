@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import Header from '../src/components/Header';
+import TickerTape from '../src/components/TickerTape';
 
 export function formatLocalTimeWithZoneHelper(date: Date, explicitTimeZone?: string): string {
   let tzAbbr = 'LOC';
@@ -25,7 +26,7 @@ export function formatLocalTimeWithZoneHelper(date: Date, explicitTimeZone?: str
   return `${tzAbbr} ${timeStr}`;
 }
 
-test('Top Status Bar: Header renders live local clock with dynamic timezone abbreviation', () => {
+test('Top Status Bar: Header does not display decorative CONNECTED status', () => {
   const html = renderToStaticMarkup(
     React.createElement(Header, {
       currentCommand: '',
@@ -36,15 +37,29 @@ test('Top Status Bar: Header renders live local clock with dynamic timezone abbr
   );
 
   assert.ok(!html.includes('CONNECTED'), 'Header must not display decorative CONNECTED status');
-  // Check for GMT, NY, LDN, TYO clocks
-  assert.ok(html.includes('GMT '), 'Header must display GMT clock');
-  assert.ok(html.includes('NY</span> '), 'Header must display NY clock');
-  assert.ok(html.includes('LDN</span> '), 'Header must display LDN clock');
-  assert.ok(html.includes('TYO</span> '), 'Header must display TYO clock');
+});
 
-  // Verify that the clock format includes 2-digit hour:minute:second
-  const clockMatch = html.match(/\b(?:PST|PDT|EST|EDT|CST|CDT|MST|MDT|GMT[+-]?\d*|[A-Z]{3,4})\s+\d{2}:\d{2}:\d{2}\b/);
-  assert.ok(clockMatch, `Expected local clock with timezone abbreviation and HH:MM:SS, found HTML: ${html.slice(0, 500)}`);
+test('Ticker Tape: WORLD CLOCKS mode renders every world clock label with an HH:MM time', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(TickerTape, { stocks: {}, mode: 'WORLD_CLOCKS' })
+  );
+
+  assert.ok(html.includes('>WORLD CLOCKS</button>'), 'Badge must read WORLD CLOCKS');
+  for (const label of ['NYC', 'LON', 'TYO', 'HKG', 'FRA', 'CHI', 'SHA', 'SYD']) {
+    assert.ok(html.includes(`>${label}</span>`), `World clock ${label} must be rendered`);
+  }
+  const times = html.match(/>\d{2}:\d{2}<\/span>/g) ?? [];
+  assert.equal(times.length, 8, 'Each of the 8 world clocks must show an HH:MM time');
+});
+
+test('Ticker Tape: INDEX TAPE mode does not render world clocks', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(TickerTape, { stocks: {}, mode: 'INDEX_TAPE' })
+  );
+
+  assert.ok(!html.includes('>WORLD CLOCKS</button>'), 'INDEX TAPE mode must not show the WORLD CLOCKS badge');
+  assert.ok(html.includes('>INDEX TAPE</button>'), 'INDEX TAPE mode must show the INDEX TAPE badge');
+  assert.ok(!html.includes('>TYO</span>'), 'INDEX TAPE mode must not render world clocks');
 });
 
 test('Timezone Formatting: Correctly detects PST in winter and PDT in summer for Pacific time', () => {
