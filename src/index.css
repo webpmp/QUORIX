@@ -336,3 +336,41 @@ select::-ms-expand {
     background: #18181b;
   }
 }
+
+/* ANR on-load animations */
+@keyframes anr-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes anr-fade-in {
+  from { opacity: 0; }
+  to { opacity: var(--anr-opacity, 1); }
+}
+
+@keyframes anr-marker-slide {
+  from { left: 0%; }
+  to { left: var(--anr-left, 0%); }
+}
+
+.anr-grow {
+  transform-origin: left center;
+  animation: anr-grow-x 700ms cubic-bezier(0.22, 1, 0.36, 1) var(--anr-delay, 0ms) both;
+}
+
+.anr-fade {
+  opacity: var(--anr-opacity, 1);
+  animation: anr-fade-in 500ms ease-out var(--anr-delay, 0ms) both;
+}
+
+.anr-marker {
+  animation: anr-marker-slide 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--anr-delay, 0ms) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anr-grow,
+  .anr-fade,
+  .anr-marker {
+    animation: none;
+  }
+}

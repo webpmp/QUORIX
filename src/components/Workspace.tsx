@@ -3407,6 +3407,7 @@ export default function Workspace({
               <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
                   <StructuredAnrReport
+                    key={currentStock.symbol}
                     rawText={title ? body : anrData}
                     consensusLabel={anrConsensus.label}
                     consensusColorClass={anrConsensus.colorClass}

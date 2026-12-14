@@ -1,6 +1,7 @@
 import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
 import { QiDataResilience, DATA_TOOL_TTL_MS } from './qiData/index';
 import { fetchCompanyFundamentals, isThreeSpreadConfigured } from './threeSpreadService';
+import { computeAnrConsensus } from '../utils/anrConsensus';
 
 export type FreshnessState = 'FRESH' | 'CACHED' | 'STALE' | 'UNAVAILABLE';
 
@@ -380,22 +381,74 @@ export async function buildAskFinancialContext(params: {
 
         if (typeof fd.targetMeanPrice?.raw === 'number') {
           ctx.analystConsensus.push({
-            name: 'Analyst Mean Price Target',
+            name: 'Mean Price Target',
             value: fd.targetMeanPrice.raw,
             formattedValue: `$${fd.targetMeanPrice.raw.toFixed(2)}`,
             unit: 'USD',
             provider: 'YAHOO',
-            period: 'Current Consensus',
+            period: 'Current',
             retrievedAt: nowIso,
             freshness: 'FRESH',
-            sourceRef: `YAHOO:${sym}:analyst`,
+            sourceRef: `YAHOO:${sym}:priceTarget`,
           });
         }
-        if (fd.recommendationKey) {
+        const trend = Array.isArray(summaryRes?.recommendationTrend?.trend)
+          ? summaryRes.recommendationTrend.trend
+          : [];
+        const currentTrend = trend.find(
+          (row: any) => String(row?.period || '').trim().toLowerCase() === '0m'
+        );
+        const computed = computeAnrConsensus(currentTrend);
+        if (computed.total > 0 && computed.mean !== null) {
+          const sb = Number(currentTrend?.strongBuy) || 0;
+          const b = Number(currentTrend?.buy) || 0;
+          const h = Number(currentTrend?.hold) || 0;
+          const s = Number(currentTrend?.sell) || 0;
+          const ss = Number(currentTrend?.strongSell) || 0;
+          ctx.analystConsensus.push(
+            {
+              name: 'Computed Consensus Rating',
+              value: computed.label,
+              formattedValue: `${computed.label} (mean ${computed.mean.toFixed(2)} on a 1-5 scale; 1 = Strong Buy, 5 = Strong Sell)`,
+              unit: 'rating',
+              provider: 'YAHOO',
+              period: '0m',
+              retrievedAt: nowIso,
+              freshness: 'FRESH',
+              sourceRef: `YAHOO:${sym}:analyst`,
+            },
+            {
+              name: 'Analyst Breakdown (0m)',
+              value: `${sb}/${b}/${h}/${s}/${ss}`,
+              formattedValue: `${sb} Strong Buy / ${b} Buy / ${h} Hold / ${s} Sell / ${ss} Strong Sell (${computed.total} analysts)`,
+              unit: 'analysts',
+              provider: 'YAHOO',
+              period: '0m',
+              retrievedAt: nowIso,
+              freshness: 'FRESH',
+              sourceRef: `YAHOO:${sym}:analyst`,
+            }
+          );
+        }
+        const yahooKey = fd.recommendationKey
+          ? String(fd.recommendationKey).replace(/_/g, ' ').toUpperCase()
+          : null;
+        if (yahooKey && (computed.total === 0 || yahooKey !== computed.label)) {
+          const yMean =
+            typeof fd.recommendationMean?.raw === 'number'
+              ? fd.recommendationMean.raw.toFixed(2)
+              : null;
+          const yCount =
+            typeof fd.numberOfAnalystOpinions?.raw === 'number'
+              ? fd.numberOfAnalystOpinions.raw
+              : null;
+          const yDetails = [yMean, yCount !== null ? `${yCount} analysts` : null]
+            .filter(Boolean)
+            .join(', ');
           ctx.analystConsensus.push({
-            name: 'Analyst Consensus Rating',
-            value: String(fd.recommendationKey).toUpperCase(),
-            formattedValue: String(fd.recommendationKey).toUpperCase(),
+            name: 'Yahoo Consensus (separate aggregate)',
+            value: yahooKey,
+            formattedValue: `Yahoo publishes a separate consensus of ${yahooKey}${yDetails ? ` (${yDetails})` : ''}, based on a different analyst set.`,
             unit: 'rating',
             provider: 'YAHOO',
             period: 'Current Consensus',

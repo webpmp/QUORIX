@@ -14,6 +14,7 @@ import {
   insertInlineCitations,
 } from "./src/server/qiGrounding";
 import { scoreArticleForTicker } from "./src/utils/gpNewsRelevance";
+import { computeAnrConsensus, formatAnrConsensusDisplay } from "./src/utils/anrConsensus";
 import {
   QiNewsItem,
   QiNewsPayload,
@@ -53,6 +54,7 @@ import {
   COMPARE_QUERY_RE,
   NEWS_QUERY_RE,
   ANR_QUERY_RE,
+  isAnalystQuery,
   DES_QUERY_RE,
   classifyVisualIntent,
   isStatusQuery,
@@ -925,7 +927,13 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
 
   // 3. Uppercase tokens in original command
   for (const m of command.matchAll(/\b([A-Z]{2,5}(?:-[A-Z]{1,2})?)\b/g)) {
-    if (!TICKER_STOP_WORDS.has(m[1])) add(m[1]);
+    const tok = m[1];
+    if (
+      !TICKER_STOP_WORDS.has(tok) &&
+      !Object.prototype.hasOwnProperty.call(COMPANY_NAME_TO_TICKER, tok)
+    ) {
+      add(tok);
+    }
   }
 
   // 4. Lowercase ticker-like tokens directly after command verbs / prepositions (e.g. "describe nvda", "nvda vs amd")
@@ -951,6 +959,105 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
     add(fallbackTicker);
   }
   return found.slice(0, 4);
+}
+
+const confirmedTickerCache = new Map<string, boolean>();
+const KNOWN_EQUITY_TICKERS = new Set([
+  "AAPL", "MSFT", "NVDA", "GOOGL", "GOOG", "AMZN", "META", "TSLA", "MU", "AMD",
+  "INTC", "NFLX", "AVGO", "SPY", "QQQ", "DIA", "IWM", "BRK-B", "JPM", "V", "MA",
+  "DIS", "BA", "KO", "PEP", "WMT", "COST", "HD", "ORCL", "CRM", "ADBE", "PYPL",
+  "UBER", "PLTR", "COIN", "ARM", "SMCI", "TSM", "ASML", "LLY", "UNH", "JNJ",
+  "XOM", "CVX", "NKE", "MCD", "SBUX", "BABA", "NIO", "RIVN", "LCID", "SOFI",
+]);
+
+async function isConfirmedTickerSymbol(sym: string): Promise<boolean> {
+  if (confirmedTickerCache.has(sym)) {
+    return confirmedTickerCache.get(sym)!;
+  }
+  try {
+    const searchRes = await fetchYahooSearch(sym, 3, 3);
+    const exact = searchRes.quotes.find(
+      (q: any) =>
+        (q.quoteType === "EQUITY" || q.quoteType === "ETF") &&
+        typeof q.symbol === "string" &&
+        q.symbol.toUpperCase() === sym
+    );
+    const ok = Boolean(exact?.symbol);
+    confirmedTickerCache.set(sym, ok);
+    return ok;
+  } catch {
+    return KNOWN_EQUITY_TICKERS.has(sym);
+  }
+}
+
+async function resolveTickersWithLowercaseSearch(
+  command: string,
+  fallbackTicker?: string
+): Promise<string[]> {
+  const direct = extractTickersFromCommand(command, fallbackTicker);
+  const confirmedDirect: string[] = [];
+  for (const sym of direct) {
+    if (
+      Object.values(COMPANY_NAME_TO_TICKER).includes(sym) ||
+      (fallbackTicker && sym === fallbackTicker.toUpperCase()) ||
+      new RegExp(`\\$${sym}\\b`, "i").test(command) ||
+      KNOWN_EQUITY_TICKERS.has(sym)
+    ) {
+      confirmedDirect.push(sym);
+      continue;
+    }
+    if (await isConfirmedTickerSymbol(sym)) {
+      confirmedDirect.push(sym);
+    }
+  }
+  if (confirmedDirect.length > 0) return confirmedDirect;
+
+  const candidates: string[] = [];
+  for (const m of command.matchAll(/\b([a-z]{2,5})\b/g)) {
+    const raw = m[1];
+    const upper = raw.toUpperCase();
+    if (
+      !TICKER_STOP_WORDS.has(upper) &&
+      !MACRO_QUERY_RE.test(raw) &&
+      !candidates.includes(upper)
+    ) {
+      candidates.push(upper);
+    }
+    if (candidates.length >= 3) break;
+  }
+
+  for (const sym of candidates) {
+    try {
+      const searchRes = await fetchYahooSearch(sym, 3, 3);
+      const exact = searchRes.quotes.find(
+        (q: any) =>
+          (q.quoteType === "EQUITY" || q.quoteType === "ETF") &&
+          typeof q.symbol === "string" &&
+          q.symbol.toUpperCase() === sym
+      );
+      if (exact?.symbol) {
+        return [exact.symbol.toUpperCase()];
+      }
+    } catch {
+      // ignore search errors
+    }
+  }
+
+  if (!MACRO_QUERY_RE.test(command) && command.trim().length > 2) {
+    try {
+      const searchRes = await fetchYahooSearch(command, 3, 2);
+      const eq = searchRes.quotes.find(
+        (q: any) => (q.quoteType === "EQUITY" || q.quoteType === "ETF") && q.symbol
+      );
+      if (eq?.symbol) {
+        return [eq.symbol.toUpperCase()];
+      }
+    } catch {
+      // ignore search errors
+    }
+  }
+
+  return [];
 }
 
 function fmtVal(obj: any, fallback = "N/A"): string {
@@ -1110,13 +1217,39 @@ function formatAnalystReport(sym: string, summary: any, chart: any) {
       }, 0)
     : null;
   const analystCount = currentTrendTotal !== null ? currentTrendTotal : (fin.numberOfAnalystOpinions?.raw ?? "N/A");
+  const computedConsensus = computeAnrConsensus(currentTrend);
+
+  const yahooRecKey = typeof fin.recommendationKey === "string" && fin.recommendationKey.trim()
+    ? fin.recommendationKey.replace(/_/g, " ").toUpperCase()
+    : null;
+  const yahooRecMean = typeof fin.recommendationMean?.raw === "number" && Number.isFinite(fin.recommendationMean.raw)
+    ? fin.recommendationMean.raw.toFixed(2)
+    : null;
+  const yahooOpinions = typeof fin.numberOfAnalystOpinions?.raw === "number" && Number.isFinite(fin.numberOfAnalystOpinions.raw)
+    ? fin.numberOfAnalystOpinions.raw
+    : null;
+  const yahooDetails = [
+    yahooRecMean,
+    yahooOpinions !== null ? `${yahooOpinions} analysts` : null,
+  ].filter(Boolean).join(", ");
+  const yahooConsensusLine = yahooRecKey
+    ? `YAHOO CONSENSUS: ${yahooRecKey}${yahooDetails ? ` (${yahooDetails})` : ""}`
+    : null;
+
+  const meanSegment =
+    computedConsensus.mean !== null
+      ? `  |  MEAN: ${computedConsensus.mean.toFixed(2)} (1=STRONG BUY, 5=STRONG SELL)`
+      : "";
 
   const lines: string[] = [];
   lines.push(`${name.toUpperCase()} (${sym})`);
   lines.push(`${"=".repeat(72)}`);
   lines.push(
-    `RECOMMENDATION : ${(fin.recommendationKey || "N/A").replace(/_/g, " ").toUpperCase()}  |  ANALYST COUNT: ${analystCount}`
+    `RECOMMENDATION : ${computedConsensus.label}${meanSegment}  |  ANALYST COUNT: ${analystCount}`
   );
+  if (yahooConsensusLine) {
+    lines.push(yahooConsensusLine);
+  }
   lines.push(
     `CURRENT PRICE  : ${currentPrice > 0 ? `$${currentPrice.toFixed(2)}` : "N/A"}`
   );
@@ -1189,16 +1322,10 @@ export async function runExistingApiFallback(params: {
 }): Promise<{ output: string; links: Array<{ title: string; url: string }>; payload?: QiNewsPayload }> {
   const { command = "", screen = "", ticker = "", fredKey = "" } = params;
   const cmdLower = command.toLowerCase();
-  let tickers = extractTickersFromCommand(command, screen === "DES" || screen === "ANR" ? ticker : undefined);
-
-  // If no explicit ticker was parsed and the user asks about a company/entity, try resolving via Yahoo search
-  if (tickers.length === 0 && !/\b(macro|gdp|cpi|inflation|fed|rate|rates|treasury|yield|oil|gold|polymarket|market|news)\b/i.test(command)) {
-    const searchRes = await fetchYahooSearch(command, 3, 4);
-    const eq = searchRes.quotes.find((q: any) => q.quoteType === "EQUITY" && q.symbol);
-    if (eq?.symbol) {
-      tickers = [eq.symbol.toUpperCase()];
-    }
-  }
+  let tickers = await resolveTickersWithLowercaseSearch(
+    command,
+    screen === "DES" || screen === "ANR" ? ticker : undefined
+  );
 
   const nonEquityMacroSymbols = new Set(["GC", "CL", "BZ", "TNX", "SPX", "DJI", "IXIC"]);
   const equityTickers = tickers.filter((t) => !nonEquityMacroSymbols.has(t));
@@ -1215,7 +1342,7 @@ export async function runExistingApiFallback(params: {
 
   const isAnrQuery =
     screen === "ANR" ||
-    ANR_QUERY_RE.test(command);
+    isAnalystQuery(command, tickers);
 
   const isDesQuery =
     screen === "DES" ||
@@ -1273,6 +1400,18 @@ export async function runExistingApiFallback(params: {
   }
 
   // 2. Analyst consensus (ANR)
+  if (isAnrQuery && tickers.length === 0) {
+    return {
+      output: [
+        `Which stock's analyst ratings would you like to see?`,
+        `Try an example:`,
+        `  • "aapl analyst ratings"`,
+        `  • "MU consensus"`,
+        `  • "should I buy NVDA"`,
+      ].join("\n"),
+      links: [],
+    };
+  }
   if (isAnrQuery && tickers.length >= 1) {
     const sym = tickers[0];
     const [summary, chart] = await Promise.all([
@@ -1392,7 +1531,29 @@ export async function runExistingApiFallback(params: {
     return { output: lines.join("\n"), links, payload };
   }
 
-  // 5. Macro, Rates, Commodities, Polymarket & General Fallback
+  // 5. Fallback: ticker quote/profile if a ticker was found; macro brief only for macro queries; otherwise clarify
+  if (tickers.length > 0) {
+    const sym = tickers[0];
+    const [summary, chart] = await Promise.all([
+      fetchYahooQuoteSummary(sym),
+      fetchYahooChartSnapshot(sym),
+    ]);
+    return formatDescribeReport(sym, summary, chart, []);
+  }
+
+  if (!isMacroQuery) {
+    return {
+      output: [
+        `I couldn't match "${command.trim()}" to a specific ticker or macro indicator.`,
+        `Try an example command:`,
+        `  • "aapl analyst ratings" or "MU consensus"`,
+        `  • "tell me about AAPL" or "DES NVDA"`,
+        `  • "what is the fed funds rate" or "CPI and GDP"`,
+      ].join("\n"),
+      links: [],
+    };
+  }
+
   const lines: string[] = [];
   const links: Array<{ title: string; url: string }> = [];
   lines.push(`QUORIX LIVE DATA BRIEF — QUERY: "${command.toUpperCase()}"`);
@@ -1885,18 +2046,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
 
   // 2. Data-first plan & Provider chain (Tier 1/2: data + model, grounding OFF; Tier 3: empty plan + grounding ON)
-  let explicitTickers = extractTickersFromCommand(cmdStr, ticker);
-  if (explicitTickers.length === 0 && !MACRO_QUERY_RE.test(cmdStr) && cmdStr.trim().length > 2) {
-    try {
-      const searchRes = await fetchYahooSearch(cmdStr, 3, 2);
-      const eq = searchRes.quotes.find((q: any) => q.quoteType === "EQUITY" && q.symbol);
-      if (eq?.symbol) {
-        explicitTickers = [eq.symbol.toUpperCase()];
-      }
-    } catch {
-      // ignore search resolution errors
-    }
-  }
+  let explicitTickers = await resolveTickersWithLowercaseSearch(cmdStr, ticker);
   const { tickers: cmdTickers, unresolvedReference } = resolveQueryTickers(
     cmdStr,
     explicitTickers,
@@ -1980,7 +2130,10 @@ app.post("/api/terminal/analyze", async (req, res) => {
         }
         if (askCtx.promptBlock) {
           const asOfDate = new Date().toLocaleDateString("en-CA");
-          const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}`;
+          const analystRules = dataPlan.includes("analyst")
+            ? `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+            : "";
+          const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}${analystRules}`;
           localPrompt += dataSection;
           geminiDataPrompt += dataSection;
         }
