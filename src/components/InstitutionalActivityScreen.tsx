@@ -2026,102 +2026,105 @@ export default function InstitutionalActivityScreen({
           {/* SECTION D: POSITION CHANGES ACTIVITY FEED                      */}
           {/* ============================================================== */}
           {activeTab === 'CHANGES' && (
-            <div className="flex-1 min-h-0 flex flex-col overflow-hidden space-y-2.5">
-              {/* Filters */}
-              <div className="space-y-2 shrink-0 select-none">
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      setChangesAppliedTicker(changesTickerInput.trim().toUpperCase());
-                      setChangesPage(1);
-                    }}
-                    className="md:col-span-4 flex items-center bg-black border border-[#333] focus-within:border-[#ff9900] rounded overflow-hidden p-1"
-                  >
-                    <Search size={12} className="text-zinc-300 mx-1.5 shrink-0" />
-                    <input
-                      type="text"
-                      value={changesTickerInput}
-                      onChange={(e) => setChangesTickerInput(e.target.value)}
-                      placeholder="Scope by Ticker or CUSIP (blank = cohort)..."
-                      className="flex-1 bg-transparent text-xs text-zinc-100 outline-none px-1 font-mono"
-                    />
-                    {changesAppliedTicker && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChangesTickerInput('');
-                          setChangesAppliedTicker('');
-                          setChangesPage(1);
-                        }}
-                        className="px-2 py-1 text-xs text-zinc-300 hover:text-white cursor-pointer"
-                      >
-                        CLEAR
-                      </button>
-                    )}
-                    <button
-                      type="submit"
-                      className="px-2.5 py-1 bg-[#ff9900] hover:bg-amber-500 text-black text-xs font-extrabold uppercase rounded cursor-pointer"
-                    >
-                      FILTER
-                    </button>
-                  </form>
+            <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+              {/* Position Changes Card */}
+              <div className="flex-1 min-h-[260px] bg-black border border-[#333] rounded flex flex-col overflow-hidden">
+                {/* Consolidated Toolbar */}
+                <div className="bg-[#0c0c0c] border-b border-[#333] px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider shrink-0">
+                      POSITION CHANGES ({changesTotalRows.toLocaleString()})
+                    </span>
 
-                  <div className="md:col-span-4 flex items-center bg-black border border-[#333] focus-within:border-[#3498db] rounded px-2 py-1">
-                    <Building2 size={12} className="text-zinc-300 mr-1.5 shrink-0" />
-                    <input
-                      type="text"
-                      value={changesManagerInput}
-                      onChange={(e) => {
-                        setChangesManagerInput(e.target.value);
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        setChangesAppliedTicker(changesTickerInput.trim().toUpperCase());
                         setChangesPage(1);
                       }}
-                      placeholder="Filter by investor, issuer, or CIK..."
-                      className="flex-1 bg-transparent text-xs text-zinc-200 outline-none font-mono"
-                    />
-                  </div>
+                      className="flex items-center bg-black border border-[#333] focus-within:border-[#ff9900] rounded overflow-hidden px-1.5 py-0.5 min-w-[140px] max-w-[190px]"
+                    >
+                      <Search size={11} className="text-zinc-300 mr-1 shrink-0" />
+                      <input
+                        type="text"
+                        value={changesTickerInput}
+                        onChange={(e) => setChangesTickerInput(e.target.value)}
+                        placeholder={
+                          changesAppliedTicker
+                            ? changesAppliedTicker
+                            : `COHORT · ${changesMeta?.managersAnalyzed ?? 0} MGRS`
+                        }
+                        aria-label="Scope by Ticker or CUSIP"
+                        className="flex-1 bg-transparent text-xs text-zinc-100 outline-none font-mono min-w-0"
+                      />
+                      {changesAppliedTicker && (
+                        <button
+                          type="button"
+                          aria-label="Clear ticker scope"
+                          title="Clear ticker scope"
+                          onClick={() => {
+                            setChangesTickerInput('');
+                            setChangesAppliedTicker('');
+                            setChangesPage(1);
+                          }}
+                          className="px-1 text-zinc-400 hover:text-white cursor-pointer shrink-0"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </form>
 
-                  <div className="md:col-span-4 flex flex-wrap items-center gap-1.5 text-xs justify-start md:justify-end">
-                    {(
-                      [
-                        ['ALL', `ALL (${changesCounts.all})`],
-                        ['NEW', `NEW (${changesCounts.NEW})`],
-                        ['INCREASED', `INCREASED (${changesCounts.INCREASED})`],
-                        ['DECREASED', `DECREASED (${changesCounts.DECREASED})`],
-                        ['EXITED', `EXITED (${changesCounts.EXITED})`],
-                      ] as const
-                    ).map(([cat, label]) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setChangesCategory(cat);
+                    <div className="flex items-center bg-black border border-[#333] focus-within:border-[#3498db] rounded px-2 py-0.5 min-w-[170px] max-w-[230px]">
+                      <Building2 size={11} className="text-zinc-300 mr-1.5 shrink-0" />
+                      <input
+                        type="text"
+                        value={changesManagerInput}
+                        onChange={(e) => {
+                          setChangesManagerInput(e.target.value);
                           setChangesPage(1);
                         }}
-                        className={`px-2 py-1 rounded border font-bold uppercase cursor-pointer transition-colors ${
-                          changesCategory === cat
-                            ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                            : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-zinc-200'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+                        placeholder="Filter by investor, issuer, or CIK..."
+                        className="flex-1 bg-transparent text-xs text-zinc-200 outline-none font-mono min-w-0"
+                      />
+                    </div>
 
-              {/* Position Changes Table */}
-              <div className="flex-1 min-h-[260px] bg-black border border-[#333] rounded flex flex-col overflow-hidden">
-                <div className="bg-[#0c0c0c] border-b border-[#333] px-3 py-1.5 flex items-center justify-between text-xs shrink-0 select-none">
-                  <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
-                    INSTITUTIONAL POSITION CHANGES ({changesTotalRows.toLocaleString()})
-                  </span>
+                    <div className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
+                      {(
+                        [
+                          ['NEW', `+${changesCounts.NEW.toLocaleString()} NEW`, 'text-[#00ff00]'],
+                          ['INCREASED', `▲${changesCounts.INCREASED.toLocaleString()} INC`, 'text-emerald-400'],
+                          ['DECREASED', `▼${changesCounts.DECREASED.toLocaleString()} DEC`, 'text-amber-400'],
+                          ['EXITED', `✕${changesCounts.EXITED.toLocaleString()} EXIT`, 'text-[#ff4444]'],
+                        ] as const
+                      ).map(([cat, label, colorClass]) => {
+                        const isActive = changesCategory === cat;
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => {
+                              setChangesCategory(isActive ? 'ALL' : cat);
+                              setChangesPage(1);
+                            }}
+                            className={`px-2 py-0.5 rounded border font-bold uppercase cursor-pointer transition-colors ${
+                              isActive
+                                ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                                : `bg-black border-[#3a3a3a] hover:border-zinc-500 ${colorClass}`
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {changesMeta && (
-                    <span className="text-zinc-300 tabular-nums">
+                    <span className="text-[11px] text-zinc-400 font-bold uppercase tabular-nums ml-auto">
                       {changesAppliedTicker
-                        ? `SECURITY: ${changesAppliedTicker}`
-                        : `COHORT: ${changesMeta.managersAnalyzed ?? 0} MANAGERS`}{' '}
+                        ? `SECURITY ${changesAppliedTicker}`
+                        : `COHORT ${changesMeta.managersAnalyzed ?? 0} MGRS`}{' '}
                       · {changesMeta.previousPeriod || '—'} → {changesMeta.reportingPeriod || '—'}
                     </span>
                   )}
@@ -2146,47 +2149,65 @@ export default function InstitutionalActivityScreen({
                     <table className="w-full text-left border-collapse text-xs">
                       <thead className="sticky top-0 bg-[#0d0d0d] border-b border-[#333] text-xs text-zinc-300 uppercase select-none z-10">
                         <tr>
-                          <th className="py-2 px-2.5 font-bold">Category</th>
-                          <th className="py-2 px-2.5 font-bold">Security / CUSIP</th>
-                          <th className="py-2 px-2.5 font-bold">Institutional Investor</th>
-                          <th className="py-2 px-2.5 font-bold text-right">Prev Shares</th>
-                          <th className="py-2 px-2.5 font-bold text-right">Curr Shares</th>
-                          <th className="py-2 px-2.5 font-bold text-right">Added / Removed</th>
-                          <th className="py-2 px-2.5 font-bold text-right">% Chg</th>
-                          <th className="py-2 px-2.5 font-bold text-right">Value (USD)</th>
-                          <th className="py-2 px-2.5 font-bold text-right">Periods</th>
+                          <th className="py-2 px-2.5 font-bold">SECURITY</th>
+                          <th className="py-2 px-2.5 font-bold">INVESTOR</th>
+                          <th className="py-2 px-2.5 font-bold text-right">SHARES</th>
+                          <th className="py-2 px-2.5 font-bold text-right">CHANGE</th>
+                          <th className="py-2 px-2.5 font-bold text-right">VALUE</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#1a1a1a] tabular-nums">
                         {changesRows.map((row) => (
                           <tr key={row.id} className="hover:bg-[#101010] transition-colors">
-                            <td className="py-2 px-2.5 whitespace-nowrap">
-                              <span
-                                className={`inline-block px-1.5 py-0.5 rounded border text-xs font-bold uppercase ${getStatusTextClass(
-                                  row.category
-                                )}`}
-                              >
-                                {formatStatusLabel(row.category, true)}
-                              </span>
+                            <td className="py-2 px-2.5 max-w-[260px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {row.category === 'NEW' ? (
+                                  <span
+                                    aria-label="New position"
+                                    className="w-3.5 inline-flex items-center justify-center shrink-0 font-bold text-[#00ff00]"
+                                  >
+                                    +
+                                  </span>
+                                ) : row.category === 'INCREASED' ? (
+                                  <span
+                                    aria-label="Increased position"
+                                    className="w-3.5 inline-flex items-center justify-center shrink-0 font-bold text-emerald-400"
+                                  >
+                                    ▲
+                                  </span>
+                                ) : row.category === 'DECREASED' ? (
+                                  <span
+                                    aria-label="Decreased position"
+                                    className="w-3.5 inline-flex items-center justify-center shrink-0 font-bold text-amber-400"
+                                  >
+                                    ▼
+                                  </span>
+                                ) : (
+                                  <span
+                                    aria-label="Exited position"
+                                    className="w-3.5 inline-flex items-center justify-center shrink-0 font-bold text-[#ff4444]"
+                                  >
+                                    ✕
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  title={`CUSIP: ${row.cusip}`}
+                                  onClick={() =>
+                                    openSecurityHoldingsFromTable({
+                                      ticker: row.ticker,
+                                      cusip: row.cusip,
+                                      issuerName: row.issuerName,
+                                    })
+                                  }
+                                  className="text-left text-zinc-100 hover:text-[#ff9900] font-bold truncate block min-w-0 cursor-pointer"
+                                >
+                                  {row.ticker ? `${row.ticker} · ` : ''}
+                                  {row.issuerName}
+                                </button>
+                              </div>
                             </td>
-                            <td className="py-2 px-2.5 max-w-[200px]">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openSecurityHoldingsFromTable({
-                                    ticker: row.ticker,
-                                    cusip: row.cusip,
-                                    issuerName: row.issuerName,
-                                  })
-                                }
-                                className="text-left text-zinc-100 hover:text-[#ff9900] font-bold truncate block max-w-full cursor-pointer"
-                              >
-                                {row.ticker ? `${row.ticker} · ` : ''}
-                                {row.issuerName}
-                              </button>
-                              <span className="text-xs text-zinc-300">CUSIP {row.cusip}</span>
-                            </td>
-                            <td className="py-2 px-2.5 max-w-[210px]">
+                            <td className="py-2 px-2.5 max-w-[220px]">
                               <button
                                 type="button"
                                 onClick={() => openInvestorProfileFromTable(row.managerCik)}
@@ -2194,42 +2215,32 @@ export default function InstitutionalActivityScreen({
                               >
                                 {row.managerName}
                               </button>
-                              <span className="text-xs text-zinc-300">CIK {row.managerCik}</span>
+                              <span className="text-[11px] text-zinc-400">CIK {row.managerCik}</span>
                             </td>
-                            <td className="py-2 px-2.5 text-right text-zinc-300">
-                              {row.previousShares.toLocaleString('en-US')}
-                            </td>
-                            <td className="py-2 px-2.5 text-right text-zinc-100 font-semibold">
+                            <td
+                              className="py-2 px-2.5 text-right text-zinc-100 font-semibold"
+                              title={`prev ${row.previousShares.toLocaleString('en-US')}`}
+                            >
                               {row.currentShares.toLocaleString('en-US')}
                             </td>
                             <td
-                              className={`py-2 px-2.5 text-right font-bold ${
+                              className={`py-2 px-2.5 text-right font-bold whitespace-nowrap ${
                                 row.shareChange > 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'
                               }`}
                             >
-                              {formatCompactShares(row.shareChange, true)}
+                              <span>{formatCompactShares(row.shareChange, true)}</span>
+                              {row.category === 'NEW' ? null : row.category === 'EXITED' && row.percentChange === null ? (
+                                <span className="ml-1 text-[11px]">(EXIT)</span>
+                              ) : (
+                                row.percentChange !== null && (
+                                  <span className="ml-1 text-[11px]">
+                                    ({formatSignedPercent(row.percentChange)})
+                                  </span>
+                                )
+                              )}
                             </td>
-                            <td
-                              className={`py-2 px-2.5 text-right font-bold ${
-                                row.category === 'NEW'
-                                  ? 'text-[#00ff00]'
-                                  : row.percentChange !== null && row.percentChange > 0
-                                  ? 'text-[#00ff00]'
-                                  : 'text-[#ff4444]'
-                              }`}
-                            >
-                              {row.category === 'NEW' ? 'NEW' : formatSignedPercent(row.percentChange)}
-                            </td>
-                            <td className="py-2 px-2.5 text-right text-white font-bold">
+                            <td className="py-2 px-2.5 text-right text-white font-bold whitespace-nowrap">
                               {formatCompactUsd(row.currentValueUsd || row.previousValueUsd)}
-                            </td>
-                            <td className="py-2 px-2.5 text-right text-xs text-zinc-300 whitespace-nowrap">
-                              <div>
-                                {row.previousPeriod} → {row.currentPeriod}
-                              </div>
-                              <div className="text-xs text-zinc-300">
-                                {row.filingDate ? `FILED ${formatIsoDateShort(row.filingDate)}` : '—'}
-                              </div>
                             </td>
                           </tr>
                         ))}
