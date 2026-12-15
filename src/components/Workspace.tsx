@@ -1143,6 +1143,12 @@ export default function Workspace({
     }
   });
   const [playingTvVideoId, setPlayingTvVideoId] = useState<string | null>(null);
+  const [tvRevealDone, setTvRevealDone] = useState<boolean>(false);
+  useEffect(() => {
+    if (!playingTvVideoId) {
+      setTvRevealDone(false);
+    }
+  }, [playingTvVideoId]);
   const [cycleWatchedByScope, setCycleWatchedByScope] = useState<Record<string, string[]>>({});
   const [watchedTvVideoIds, setWatchedTvVideoIds] = useState<Set<string>>(() => {
     try {
@@ -3618,15 +3624,29 @@ export default function Workspace({
               <>
                 <div className="shrink-0 bg-[#050505] border-b border-[#222] pb-2 mb-3">
                   <div
-                    style={heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
-                    className="mb-3 transition-[height] duration-500 ease-in-out overflow-hidden"
+                    style={!selectedTvVideo && heroHeight !== null ? { height: `${heroHeight}px` } : undefined}
+                    className="mb-3 transition-[height] duration-[1200ms] ease-in-out overflow-hidden"
                   >
                     <div ref={heroContentRef} className="flow-root">
                       {selectedTvVideo ? (
                         <div
                           ref={tvHeroSlotRef}
-                          style={tvHeroHeight ? { height: `${tvHeroHeight}px` } : undefined}
-                          className="w-full aspect-video"
+                          style={
+                            playingTvVideoId
+                              ? (tvHeroHeight
+                                  ? { height: `${tvHeroHeight}px` }
+                                  : tvHeroSlotRect?.width
+                                    ? { height: `${Math.round((tvHeroSlotRect.width * 9) / 16)}px` }
+                                    : undefined)
+                              : heroHeight !== null
+                                ? { height: `${heroHeight}px` }
+                                : undefined
+                          }
+                          className={
+                            tvRevealDone
+                              ? 'w-full transition-[height] duration-500 ease-in-out overflow-hidden'
+                              : 'w-full transition-[height] duration-[1200ms] ease-in-out overflow-hidden'
+                          }
                         />
                       ) : (
                         <NewsSentimentHero
@@ -3905,7 +3925,15 @@ export default function Workspace({
                     matchesVideoFilter={(video) =>
                       matchesQtvTickerFilter(video, qtvTickerKeywordSets)
                     }
-                    onSelectVideo={handleManualSelectTvVideo}
+                    onSelectVideo={(video) => {
+                      handleManualSelectTvVideo(video);
+                      const chIdx = eligibleTvBroadcasters.findIndex(
+                        (b) =>
+                          b.id === video.broadcasterId ||
+                          b.videos.some((v) => v.videoId === video.videoId)
+                      );
+                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                    }}
                     loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                     error={quorixTvError}
                   />
@@ -3925,7 +3953,15 @@ export default function Workspace({
                     seenVideoIds={seenTvVideoIds}
                     newVideoIds={newTvVideoIds}
                     pageSize={isFilteredMode ? undefined : tvCols * 5}
-                    onSelectVideo={handleManualSelectTvVideo}
+                    onSelectVideo={(video) => {
+                      handleManualSelectTvVideo(video);
+                      const chIdx = eligibleTvBroadcasters.findIndex(
+                        (b) =>
+                          b.id === video.broadcasterId ||
+                          b.videos.some((v) => v.videoId === video.videoId)
+                      );
+                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                    }}
                     onRetry={() => void fetchQuorixTvVideos(true)}
                   />
                 </div>
@@ -5608,9 +5644,25 @@ export default function Workspace({
             ref={tvHeroOverlayRef}
             role={isFloatingQtv ? 'region' : undefined}
             aria-label={isFloatingQtv ? 'Floating QUORIX TV player' : undefined}
+            onTransitionEnd={(e) => {
+              if (!isFloatingQtv && e.target === e.currentTarget && e.propertyName === 'height' && playingTvVideoId) {
+                setTvRevealDone(true);
+              }
+            }}
             style={
               !isFloatingQtv && tvHeroSlotRect
-                ? { top: tvHeroSlotRect.top, left: tvHeroSlotRect.left, width: tvHeroSlotRect.width }
+                ? {
+                    top: tvHeroSlotRect.top,
+                    left: tvHeroSlotRect.left,
+                    width: tvHeroSlotRect.width,
+                    ...(tvRevealDone
+                      ? {}
+                      : {
+                          height: playingTvVideoId
+                            ? Math.round((tvHeroSlotRect.width * 9) / 16)
+                            : (heroHeight ?? undefined),
+                        }),
+                  }
                 : !isFloatingQtv
                   ? { visibility: 'hidden', pointerEvents: 'none' }
                   : undefined
@@ -5618,13 +5670,16 @@ export default function Workspace({
             className={
               isFloatingQtv
                 ? 'fixed bottom-5 right-5 z-50 w-[min(400px,calc(100vw-40px))] bg-[#050505] border border-[#262626] rounded shadow-2xl overflow-hidden'
-                : 'fixed z-30'
+                : tvRevealDone
+                  ? 'fixed z-30 border border-[#262626] rounded overflow-hidden'
+                  : 'fixed z-30 border border-[#262626] rounded overflow-hidden transition-[height] duration-[1200ms] ease-in-out'
             }
           >
             <QuorixTvHeroPlayer
               key={selectedTvVideo.videoId}
               video={selectedTvVideo}
               playIntro={playIntroOnSelect}
+              introHeight={heroHeight}
               floating={isFloatingQtv}
               initialTimeSeconds={
                 tvPlaybackState?.videoId === selectedTvVideo.videoId

@@ -72,6 +72,7 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
 interface QuorixTvHeroPlayerProps {
   video: QuorixTvVideo;
   playIntro: boolean;
+  introHeight?: number | null;
   floating?: boolean;
   initialTimeSeconds?: number;
   initialPlaying?: boolean;
@@ -94,6 +95,7 @@ const ASSET_PANEL_PREF_KEY = 'quorix_tv_asset_panel_open';
 export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   video,
   playIntro,
+  introHeight,
   floating = false,
   initialTimeSeconds,
   initialPlaying = true,
@@ -225,7 +227,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
 
   // Two-stage asset identification: title-first (instant), then transcript+AI (background)
   useEffect(() => {
-    if (introActive || !youtubeReady || youtubeError) {
+    if (!video.videoId) {
       return;
     }
 
@@ -721,7 +723,16 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
 
   const showSidebarToggle = !floating && !introActive && youtubeReady && !youtubeError;
   const hasValidAssets = hasValidFinancialAssets(assets);
-  const panelOpen = showSidebarToggle && layoutSettled && isPanelOpen && hasValidAssets;
+  const [sidebarDelayReady, setSidebarDelayReady] = useState(false);
+  useEffect(() => {
+    setSidebarDelayReady(false);
+    if (floating || introActive || !youtubeReady || youtubeError) return;
+    const timer = window.setTimeout(() => {
+      setSidebarDelayReady(true);
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [video.videoId, floating, introActive, youtubeReady, youtubeError]);
+  const panelOpen = !floating && !introActive && !youtubeError && layoutSettled && sidebarDelayReady && isPanelOpen && hasValidAssets;
   const [sidebarTransitionComplete, setSidebarTransitionComplete] = useState(false);
 
   useEffect(() => {
@@ -756,7 +767,20 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       }
     >
       <div
-        className="relative aspect-video w-full bg-black group"
+        style={
+          floating
+            ? undefined
+            : introActive && introHeight
+              ? { height: `${introHeight}px` }
+              : undefined
+        }
+        className={
+          floating
+            ? 'relative aspect-video w-full bg-black group'
+            : introActive && introHeight
+              ? 'relative w-full overflow-hidden bg-black group'
+              : 'relative aspect-video w-full overflow-hidden bg-black group'
+        }
         onMouseMove={bumpControlsVisibility}
         onMouseEnter={bumpControlsVisibility}
         onTouchStart={bumpControlsVisibility}
