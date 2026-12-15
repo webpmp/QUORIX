@@ -511,7 +511,7 @@ export async function resolveEntityToInstrument(
 
   const lower = trimmed.toLowerCase();
   if (lower === 'anthropic') {
-    return { symbol: 'ANT', name: 'Anthropic', category: 'EQUITY', relevance };
+    return { symbol: 'ANT', name: 'Anthropic', category: 'STOCK', relevance };
   }
   if (CRYPTO_ALIASES[lower]) {
     const c = CRYPTO_ALIASES[lower];

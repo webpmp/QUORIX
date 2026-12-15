@@ -18,6 +18,7 @@ function makeVideo(
     thumbnailUrl: `https://example.com/${videoId}.jpg`,
     broadcasterId: 'ch1',
     broadcasterName: 'Channel 1',
+    channelId: 'ch1',
     broadcastStatus,
   };
 }

@@ -144,7 +144,7 @@ test('GP Glossary: dynamic config numbers match DEFAULT_CANDLESTICK_CONFIG and D
 
 test('TerminalGlossaryModal: GP tab renders alongside PRM, DES, SCR and displays candlestick + structural terms', () => {
   const tabCodes = TERMINAL_GLOSSARY_TABS.map((t) => t.code);
-  for (const code of ['PRM', 'DES', 'SCR', 'GP']) {
+  for (const code of ['PRM', 'DES', 'SCR', 'GP'] as const) {
     assert.ok(tabCodes.includes(code), `Expected ${code} tab to be present`);
   }
 

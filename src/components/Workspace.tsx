@@ -20,6 +20,11 @@ import {
   TERMINAL_COMMAND_VISIBILITY_VERSION,
   toggleCommandVisibility,
 } from '../utils/commandVisibility';
+import {
+  loadNewsTapeSettings,
+  NEWS_TAPE_SETTINGS_VERSION,
+  saveNewsTapeSettings,
+} from '../utils/newsTapeSettings';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import {
   StockData,
@@ -824,6 +829,18 @@ export default function Workspace({
     economic: false,
     diagnostics: false,
   });
+
+  const [newsTapeAutoStart, setNewsTapeAutoStart] = useState<boolean>(
+    () => loadNewsTapeSettings().autoStart,
+  );
+
+  const updateNewsTapeAutoStart = (nextAutoStart: boolean) => {
+    const saved = saveNewsTapeSettings({
+      version: NEWS_TAPE_SETTINGS_VERSION,
+      autoStart: nextAutoStart,
+    });
+    setNewsTapeAutoStart(saved.autoStart);
+  };
 
   const updateHiddenSidebarCommands = (nextHidden: string[]) => {
     const saved = saveCommandVisibilityPreferences({
@@ -4998,6 +5015,44 @@ export default function Workspace({
                 );
               })}
             </div>
+          </div>
+
+          {/* NEWS TAPE */}
+          <div className="mb-6">
+            <div className="border-b border-[#333] pb-1.5 mb-3 flex items-center justify-between gap-2">
+              <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                NEWS TAPE
+              </span>
+            </div>
+
+            <button
+              type="button"
+              aria-pressed={newsTapeAutoStart}
+              onClick={() => updateNewsTapeAutoStart(!newsTapeAutoStart)}
+              className={`w-full min-h-8 px-3 py-2 rounded border text-left flex items-center justify-between gap-4 transition-colors ${
+                newsTapeAutoStart
+                  ? 'bg-black/60 border-[#38bdf8] text-zinc-100 hover:bg-[#0f172a]/50'
+                  : 'bg-black/30 border-[#3a3a3a] text-zinc-400 hover:border-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-100">
+                  AUTO-START
+                </div>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Start the bottom news ticker scrolling automatically when QUORIX launches.
+                </p>
+              </div>
+              <span
+                className={`text-xs font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${
+                  newsTapeAutoStart
+                    ? 'border-[#38bdf8] text-[#38bdf8] bg-[#38bdf8]/10'
+                    : 'border-[#3a3a3a] text-zinc-400 bg-black'
+                }`}
+              >
+                {newsTapeAutoStart ? 'ON' : 'OFF'}
+              </span>
+            </button>
           </div>
 
           <p className="mb-4 leading-relaxed text-zinc-300">

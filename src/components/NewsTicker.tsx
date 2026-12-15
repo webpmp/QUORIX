@@ -30,6 +30,7 @@ import {
   type ViewportHorizontalBounds,
   type VisibleItemRect,
 } from '../utils/newsTickerTransition';
+import { getInitialNewsTapePausedState } from '../utils/newsTapeSettings';
 
 interface NewsTickerResponse {
   success: boolean;
@@ -191,7 +192,7 @@ export default function NewsTicker() {
   const [sourceErrors, setSourceErrors] = useState<TickerSourceErrors | undefined>(undefined);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [isPaused, setIsPaused] = useState<boolean>(false);
+  const [isPaused, setIsPaused] = useState<boolean>(() => getInitialNewsTapePausedState());
   const [viewportWidth, setViewportWidth] = useState<number>(0);
   const [marqueeDurationSec, setMarqueeDurationSec] = useState<number>(150);
   const [feedVersion, setFeedVersion] = useState<number>(0);
