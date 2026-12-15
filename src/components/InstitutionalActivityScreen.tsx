@@ -279,12 +279,6 @@ export default function InstitutionalActivityScreen({
   const [sectorError, setSectorError] = useState<string | null>(null);
   const [sectorData, setSectorData] = useState<SectorRotationResponse | null>(null);
 
-  const quickTickers = useMemo(() => {
-    const tracked = Object.keys(stocks || {}).filter((s) => !EXCLUDED_QUICK_TICKERS.has(s));
-    const defaults = ['AAPL', 'NVDA', 'MSFT', 'AMZN', 'META', 'GOOG', 'TSLA'];
-    return Array.from(new Set([...tracked, ...defaults])).slice(0, 8);
-  }, [stocks]);
-
   // Sync holdings query when user clicks a stock in Quorix's left Tracked Equities panel or uses INST command
   useEffect(() => {
     if (selectedTicker && !EXCLUDED_QUICK_TICKERS.has(selectedTicker)) {
@@ -758,9 +752,9 @@ export default function InstitutionalActivityScreen({
   return (
     <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden font-mono text-xs text-zinc-200">
       {/* 1. WORKSPACE HEADER */}
-      <div className="border-b border-[#333] pb-3 mb-2.5 flex flex-col md:flex-row justify-between items-start md:items-center gap-2 shrink-0 select-none text-base">
+      <div className="border-b border-[#333] pb-2 mb-2 flex flex-col md:flex-row justify-between items-start md:items-center gap-2 shrink-0 select-none text-base">
         <div>
-          <span className="text-white text-md font-bold uppercase tracking-wider">
+          <span className="text-white text-sm font-bold uppercase tracking-wider">
             INSTITUTIONAL ACTIVITY MONITOR
           </span>
         </div>
@@ -814,9 +808,85 @@ export default function InstitutionalActivityScreen({
         </div>
       </div>
 
-      {/* 2. PRIMARY SECTION TABS & REPORTING PERIOD SELECTOR */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2.5 mb-3 shrink-0 select-none">
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+      {/* 2. COMPANY/SECURITY & REPORTING CONTROLS */}
+      {(holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip)) ||
+      (activeTab !== 'CONGRESS' && availablePeriods.length > 0) ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#333] pb-2 mb-2 shrink-0 select-none text-xs">
+          {holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip) ? (
+            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+              {holdingsResolved.ticker && (
+                <CompanyLogo
+                  symbol={holdingsResolved.ticker}
+                  size={32}
+                  className="shrink-0"
+                />
+              )}
+              <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight">
+                {holdingsResolved.ticker && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectTicker?.(holdingsResolved.ticker!)}
+                    className="text-[#ff9900] hover:underline font-extrabold uppercase cursor-pointer shrink-0"
+                    title={`Open ${holdingsResolved.ticker} chart`}
+                  >
+                    {holdingsResolved.ticker}
+                  </button>
+                )}
+                {holdingsResolved.ticker && (holdingsResolved.companyName || holdingsResolved.cusip) && (
+                  <span className="text-zinc-300 shrink-0">|</span>
+                )}
+                {holdingsResolved.companyName && (
+                  <span
+                    className="text-white truncate max-w-[220px] sm:max-w-[320px] md:max-w-[420px]"
+                    title={holdingsResolved.companyName}
+                  >
+                    {holdingsResolved.companyName}
+                  </span>
+                )}
+                {holdingsResolved.companyName && holdingsResolved.cusip && (
+                  <span className="text-zinc-300 shrink-0">|</span>
+                )}
+                {holdingsResolved.cusip && (
+                  <span className="text-zinc-300 text-xs font-bold shrink-0">
+                    CUSIP: {holdingsResolved.cusip}
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div />
+          )}
+
+          {activeTab !== 'CONGRESS' && availablePeriods.length > 0 && (
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto select-none">
+              <label htmlFor="inst-period-select" className="text-zinc-300 font-bold uppercase text-xs">
+                REPORTING PERIOD:
+              </label>
+              <TerminalSelect
+                id="inst-period-select"
+                sizeVariant="sm"
+                value={selectedPeriod}
+                onChange={(e) => {
+                  setSelectedPeriod(e.target.value);
+                  setHoldingsPage(1);
+                  setChangesPage(1);
+                }}
+                className="font-mono"
+              >
+                {availablePeriods.map((p) => (
+                  <option key={p} value={p}>
+                    {formatQuarterLabel(p)}
+                  </option>
+                ))}
+              </TerminalSelect>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* 3. PRIMARY SECTION TABS */}
+      <div className="flex items-center border-b border-[#3a3a3a] pb-2.5 mb-3 shrink-0 select-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none w-full">
           {(
             [
               { id: 'HOLDINGS', label: 'INSTITUTIONAL HOLDINGS' },
@@ -844,31 +914,6 @@ export default function InstitutionalActivityScreen({
             );
           })}
         </div>
-
-        {activeTab !== 'CONGRESS' && availablePeriods.length > 0 && (
-          <div className="flex items-center gap-1.5 shrink-0 select-none">
-            <label htmlFor="inst-period-select" className="text-zinc-300 font-bold uppercase text-xs">
-              REPORTING PERIOD:
-            </label>
-            <TerminalSelect
-              id="inst-period-select"
-              sizeVariant="sm"
-              value={selectedPeriod}
-              onChange={(e) => {
-                setSelectedPeriod(e.target.value);
-                setHoldingsPage(1);
-                setChangesPage(1);
-              }}
-              className="font-mono"
-            >
-              {availablePeriods.map((p) => (
-                <option key={p} value={p}>
-                  {formatQuarterLabel(p)}
-                </option>
-              ))}
-            </TerminalSelect>
-          </div>
-        )}
       </div>
 
       {/* 4. SERVER API KEY MISSING OR RATE-LIMIT STATE */}
@@ -967,98 +1012,7 @@ export default function InstitutionalActivityScreen({
                       <option value="EXITED">EXITED</option>
                       <option value="UNCHANGED">UNCHANGED</option>
                     </TerminalSelect>
-
-                    <TerminalSelect
-                      aria-label="Sort institutional holdings"
-                      value={holdingsSortBy}
-                      onChange={(e) => setHoldingsSortBy(e.target.value)}
-                    >
-                      <option value="valueUsd">SORT: POSITION VALUE</option>
-                      <option value="percentChange">SORT: % CHANGE</option>
-                      <option value="shareChange">SORT: SHARE CHANGE</option>
-                      <option value="shares">SORT: SHARES HELD</option>
-                      <option value="portfolioPct">SORT: PORTFOLIO %</option>
-                      <option value="managerName">SORT: INVESTOR NAME</option>
-                    </TerminalSelect>
-
-                    <button
-                      type="button"
-                      onClick={() => setHoldingsSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
-                      className="px-2 py-1.5 rounded bg-black border border-[#333] hover:border-[#ff9900] text-zinc-300 font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
-                      title="Toggle sort direction"
-                    >
-                      <ArrowUpDown size={10} />
-                      <span>{holdingsSortDir.toUpperCase()}</span>
-                    </button>
                   </div>
-                </div>
-
-                {/* Quick Ticker Filter Strip & Resolved Issuer Summary */}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs min-h-[52px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-zinc-300 font-bold uppercase">QUICK TICKER:</span>
-                    {quickTickers.map((sym) => {
-                      const active = activeHoldingsQuery.ticker?.toUpperCase() === sym;
-                      return (
-                        <button
-                          key={sym}
-                          type="button"
-                          onClick={() => {
-                            if (onSelectTicker) {
-                              onSelectTicker(sym);
-                            } else {
-                              setActiveHoldingsQuery({ ticker: sym });
-                              setHoldingsPage(1);
-                            }
-                          }}
-                          className={`px-2 py-0.5 rounded border font-bold cursor-pointer transition-colors ${
-                            active
-                              ? 'bg-[#3498db]/20 border-[#3498db] text-[#3498db]'
-                              : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-[#3498db] hover:text-white'
-                          }`}
-                        >
-                          {sym}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip) && (
-                    <div className="flex items-center gap-3 text-zinc-300 ml-auto text-right">
-                      <div className="flex flex-col items-end justify-center min-w-0">
-                        <span
-                          className="text-zinc-100 font-bold truncate max-w-[240px] sm:max-w-[340px] md:max-w-[420px]"
-                          title={holdingsResolved.companyName || holdingsResolved.ticker || ''}
-                        >
-                          {holdingsResolved.companyName || holdingsResolved.ticker}
-                        </span>
-                        <div className="flex items-center justify-end gap-1.5 text-xs text-zinc-300 mt-0.5">
-                          {holdingsResolved.ticker && (
-                            <button
-                              type="button"
-                              onClick={() => onSelectTicker?.(holdingsResolved.ticker!)}
-                              className="text-[#3498db] hover:underline font-bold cursor-pointer"
-                              title={`Open ${holdingsResolved.ticker} chart`}
-                            >
-                              {holdingsResolved.ticker}
-                            </button>
-                          )}
-                          {holdingsResolved.ticker && holdingsResolved.cusip && (
-                            <span className="text-zinc-400">·</span>
-                          )}
-                          {holdingsResolved.cusip && (
-                            <span className="text-zinc-300">CUSIP: {holdingsResolved.cusip}</span>
-                          )}
-                        </div>
-                      </div>
-                      {holdingsResolved.ticker && (
-                        <CompanyLogo
-                          symbol={holdingsResolved.ticker}
-                          size={48}
-                        />
-                      )}
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -1116,15 +1070,34 @@ export default function InstitutionalActivityScreen({
 
               {/* Holdings Table */}
               <div className="flex-1 min-h-[260px] bg-black border border-[#333] rounded flex flex-col overflow-hidden">
-                <div className="bg-[#0c0c0c] border-b border-[#333] px-3 py-1.5 flex items-center justify-between text-xs shrink-0 select-none">
+                <div className="bg-[#0c0c0c] border-b border-[#333] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none">
                   <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
                     INSTITUTIONAL HOLDERS ({holdingsTotalRows.toLocaleString()})
                   </span>
-                  {holdingsPeriodInfo.previous && (
-                    <span className="text-zinc-300 tabular-nums">
-                      COMPARING {holdingsPeriodInfo.previous} → {holdingsPeriodInfo.current}
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <TerminalSelect
+                      aria-label="Sort institutional holdings"
+                      value={holdingsSortBy}
+                      onChange={(e) => setHoldingsSortBy(e.target.value)}
+                    >
+                      <option value="valueUsd">SORT: POSITION VALUE</option>
+                      <option value="percentChange">SORT: % CHANGE</option>
+                      <option value="shareChange">SORT: SHARE CHANGE</option>
+                      <option value="shares">SORT: SHARES HELD</option>
+                      <option value="portfolioPct">SORT: PORTFOLIO %</option>
+                      <option value="managerName">SORT: INVESTOR NAME</option>
+                    </TerminalSelect>
+
+                    <button
+                      type="button"
+                      onClick={() => setHoldingsSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                      className="px-2 py-1.5 rounded bg-black border border-[#333] hover:border-[#ff9900] text-zinc-300 font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                      title="Toggle sort direction"
+                    >
+                      <ArrowUpDown size={10} />
+                      <span>{holdingsSortDir.toUpperCase()}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {holdingsLoading ? (
