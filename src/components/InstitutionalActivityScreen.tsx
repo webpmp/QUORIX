@@ -249,6 +249,10 @@ export default function InstitutionalActivityScreen({
   const [managerPeriods, setManagerPeriods] = useState<string[]>([]);
   const [profileHoldingsFilter, setProfileHoldingsFilter] = useState<string>('');
   const [profileStatusFilter, setProfileStatusFilter] = useState<string>('ALL');
+  const [profilePage, setProfilePage] = useState<number>(1);
+  const profileTableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [profileSortBy, setProfileSortBy] = useState<'issuer' | 'shares' | 'valueUsd' | 'portfolioPct' | 'change'>('valueUsd');
+  const [profileSortDir, setProfileSortDir] = useState<'asc' | 'desc'>('desc');
 
   // Section D: Position Changes state
   const [changesCategory, setChangesCategory] = useState<string>('ALL');
@@ -693,7 +697,7 @@ export default function InstitutionalActivityScreen({
   const filteredProfileHoldings = useMemo(() => {
     if (!investorProfile) return [];
     const q = profileHoldingsFilter.trim().toLowerCase();
-    return investorProfile.holdings.filter((h) => {
+    const filtered = investorProfile.holdings.filter((h) => {
       if (profileStatusFilter === 'LARGEST') {
         if (h.shares <= 0) return false;
       } else if (profileStatusFilter !== 'ALL' && h.status !== profileStatusFilter) {
@@ -705,7 +709,59 @@ export default function InstitutionalActivityScreen({
       }
       return true;
     });
-  }, [investorProfile, profileHoldingsFilter, profileStatusFilter]);
+
+    const dir = profileSortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      switch (profileSortBy) {
+        case 'issuer': {
+          const aLabel = (a.ticker || a.issuerName || '').toLowerCase();
+          const bLabel = (b.ticker || b.issuerName || '').toLowerCase();
+          return aLabel.localeCompare(bLabel) * dir;
+        }
+        case 'shares':
+          return (a.shares - b.shares) * dir;
+        case 'portfolioPct':
+          return ((a.portfolioPct ?? -1) - (b.portfolioPct ?? -1)) * dir;
+        case 'change':
+          return ((a.shareChange ?? 0) - (b.shareChange ?? 0)) * dir;
+        case 'valueUsd':
+        default:
+          return (a.valueUsd - b.valueUsd) * dir;
+      }
+    });
+  }, [investorProfile, profileHoldingsFilter, profileStatusFilter, profileSortBy, profileSortDir]);
+
+  const PROFILE_PAGE_SIZE = 250;
+  const profileTotalPages = Math.max(1, Math.ceil(filteredProfileHoldings.length / PROFILE_PAGE_SIZE));
+  const effectiveProfilePage = Math.min(profilePage, profileTotalPages);
+  const profileStartIdx = (effectiveProfilePage - 1) * PROFILE_PAGE_SIZE;
+  const profileEndIdx = Math.min(profileStartIdx + PROFILE_PAGE_SIZE, filteredProfileHoldings.length);
+  const paginatedProfileHoldings = useMemo(
+    () => filteredProfileHoldings.slice(profileStartIdx, profileEndIdx),
+    [filteredProfileHoldings, profileStartIdx, profileEndIdx]
+  );
+
+  useEffect(() => {
+    setProfilePage(1);
+  }, [selectedManagerCik, selectedManagerPeriod, profileHoldingsFilter, profileStatusFilter]);
+
+  useEffect(() => {
+    if (profileTableScrollRef.current) {
+      profileTableScrollRef.current.scrollTop = 0;
+    }
+  }, [effectiveProfilePage]);
+
+  const handleProfileSort = useCallback(
+    (col: 'issuer' | 'shares' | 'valueUsd' | 'portfolioPct' | 'change') => {
+      if (profileSortBy === col) {
+        setProfileSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+      } else {
+        setProfileSortBy(col);
+        setProfileSortDir(col === 'issuer' ? 'asc' : 'desc');
+      }
+    },
+    [profileSortBy]
+  );
 
   const isCongressLoading =
     Boolean(isCongressManualRefreshing) || Boolean(congressStatus?.isLoading);
@@ -750,7 +806,7 @@ export default function InstitutionalActivityScreen({
   const changesTotalPages = Math.max(1, Math.ceil(changesTotalRows / 50));
 
   return (
-    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden font-mono text-xs text-zinc-200">
+    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col lg:h-full lg:flex-1 lg:min-h-0 lg:overflow-hidden font-mono text-xs text-zinc-200">
       {/* 1. WORKSPACE HEADER */}
       <div className="border-b border-[#333] pb-2 mb-2 flex flex-col md:flex-row justify-between items-start md:items-center gap-2 shrink-0 select-none text-base">
         <div>
@@ -1614,252 +1670,351 @@ export default function InstitutionalActivityScreen({
                   </div>
                 ) : (
                   <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                    {/* Manager Profile Header */}
-                    <div className="bg-[#0c0c0c] border-b border-[#333] p-3 shrink-0 space-y-2">
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-white font-extrabold text-sm">
-                            {investorProfile.managerName}
-                          </h3>
-                          <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-2 mt-0.5">
-                            <span>CIK {investorProfile.managerCik}</span>
-                            {investorProfile.location && (
-                              <>
-                                <span className="text-zinc-300">·</span>
-                                <span>{investorProfile.location}</span>
-                              </>
-                            )}
-                            {investorProfile.filingDate && (
-                              <>
-                                <span className="text-zinc-300">·</span>
-                                <span>FILED {formatIsoDateShort(investorProfile.filingDate)}</span>
-                              </>
-                            )}
-                            {(() => {
-                              const url = getSafeExternalUrl(investorProfile.sourceUrl);
-                              if (!url) return null;
-                              return (
-                                <>
-                                  <span className="text-zinc-300">·</span>
-                                  <a
-                                    href={url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="text-[#3498db] hover:underline inline-flex items-center gap-1 font-bold"
-                                  >
-                                    <span>FILING INDEX</span>
-                                    <ExternalLink size={9} />
-                                  </a>
-                                </>
-                              );
-                            })()}
-                          </div>
-                        </div>
+                    {/* Manager Profile Header (3 compact lines) */}
+                    <div className="bg-[#0c0c0c] border-b border-[#333] px-3 py-2.5 shrink-0 space-y-1.5">
+                      {/* Line 1: Manager identity & period selector */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-white font-extrabold text-sm truncate min-w-0">
+                          {investorProfile.managerName}
+                        </h3>
 
                         {managerPeriods.length > 0 && (
-                          <TerminalSelect
-                            aria-label="Manager reporting period"
-                            sizeVariant="sm"
-                            value={selectedManagerPeriod || investorProfile.reportingPeriod}
-                            onChange={(e) => setSelectedManagerPeriod(e.target.value)}
-                          >
-                            {managerPeriods.map((p) => (
-                              <option key={p} value={p}>
-                                {formatQuarterLabel(p)}
-                              </option>
-                            ))}
-                          </TerminalSelect>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <label htmlFor="inst-manager-period-select" className="text-zinc-400 font-bold uppercase text-[11px]">
+                              MANAGER PERIOD
+                            </label>
+                            <TerminalSelect
+                              id="inst-manager-period-select"
+                              aria-label="Manager reporting period"
+                              sizeVariant="sm"
+                              title={selectedManagerPeriod || investorProfile.reportingPeriod}
+                              value={selectedManagerPeriod || investorProfile.reportingPeriod}
+                              onChange={(e) => setSelectedManagerPeriod(e.target.value)}
+                            >
+                              {managerPeriods.map((p) => (
+                                <option key={p} value={p} title={p}>
+                                  {formatQuarterLabel(p)}
+                                </option>
+                              ))}
+                            </TerminalSelect>
+                          </div>
                         )}
                       </div>
 
-                      {/* Profile KPI Row */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 tabular-nums">
-                        <div className="bg-black border border-[#3a3a3a] rounded px-2.5 py-1.5">
-                          <div className="text-xs text-zinc-300 uppercase font-bold">TOTAL 13F VALUE</div>
-                          <div className="text-xs font-extrabold text-white mt-0.5">
+                      {/* Line 2: Manager metadata */}
+                      <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-2">
+                        <span>CIK {investorProfile.managerCik}</span>
+                        {investorProfile.location && (
+                          <>
+                            <span className="text-zinc-500">·</span>
+                            <span>{investorProfile.location}</span>
+                          </>
+                        )}
+                        {investorProfile.filingDate && (
+                          <>
+                            <span className="text-zinc-500">·</span>
+                            {(() => {
+                              const url = getSafeExternalUrl(investorProfile.sourceUrl);
+                              if (!url) {
+                                return <span>FILED {formatIsoDateShort(investorProfile.filingDate)}</span>;
+                              }
+                              return (
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-[#3498db] hover:underline inline-flex items-center gap-1 font-bold"
+                                  title="Open SEC filing index"
+                                >
+                                  <span>FILED {formatIsoDateShort(investorProfile.filingDate)}</span>
+                                  <ExternalLink size={9} />
+                                </a>
+                              );
+                            })()}
+                          </>
+                        )}
+                      </div>
+
+                      {/* Line 3: Inline financial statistics strip */}
+                      <div className="text-xs flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums text-zinc-300">
+                        <span>
+                          <span className="text-zinc-400 font-bold uppercase mr-1">13F VALUE</span>
+                          <span className="text-white font-extrabold">
                             {formatCompactUsd(investorProfile.totalValueUsd)}
-                            {investorProfile.totalValueChangePct !== null && (
-                              <span
-                                className={`ml-1.5 text-xs ${
-                                  investorProfile.totalValueChangePct >= 0
-                                    ? 'text-[#00ff00]'
-                                    : 'text-[#ff4444]'
+                          </span>
+                          {investorProfile.totalValueChangePct !== null && (
+                            <span
+                              className={`ml-1 font-bold ${
+                                investorProfile.totalValueChangePct >= 0
+                                  ? 'text-[#00ff00]'
+                                  : 'text-[#ff4444]'
+                              }`}
+                            >
+                              ({formatSignedPercent(investorProfile.totalValueChangePct, 1)})
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-zinc-500">·</span>
+                        <span>
+                          <span className="text-zinc-400 font-bold uppercase mr-1">POSITIONS</span>
+                          <span className="text-[#3498db] font-extrabold">
+                            {investorProfile.positionsCount.toLocaleString()}
+                          </span>
+                          {investorProfile.priorPositionsCount !== null && (
+                            <span className="text-zinc-400 ml-1">
+                              (prev {investorProfile.priorPositionsCount.toLocaleString()})
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Manager Holdings Toolbar */}
+                    <div className="px-3 py-2 border-b border-[#3a3a3a] bg-[#070707] flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider shrink-0">
+                          HOLDINGS
+                        </span>
+                        <div className="flex items-center bg-black border border-[#333] focus-within:border-[#ff9900] rounded px-2 py-1 min-w-[160px] max-w-[220px]">
+                          <Search size={11} className="text-zinc-300 mr-1.5 shrink-0" />
+                          <input
+                            type="text"
+                            value={profileHoldingsFilter}
+                            onChange={(e) => setProfileHoldingsFilter(e.target.value)}
+                            placeholder="Search ticker or issuer..."
+                            className="flex-1 bg-transparent text-xs text-zinc-100 outline-none font-mono min-w-0"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
+                          {(
+                            [
+                              ['NEW', `+${investorProfile.newCount} NEW`, 'text-[#00ff00]'],
+                              ['INCREASED', `▲${investorProfile.increasedCount} INC`, 'text-emerald-400'],
+                              ['DECREASED', `▼${investorProfile.decreasedCount} DEC`, 'text-amber-400'],
+                              ['EXITED', `✕${investorProfile.exitedCount} EXIT`, 'text-[#ff4444]'],
+                            ] as const
+                          ).map(([code, label, colorClass]) => {
+                            const isActive = profileStatusFilter === code;
+                            return (
+                              <button
+                                key={code}
+                                type="button"
+                                aria-pressed={isActive}
+                                onClick={() => setProfileStatusFilter(isActive ? 'ALL' : code)}
+                                className={`px-2 py-0.5 rounded border font-bold uppercase cursor-pointer transition-colors ${
+                                  isActive
+                                    ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                                    : `bg-black border-[#3a3a3a] hover:border-zinc-500 ${colorClass}`
                                 }`}
                               >
-                                ({formatSignedPercent(investorProfile.totalValueChangePct, 1)})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="bg-black border border-[#3a3a3a] rounded px-2.5 py-1.5">
-                          <div className="text-xs text-zinc-300 uppercase font-bold">REPORTED POSITIONS</div>
-                          <div className="text-xs font-extrabold text-[#3498db] mt-0.5">
-                            {investorProfile.positionsCount.toLocaleString()}
-                            {investorProfile.priorPositionsCount !== null && (
-                              <span className="text-xs text-zinc-300 ml-1">
-                                (prev {investorProfile.priorPositionsCount.toLocaleString()})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="bg-black border border-[#3a3a3a] rounded px-2.5 py-1.5">
-                          <div className="text-xs text-zinc-300 uppercase font-bold">NEW / INCREASED</div>
-                          <div className="text-xs font-extrabold mt-0.5">
-                            <span className="text-[#00ff00]">+{investorProfile.newCount} NEW</span>
-                            <span className="text-zinc-300 mx-1">/</span>
-                            <span className="text-emerald-400">▲{investorProfile.increasedCount} INC</span>
-                          </div>
-                        </div>
-                        <div className="bg-black border border-[#3a3a3a] rounded px-2.5 py-1.5">
-                          <div className="text-xs text-zinc-300 uppercase font-bold">REDUCED / EXITED</div>
-                          <div className="text-xs font-extrabold mt-0.5">
-                            <span className="text-amber-400">▼{investorProfile.decreasedCount} DEC</span>
-                            <span className="text-zinc-300 mx-1">/</span>
-                            <span className="text-[#ff4444]">✕{investorProfile.exitedCount} EXIT</span>
-                          </div>
+                                {label}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
-                      {(investorProfile.holdingsTruncated || investorProfile.isConfidentialOmitted) && (
-                        <div className="text-xs text-amber-300/90">
-                          {investorProfile.holdingsTruncated
-                            ? 'Note: Displaying the top 1,000 reported equity holdings by USD value for this manager.'
-                            : ''}
-                          {investorProfile.isConfidentialOmitted
-                            ? ' Confidential holdings were omitted on this filing per SEC Form 13F rules.'
-                            : ''}
-                        </div>
-                      )}
+                      <span className="text-[11px] text-zinc-400 font-bold uppercase tabular-nums ml-auto">
+                        SHOWING{' '}
+                        {filteredProfileHoldings.length === 0
+                          ? '0'
+                          : `${(profileStartIdx + 1).toLocaleString()}–${profileEndIdx.toLocaleString()}`}{' '}
+                        OF {filteredProfileHoldings.length.toLocaleString()}
+                        {investorProfile.holdingsTruncated ? ' · TOP 1,000 BY VALUE' : ''}
+                      </span>
                     </div>
 
-                    {/* Searchable Holdings Controls */}
-                    <div className="px-3 py-2 border-b border-[#3a3a3a] bg-[#070707] flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
-                      <div className="flex items-center bg-black border border-[#333] focus-within:border-[#ff9900] rounded px-2 py-1 flex-1 min-w-[180px] max-w-xs">
-                        <Search size={11} className="text-zinc-300 mr-1.5 shrink-0" />
-                        <input
-                          type="text"
-                          value={profileHoldingsFilter}
-                          onChange={(e) => setProfileHoldingsFilter(e.target.value)}
-                          placeholder="Search portfolio holdings..."
-                          className="flex-1 bg-transparent text-xs text-zinc-100 outline-none font-mono"
-                        />
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1 text-xs">
-                        {(
-                          [
-                            ['ALL', `ALL (${investorProfile.holdings.length})`],
-                            ['LARGEST', 'LARGEST'],
-                            ['NEW', `NEW (${investorProfile.newCount})`],
-                            ['INCREASED', `INC (${investorProfile.increasedCount})`],
-                            ['DECREASED', `DEC (${investorProfile.decreasedCount})`],
-                            ['EXITED', `EXITED (${investorProfile.exitedCount})`],
-                          ] as const
-                        ).map(([code, label]) => (
-                          <button
-                            key={code}
-                            type="button"
-                            onClick={() => setProfileStatusFilter(code)}
-                            className={`px-2 py-1 rounded border font-bold uppercase cursor-pointer transition-colors ${
-                              profileStatusFilter === code
-                                ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                                : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-zinc-200'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Investor Holdings Table */}
-                    <div className="flex-1 min-h-0 overflow-auto">
+                    {/* Investor Holdings Table (5 columns, sortable) */}
+                    <div
+                      ref={profileTableScrollRef}
+                      key={effectiveProfilePage}
+                      className="flex-1 min-h-0 overflow-auto"
+                    >
                       <table className="w-full text-left border-collapse text-xs">
                         <thead className="sticky top-0 bg-[#0d0d0d] border-b border-[#333] text-xs text-zinc-300 uppercase select-none z-10">
                           <tr>
-                            <th className="py-2 px-2.5 font-bold">Issuer / CUSIP</th>
-                            <th className="py-2 px-2.5 font-bold text-right">Shares</th>
-                            <th className="py-2 px-2.5 font-bold text-right">Value (USD)</th>
-                            <th className="py-2 px-2.5 font-bold text-right">Port %</th>
-                            <th className="py-2 px-2.5 font-bold text-right">Prev Shares</th>
-                            <th className="py-2 px-2.5 font-bold text-right">Share Chg</th>
-                            <th className="py-2 px-2.5 font-bold text-right">% Chg</th>
-                            <th className="py-2 px-2.5 font-bold text-center">Status</th>
+                            {(
+                              [
+                                ['issuer', 'ISSUER', 'text-left'],
+                                ['shares', 'SHARES', 'text-right'],
+                                ['valueUsd', 'VALUE (USD)', 'text-right'],
+                                ['portfolioPct', 'PORT %', 'text-right'],
+                                ['change', 'CHANGE', 'text-right'],
+                              ] as const
+                            ).map(([colKey, label, alignClass]) => {
+                              const isActive = profileSortBy === colKey;
+                              const ariaSort = isActive
+                                ? profileSortDir === 'asc'
+                                  ? 'ascending'
+                                  : 'descending'
+                                : 'none';
+                              return (
+                                <th
+                                  key={colKey}
+                                  aria-sort={ariaSort}
+                                  className={`py-2 px-2.5 font-bold ${alignClass}`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => handleProfileSort(colKey)}
+                                    className={`inline-flex items-center gap-1 cursor-pointer hover:text-[#ff9900] transition-colors uppercase ${
+                                      isActive ? 'text-[#ff9900]' : 'text-zinc-300'
+                                    }`}
+                                  >
+                                    <span>{label}</span>
+                                    {isActive && (
+                                      <span className="text-[10px]">
+                                        {profileSortDir === 'asc' ? '▲' : '▼'}
+                                      </span>
+                                    )}
+                                  </button>
+                                </th>
+                              );
+                            })}
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#1a1a1a] tabular-nums">
-                          {filteredProfileHoldings.slice(0, 250).map((row) => (
-                            <tr key={row.id} className="hover:bg-[#101010] transition-colors">
-                              <td className="py-1.5 px-2.5 max-w-[220px]">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openSecurityHoldingsFromTable({
-                                      ticker: row.ticker,
-                                      cusip: row.cusip,
-                                      issuerName: row.issuerName,
-                                    })
+                          {paginatedProfileHoldings.map((row) => {
+                            const genericEtfIssuers = new Set([
+                              'ISHARES TR',
+                              'SELECT SECTOR SPDR TR',
+                              'SPDR SERIES TRUST',
+                              'VANECK ETF TRUST',
+                            ]);
+                            const isGenericEtf = genericEtfIssuers.has(
+                              (row.issuerName || '').trim().toUpperCase()
+                            );
+                            const primaryLabel = row.ticker
+                              ? row.ticker
+                              : isGenericEtf && row.titleOfClass
+                              ? row.titleOfClass
+                              : row.issuerName;
+                            const secondaryLabel = row.ticker
+                              ? isGenericEtf && row.titleOfClass
+                                ? `${row.titleOfClass} · ${row.issuerName}`
+                                : row.issuerName
+                              : row.titleOfClass || '';
+                            const rowTooltip = `CUSIP: ${row.cusip}${
+                              row.titleOfClass ? ` · ${row.titleOfClass}` : ''
+                            }`;
+
+                            return (
+                              <tr key={row.id} className="hover:bg-[#101010] transition-colors">
+                                <td className="py-1.5 px-2.5 max-w-[260px]">
+                                  <button
+                                    type="button"
+                                    title={rowTooltip}
+                                    onClick={() =>
+                                      openSecurityHoldingsFromTable({
+                                        ticker: row.ticker,
+                                        cusip: row.cusip,
+                                        issuerName: row.issuerName,
+                                      })
+                                    }
+                                    className="text-left text-zinc-100 hover:text-[#ff9900] font-bold truncate block max-w-full cursor-pointer"
+                                  >
+                                    {primaryLabel}
+                                  </button>
+                                  {secondaryLabel && (
+                                    <span
+                                      className="text-[11px] text-zinc-400 truncate block max-w-full"
+                                      title={secondaryLabel}
+                                    >
+                                      {secondaryLabel}
+                                    </span>
+                                  )}
+                                </td>
+                                <td
+                                  className="py-1.5 px-2.5 text-right text-zinc-100"
+                                  title={
+                                    row.previousShares !== null
+                                      ? `prev ${row.previousShares.toLocaleString('en-US')}`
+                                      : undefined
                                   }
-                                  className="text-left text-zinc-100 hover:text-[#ff9900] font-bold truncate block max-w-full cursor-pointer"
                                 >
-                                  {row.issuerName}
-                                </button>
-                                <span className="text-xs text-zinc-300">
-                                  {row.cusip}
-                                  {row.titleOfClass ? ` · ${row.titleOfClass}` : ''}
-                                </span>
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right text-zinc-100">
-                                {row.shares.toLocaleString('en-US')}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right text-white font-bold">
-                                {formatCompactUsd(row.valueUsd)}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right text-zinc-300">
-                                {row.portfolioPct !== null ? `${row.portfolioPct.toFixed(2)}%` : '—'}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-right text-zinc-300">
-                                {row.previousShares !== null ? row.previousShares.toLocaleString('en-US') : '—'}
-                              </td>
-                              <td
-                                className={`py-1.5 px-2.5 text-right font-bold ${
-                                  row.shareChange === null
-                                    ? 'text-zinc-300'
-                                    : row.shareChange > 0
-                                    ? 'text-[#00ff00]'
-                                    : row.shareChange < 0
-                                    ? 'text-[#ff4444]'
-                                    : 'text-zinc-300'
-                                }`}
-                              >
-                                {formatCompactShares(row.shareChange, true)}
-                              </td>
-                              <td
-                                className={`py-1.5 px-2.5 text-right font-bold ${
-                                  row.percentChange === null
-                                    ? 'text-zinc-300'
-                                    : row.percentChange > 0
-                                    ? 'text-[#00ff00]'
-                                    : row.percentChange < 0
-                                    ? 'text-[#ff4444]'
-                                    : 'text-zinc-300'
-                                }`}
-                              >
-                                {row.status === 'NEW' ? 'NEW' : formatSignedPercent(row.percentChange)}
-                              </td>
-                              <td className="py-1.5 px-2.5 text-center">
-                                <span
-                                  className={`inline-block px-1.5 py-0.5 rounded border text-xs font-bold uppercase ${getStatusTextClass(
-                                    row.status
-                                  )}`}
+                                  {row.shares.toLocaleString('en-US')}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right text-white font-bold">
+                                  {formatCompactUsd(row.valueUsd)}
+                                </td>
+                                <td className="py-1.5 px-2.5 text-right text-zinc-300">
+                                  {row.portfolioPct !== null ? `${row.portfolioPct.toFixed(2)}%` : '—'}
+                                </td>
+                                <td
+                                  className={`py-1.5 px-2.5 text-right font-bold ${
+                                    row.shareChange === null
+                                      ? 'text-zinc-300'
+                                      : row.shareChange > 0
+                                      ? 'text-[#00ff00]'
+                                      : row.shareChange < 0
+                                      ? 'text-[#ff4444]'
+                                      : 'text-zinc-300'
+                                  }`}
                                 >
-                                  {formatStatusLabel(row.status)}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
+                                  <span>{formatCompactShares(row.shareChange, true)}</span>
+                                  {row.status === 'NEW' ? (
+                                    <span className="ml-1.5 px-1 py-0.5 rounded bg-[#00ff00]/15 border border-[#00ff00]/40 text-[#00ff00] text-[10px] font-bold uppercase">
+                                      NEW
+                                    </span>
+                                  ) : (
+                                    row.percentChange !== null && (
+                                      <span className="ml-1 text-[11px]">
+                                        ({formatSignedPercent(row.percentChange)})
+                                      </span>
+                                    )
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
+                    </div>
+
+                    {/* Pagination Controls */}
+                    <div className="border-t border-[#333] bg-[#0c0c0c] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0 select-none tabular-nums">
+                      <span className="text-zinc-300 font-bold uppercase">
+                        SHOWING{' '}
+                        {filteredProfileHoldings.length === 0
+                          ? '0'
+                          : `${(profileStartIdx + 1).toLocaleString()}–${profileEndIdx.toLocaleString()}`}{' '}
+                        OF {filteredProfileHoldings.length.toLocaleString()}
+                      </span>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label="Previous page"
+                          disabled={effectiveProfilePage <= 1}
+                          onClick={() => setProfilePage(Math.max(1, effectiveProfilePage - 1))}
+                          className={`px-2 py-0.5 rounded border font-bold uppercase transition-colors ${
+                            effectiveProfilePage <= 1
+                              ? 'bg-black border-[#262626] text-zinc-600 cursor-not-allowed'
+                              : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900] cursor-pointer'
+                          }`}
+                        >
+                          ← Previous
+                        </button>
+                        <span className="text-zinc-300 font-bold uppercase" aria-live="polite">
+                          PAGE {effectiveProfilePage} OF {profileTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Next page"
+                          disabled={effectiveProfilePage >= profileTotalPages}
+                          onClick={() =>
+                            setProfilePage(Math.min(profileTotalPages, effectiveProfilePage + 1))
+                          }
+                          className={`px-2 py-0.5 rounded border font-bold uppercase transition-colors ${
+                            effectiveProfilePage >= profileTotalPages
+                              ? 'bg-black border-[#262626] text-zinc-600 cursor-not-allowed'
+                              : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900] cursor-pointer'
+                          }`}
+                        >
+                          Next →
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
