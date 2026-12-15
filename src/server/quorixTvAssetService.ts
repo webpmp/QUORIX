@@ -245,11 +245,51 @@ const KNOWN_SINGLE_WORD_COMPANIES = new Set([
   'apple', 'amazon', 'meta', 'zoom', 'snap', 'target', 'block', 'ford', 'visa', 'mastercard',
   'boeing', 'lockheed', 'raytheon', 'northrop', 'qualcomm', 'arm', 'tsmc', 'asml', 'rivian',
   'lucid', 'gamestop', 'snowflake', 'crowdstrike', 'servicenow', 'workday', 'datadog',
-  'monday.com', 'sandisk', 'anthropic',
+  'monday.com', 'sandisk', 'anthropic', 'quantinuum',
+  // Tech / Software / AI / Cloud / Cybersecurity
+  'cloudflare', 'zscaler', 'okta', 'mongodb', 'twilio', 'hubspot', 'atlassian',
+  'autodesk', 'cadence', 'synopsys', 'intuit', 'fortinet', 'akamai', 'verisign',
+  'dropbox', 'asana', 'docusign', 'zoominfo', 'uipath', 'appian', 'guidewire',
+  'veeva', 'godaddy',
+  // Semiconductors & Quantum
+  'teradyne', 'marvell', 'skyworks', 'wolfspeed', 'infineon', 'renesas',
+  'globalfoundries', 'ambarella', 'synaptics', 'ionq', 'rigetti',
+  // Financial Services & Fintech
+  'jpmorgan', 'citigroup', 'blackrock', 'blackstone', 'sofi', 'chubb',
+  'aflac', 'metlife', 'prudential', 'barclays',
+  // Healthcare / Pharma / Biotech
+  'unitedhealth', 'astrazeneca', 'novartis', 'roche', 'sanofi', 'regeneron',
+  'biogen', 'illumina', 'biontech', 'alnylam', 'incyte', 'biomarin', 'sarepta',
+  'exelixis', 'dexcom', 'insulet', 'medtronic', 'stryker', 'danaher', 'bruker',
+  'humana', 'centene', 'molina', 'mckesson',
+  // Energy / Utilities / Materials
+  'conocophillips', 'halliburton', 'valero', 'occidental', 'enbridge', 'nextera',
+  'exelon', 'newmont', 'nucor', 'alcoa', 'linde', 'ecolab',
+  // Industrials / Aerospace & Defense / Auto
+  'caterpillar', 'deere', 'emerson', 'rockwell', 'fortive', 'paccar', 'cummins',
+  'trimble', 'xylem', 'pentair', 'textron', 'leidos', 'l3harris', 'transdigm',
+  'heico', 'howmet', 'stellantis', 'volkswagen', 'porsche', 'xpeng', 'polestar',
+  // Consumer / Retail / Food / Beverage
+  'pepsico', 'mondelez', 'conagra', 'kroger', 'albertsons', 'autozone', 'carmax',
+  'carvana', 'wayfair', 'etsy', 'chewy', 'lululemon', 'crocs', 'deckers',
+  // Telecom / Media / Entertainment / Travel
+  'comcast', 'verizon', 'nintendo', 'vodafone',
+  'roblox', 'draftkings', 'caesars', 'jetblue', 'ryanair',
 ]);
 
 const COMPANY_SEARCH_ALIASES: Record<string, string> = {
   google: 'Alphabet',
+  schwab: 'SCHW',
+  santander: 'Banco Santander',
+  cigna: 'The Cigna Group',
+  hershey: 'The Hershey Company',
+  mcdonalds: "McDonald's Corporation",
+  lufthansa: 'Deutsche Lufthansa',
+  schlumberger: 'SLB',
+  qorvo: 'QRVO',
+  onsemi: 'ON',
+  agilent: 'A',
+  roku: 'ROKU',
   'google llc': 'Alphabet',
   'google inc': 'Alphabet',
   spacex: 'Space Exploration Technologies',
@@ -526,7 +566,9 @@ export async function resolveEntityToInstrument(
   }
 
   try {
-    const queryTerm = COMPANY_SEARCH_ALIASES[lower] || trimmed;
+    const aliasTarget = COMPANY_SEARCH_ALIASES[lower];
+    const isAliasTicker = Boolean(aliasTarget && /^[A-Z]{1,5}$/.test(aliasTarget));
+    const queryTerm = aliasTarget || trimmed;
     const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
       queryTerm
     )}&quotesCount=5&newsCount=0`;
@@ -557,7 +599,13 @@ export async function resolveEntityToInstrument(
 
       const rawSym = (q.symbol || '').toUpperCase().trim();
       const sym = rawSym.replace(/-USD$/, '');
-      if (!sym || FALSE_POSITIVE_SYMBOLS.has(sym) || !/^[A-Z0-9-]{1,6}$/.test(sym)) {
+      if (
+        !sym ||
+        (!isAliasTicker && FALSE_POSITIVE_SYMBOLS.has(sym)) ||
+        (isAliasTicker && sym !== aliasTarget) ||
+        !/^[A-Z0-9-]{1,6}$/.test(sym) ||
+        /-P[A-Z]?$/i.test(sym)
+      ) {
         continue;
       }
 
@@ -585,8 +633,8 @@ export async function resolveEntityToInstrument(
       const startsWithCompany =
         startsWithWordRe.test(shortLower) || startsWithWordRe.test(longLower);
       const nameMatch =
-        searchTarget.length >= 4 &&
-        (startsWithCompany || Boolean(COMPANY_SEARCH_ALIASES[lower]));
+        Boolean(COMPANY_SEARCH_ALIASES[lower]) ||
+        (searchTarget.length >= 4 && startsWithCompany);
 
       if (!exactSym && !nameMatch) {
         continue;
@@ -613,6 +661,66 @@ export async function resolveEntityToInstrument(
       };
       resolutionCache.set(cacheKey, { asset, timestamp: now });
       return asset;
+    }
+
+    // Narrow direct-ticker fallback when Yahoo search misses an explicit ticker or verified ticker alias
+    const isExplicitTicker = method === 'explicit_ticker' && /^[A-Z]{1,5}$/.test(trimmed.toUpperCase());
+    if (isExplicitTicker || isAliasTicker) {
+      const fallbackSym = isAliasTicker ? aliasTarget! : trimmed.toUpperCase();
+      if (isAliasTicker || (!FALSE_POSITIVE_SYMBOLS.has(fallbackSym) && !STOP_WORDS.has(fallbackSym.toLowerCase()))) {
+        try {
+          const chartUrl = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+            fallbackSym
+          )}?range=1d&interval=1d`;
+          const chartRes = await fetch(chartUrl, {
+            headers: { 'User-Agent': 'Mozilla/5.0' },
+            signal: AbortSignal.timeout(5_000),
+          });
+          if (chartRes.ok) {
+            const chartData = (await chartRes.json()) as {
+              chart?: {
+                result?: Array<{
+                  meta?: {
+                    symbol?: string;
+                    instrumentType?: string;
+                    shortName?: string;
+                    longName?: string;
+                    regularMarketPrice?: number;
+                  };
+                }>;
+              };
+            };
+            const meta = chartData?.chart?.result?.[0]?.meta;
+            const metaSym = (meta?.symbol || '').toUpperCase().trim();
+            const metaType = (meta?.instrumentType || '').toUpperCase();
+            const metaName = (meta?.longName || meta?.shortName || '').trim();
+            const metaPrice = meta?.regularMarketPrice;
+            const isPreferredOrFund =
+              /\b(?:depo|depositary|preferred|pfd|etf|etn|fund|trust|mutual fund|index fund)\b/i.test(metaName);
+            if (
+              metaSym === fallbackSym &&
+              metaType === 'EQUITY' &&
+              metaName.length > 0 &&
+              typeof metaPrice === 'number' &&
+              Number.isFinite(metaPrice) &&
+              metaPrice > 0 &&
+              !isPreferredOrFund &&
+              !isPrivateCompanyInstrument(trimmed, fallbackSym, metaName)
+            ) {
+              const asset: IdentifiedAssetRaw = {
+                symbol: fallbackSym,
+                name: metaName,
+                category: 'STOCK',
+                relevance,
+              };
+              resolutionCache.set(cacheKey, { asset, timestamp: now });
+              return asset;
+            }
+          }
+        } catch {
+          // Ignore fallback network/parse errors and fall through to null
+        }
+      }
     }
 
     resolutionCache.set(cacheKey, { asset: null, timestamp: now });

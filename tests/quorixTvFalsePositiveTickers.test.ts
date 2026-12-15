@@ -4,6 +4,7 @@ import {
   filterIncidentalTranscriptEvidence,
   identifyAssetsFromMetadata,
   isPersonEntityInContext,
+  resolveEntityToInstrument,
   selectTranscriptAssetEvidence,
   stripPublisherBrandReferences,
   type EntityResolverFn,
@@ -191,6 +192,138 @@ async function run() {
   assert.ok(
     foxCorpOpsCands.some((c) => c.candidate === 'Fox Corporation' && c.method === 'company_name'),
     'Fox Corporation business operations discussion should remain eligible'
+  );
+
+  // 12. Quantinuum (QNT) recognition without transcript evidence & no false positive for generic quantum computing
+  const quantinuumTitleAssets = await identifyAssetsFromMetadata({
+    videoId: '-ENt4xzEYrc',
+    title: 'Quantinuum CEO Rajeeb Hazra on Monarch Quantum investment and cybersecurity',
+    channelTitle: '',
+    description: '',
+    tags: [],
+  });
+  assert.ok(
+    quantinuumTitleAssets.some((a) => a.symbol === 'QNT' && a.relevance === 'PRIMARY'),
+    'Quantinuum title should identify QNT as PRIMARY without transcript evidence'
+  );
+
+  const qntExplicitCands = extractCandidatesWithProvenance('Analysts initiate coverage on $QNT', 'title');
+  assert.ok(
+    qntExplicitCands.some((c) => c.candidate === 'QNT' && c.method === 'explicit_ticker'),
+    'Explicit QNT ticker symbol should be recognized'
+  );
+
+  const genericQuantumAssets = await identifyAssetsFromMetadata({
+    videoId: 'quantum-generic-1',
+    title: 'How Quantum Computing Works in 2026',
+    channelTitle: 'Science Channel',
+    description: 'An overview of qubits and quantum computing.',
+    tags: [],
+  });
+  assert.ok(
+    !genericQuantumAssets.some((a) => a.symbol === 'QNT'),
+    'Unrelated quantum computing video must not automatically identify QNT'
+  );
+
+  // 13. Cross-industry single-word company recognition without transcript evidence
+  const crossIndustryCases: Array<{ title: string; expectedSymbol: string }> = [
+    { title: 'Cloudflare Expands Zero Trust Network', expectedSymbol: 'NET' },
+    { title: 'Caterpillar Reports Strong Construction Demand', expectedSymbol: 'CAT' },
+    { title: 'UnitedHealth Group Updates Care Outlook', expectedSymbol: 'UNH' },
+    { title: 'JPMorgan Reports Strong Loan Growth', expectedSymbol: 'JPM' },
+    { title: 'ConocoPhillips Increases Permian Production', expectedSymbol: 'COP' },
+    { title: 'PepsiCo Launches New Beverage Lineup', expectedSymbol: 'PEP' },
+  ];
+  for (const tc of crossIndustryCases) {
+    const assets = await identifyAssetsFromMetadata({
+      videoId: `audit-${tc.expectedSymbol}`,
+      title: tc.title,
+      channelTitle: 'Market News',
+      description: '',
+      tags: [],
+    });
+    assert.ok(
+      assets.some((a) => a.symbol === tc.expectedSymbol && a.relevance === 'PRIMARY'),
+      `Expected ${tc.expectedSymbol} (PRIMARY) for title: ${tc.title}`
+    );
+  }
+
+  // 14. Generic industry terms & ambiguous words do not produce false-positive tickers
+  const genericIndustryAssets = await identifyAssetsFromMetadata({
+    videoId: 'generic-tech-1',
+    title: 'Artificial Intelligence and Cloud Computing Trends',
+    channelTitle: 'Tech Explained',
+    description: 'A look at semiconductors and cybersecurity.',
+    tags: [],
+  });
+  assert.equal(genericIndustryAssets.length, 0, 'Generic industry terms must not produce ticker matches');
+
+  const ambiguousWordsAssets = await identifyAssetsFromMetadata({
+    videoId: 'ambiguous-words-1',
+    title: 'Best Target Practice for Open Discussions',
+    channelTitle: 'General Channel',
+    description: '',
+    tags: [],
+  });
+  assert.equal(ambiguousWordsAssets.length, 0, 'Ambiguous common English words without context must not produce tickers');
+
+  // 15. Previously unresolved single-word companies now resolve via COMPANY_SEARCH_ALIASES
+  const aliasCases: Array<{ title: string; expectedSymbol: string }> = [
+    { title: 'Schwab Reports Strong Client Asset Growth', expectedSymbol: 'SCHW' },
+    { title: 'Cigna Expands Healthcare Services', expectedSymbol: 'CI' },
+    { title: 'Hershey Raises Cocoa Supply Outlook', expectedSymbol: 'HSY' },
+    { title: 'Schlumberger Expands Offshore Drilling Services', expectedSymbol: 'SLB' },
+  ];
+  for (const tc of aliasCases) {
+    const assets = await identifyAssetsFromMetadata({
+      videoId: `alias-${tc.expectedSymbol}`,
+      title: tc.title,
+      channelTitle: 'Market News',
+      description: '',
+      tags: [],
+    });
+    assert.ok(
+      assets.some((a) => a.symbol === tc.expectedSymbol && a.relevance === 'PRIMARY'),
+      `Expected ${tc.expectedSymbol} (PRIMARY) for title: ${tc.title}`
+    );
+  }
+
+  // 16. Direct-ticker fallback for recovered equities & rejection of invalid/preferred tickers
+  const fallbackAliasCases: Array<{ title: string; expectedSymbol: string }> = [
+    { title: 'Qorvo Expands RF Chip Production', expectedSymbol: 'QRVO' },
+    { title: 'Agilent Announces New Lab Diagnostics', expectedSymbol: 'A' },
+    { title: 'Roku Grows Streaming Ad Revenue', expectedSymbol: 'ROKU' },
+  ];
+  for (const tc of fallbackAliasCases) {
+    const assets = await identifyAssetsFromMetadata({
+      videoId: `fallback-${tc.expectedSymbol}`,
+      title: tc.title,
+      channelTitle: 'Market News',
+      description: '',
+      tags: [],
+    });
+    assert.ok(
+      assets.some((a) => a.symbol === tc.expectedSymbol && a.relevance === 'PRIMARY'),
+      `Expected ${tc.expectedSymbol} (PRIMARY) for title: ${tc.title}`
+    );
+  }
+
+  const invalidTicker = await resolveEntityToInstrument('ZZZZZZ', 'PRIMARY', 'explicit_ticker');
+  assert.equal(invalidTicker, null, 'Invalid ticker ZZZZZZ must be rejected');
+
+  const preferredShare = await resolveEntityToInstrument('ALL-PI', 'PRIMARY', 'explicit_ticker');
+  assert.equal(preferredShare, null, 'Preferred share ALL-PI must be rejected');
+
+  const genericLetterA = await identifyAssetsFromMetadata({
+    videoId: 'generic-letter-a',
+    title: 'A New Era for Global Markets',
+    channelTitle: 'Market News',
+    description: '',
+    tags: [],
+  });
+  assert.ok(
+    !genericLetterA.some((a) => a.symbol === 'A'),
+    'Generic title containing the letter A must not match Agilent (A)'
   );
 
   console.log('All QUORIX TV false-positive ticker tests passed.');
