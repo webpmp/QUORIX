@@ -69,6 +69,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const rowScrollRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const cardRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const prevScrolledVideoIdRef = useRef<string | null>(null);
+  const prevSelectedChannelIdRef = useRef<string | null | undefined>(undefined);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
@@ -206,6 +207,39 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [playingVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
+  useEffect(() => {
+    if (!playingVideoId || !selectedChannelId || prevSelectedChannelIdRef.current === selectedChannelId) return;
+
+    const container = scrollContainerRef.current;
+    const row = rowRefs.current.get(selectedChannelId);
+    if (!container || !row) return;
+
+    prevSelectedChannelIdRef.current = selectedChannelId;
+
+    const rafId = window.requestAnimationFrame(() => {
+      const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height ?? 0;
+      const containerRect = container.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      const targetTop = Math.max(
+        0,
+        container.scrollTop + (rowRect.top - containerRect.top) - headerHeight
+      );
+
+      if (Math.abs(targetTop - container.scrollTop) < 1) return;
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      container.scrollTo({
+        top: targetTop,
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    });
+
+    return () => window.cancelAnimationFrame(rafId);
+  }, [playingVideoId, selectedChannelId, channels]);
+
   if (loading && channels.length === 0) {
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center border border-[#222] rounded bg-[#070707] text-zinc-400 text-xs font-sans uppercase tracking-wider">
@@ -310,11 +344,9 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                     title={channel.name}
                     aria-label={channel.name}
                     className={`w-20 shrink-0 self-stretch px-1 py-1 border-r border-[#222] flex items-center justify-center ${
-                      isPlayingChannel
+                      isSelected
                         ? 'bg-[#0c1622]/80 border-l-2 border-l-[#38bdf8] text-white'
-                        : isSelected
-                          ? 'bg-[#070707] text-[#38bdf8]'
-                          : 'bg-[#070707] text-zinc-200'
+                        : 'bg-[#070707] text-zinc-200'
                     }`}
                   >
                     {channel.channelAvatarUrl ? (
