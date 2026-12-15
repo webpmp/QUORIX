@@ -1,5 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Skeleton } from './Skeleton';
+import StatStrip from './StatStrip';
+import DeltaCell from './DeltaCell';
+import SortableTh from './SortableTh';
+import InfoTip from './InfoTip';
 import {
   AlertCircle,
   ArrowLeft,
@@ -29,6 +33,7 @@ import {
   formatCompactUsd,
   formatIsoDateShort,
   formatQuarterLabel,
+  formatQuarterShort,
   formatSignedPercent,
 } from '../utils/institutionalActivity';
 
@@ -38,6 +43,10 @@ interface SectorRotationPanelProps {
   error: string | null;
   windowDays: number;
   onWindowDaysChange: (days: number) => void;
+  selectedPeriod?: SectorPerformancePeriod;
+  onSelectedPeriodChange?: (period: SectorPerformancePeriod) => void;
+  selectedSectorId?: string | null;
+  onSelectedSectorIdChange?: (id: string | null) => void;
   onRefresh: () => void;
   onInspectSecurity: (security: { ticker?: string | null; cusip?: string; issuerName?: string }) => void;
   onInspectInvestor: (cik: string) => void;
@@ -331,11 +340,13 @@ const SectorComparisonChart: React.FC<{
           )}
         </div>
         <span className="text-zinc-300 tabular-nums">
-          {activePoint.date} • {period} NORMALIZED (%)
+          NORMALIZED (%)
         </span>
       </div>
 
       <svg
+        role="img"
+        aria-label={`${sectorTicker} ${formatReturnCell(activePoint.sectorPct)} vs SPY ${formatReturnCell(activePoint.spyPct)} over ${period}, relative strength ${formatReturnCell(activePoint.sectorPct - activePoint.spyPct)}`}
         viewBox={`0 0 ${width} ${height}`}
         className="w-full h-[185px] select-none overflow-visible"
         onMouseLeave={() => setHoverIdx(null)}
@@ -366,7 +377,7 @@ const SectorComparisonChart: React.FC<{
                 y={y + 3}
                 textAnchor="end"
                 fill="#a1a1aa"
-                fontSize="9"
+                fontSize="12"
                 fontFamily="monospace"
               >
                 {tick > 0 ? `+${tick.toFixed(1)}%` : `${tick.toFixed(1)}%`}
@@ -430,7 +441,7 @@ const SectorComparisonChart: React.FC<{
         )}
 
         {/* X axis date labels */}
-        <text x={padLeft} y={height - 6} textAnchor="start" fill="#a1a1aa" fontSize="9" fontFamily="monospace">
+        <text x={padLeft} y={height - 6} textAnchor="start" fill="#a1a1aa" fontSize="12" fontFamily="monospace">
           {series[0].date}
         </text>
         <text
@@ -438,7 +449,7 @@ const SectorComparisonChart: React.FC<{
           y={height - 6}
           textAnchor="middle"
           fill="#a1a1aa"
-          fontSize="9"
+          fontSize="12"
           fontFamily="monospace"
         >
           {series[midIdx].date}
@@ -448,7 +459,7 @@ const SectorComparisonChart: React.FC<{
           y={height - 6}
           textAnchor="end"
           fill="#a1a1aa"
-          fontSize="9"
+          fontSize="12"
           fontFamily="monospace"
         >
           {series[series.length - 1].date}
@@ -464,16 +475,56 @@ export default function SectorRotationPanel({
   error,
   windowDays,
   onWindowDaysChange,
+  selectedPeriod: controlledPeriod,
+  onSelectedPeriodChange,
+  selectedSectorId: controlledSectorId,
+  onSelectedSectorIdChange,
   onRefresh,
   onInspectSecurity,
   onInspectInvestor,
   onSelectEtfTicker,
 }: SectorRotationPanelProps) {
-  const [selectedPeriod, setSelectedPeriod] = useState<SectorPerformancePeriod>('3M');
+  const [internalPeriod, setInternalPeriod] = useState<SectorPerformancePeriod>('3M');
+  const selectedPeriod = controlledPeriod ?? internalPeriod;
+  const setSelectedPeriod = useCallback(
+    (p: SectorPerformancePeriod) => {
+      if (onSelectedPeriodChange) {
+        onSelectedPeriodChange(p);
+      } else {
+        setInternalPeriod(p);
+      }
+    },
+    [onSelectedPeriodChange]
+  );
   const [sortField, setSortField] = useState<TableSortField>('relativeStrength');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-  const [selectedSectorId, setSelectedSectorId] = useState<SectorId | null>(null);
+  const [internalSectorId, setInternalSectorId] = useState<SectorId | null>(null);
+  const selectedSectorId = (controlledSectorId !== undefined ? controlledSectorId : internalSectorId) as SectorId | null;
+  const setSelectedSectorId = useCallback(
+    (id: SectorId | null) => {
+      if (onSelectedSectorIdChange) {
+        onSelectedSectorIdChange(id);
+      } else {
+        setInternalSectorId(id);
+      }
+    },
+    [onSelectedSectorIdChange]
+  );
   const [detailActivityTab, setDetailActivityTab] = useState<DetailActivityTab>('INCREASES');
+  const [detailSort, setDetailSort] = useState<{
+    key: 'manager' | 'security' | 'change' | 'value';
+    dir: 'asc' | 'desc';
+  }>({ key: 'value', dir: 'desc' });
+  const handleDetailSort = useCallback(
+    (key: 'manager' | 'security' | 'change' | 'value') => {
+      setDetailSort((prev) =>
+        prev.key === key
+          ? { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' }
+          : { key, dir: key === 'manager' || key === 'security' ? 'asc' : 'desc' }
+      );
+    },
+    []
+  );
 
   const handleSortClick = (field: TableSortField) => {
     if (sortField === field) {
@@ -633,47 +684,27 @@ export default function SectorRotationPanel({
         ? Math.max(0, Math.min(100, selectedSector.insider.buySellRatio * 100))
         : null;
 
-    return (
-      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-1 space-y-3">
-        {/* Detail Header Bar */}
-        <div className="bg-black border border-[#3a3a3a] rounded p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setSelectedSectorId(null)}
-              className="px-2.5 py-1 rounded bg-[#0c0c0c] border border-[#333] hover:border-[#ff9900] hover:text-[#ff9900] text-zinc-200 text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-            >
-              <ArrowLeft size={11} />
-              <span>BACK TO SECTOR ROTATION</span>
-            </button>
-            <div className="h-4 w-px bg-[#2a2a2a] hidden sm:block" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-extrabold text-white uppercase tracking-wide">
-                  {selectedSector.name}
-                </span>
-                <span className="px-1.5 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900]/50 text-[#ff9900] text-xs font-extrabold">
-                  {selectedSector.etfTicker}
-                </span>
-                <span className={`px-1.5 py-0.5 rounded border text-xs font-extrabold ${rotMeta.cls}`}>
-                  {rotMeta.label}
-                </span>
-                {selectedSector.market.relativeStrengthRank[selectedPeriod] !== null && (
-                  <span className="text-xs text-zinc-300 font-bold">
-                    RS RANK #{selectedSector.market.relativeStrengthRank[selectedPeriod]}/11
-                  </span>
-                )}
-              </div>
-              <div className="text-xs text-zinc-300 mt-0.5">
-                {selectedSector.etfName} • LAST: {formatPrice(selectedSector.market.latestPrice)}
-                {selectedSector.market.latestDate ? ` (${selectedSector.market.latestDate})` : ''}
-              </div>
-            </div>
-          </div>
+    const prevQShort = formatQuarterShort(data.institutionalMeta.previousPeriod || '');
+    const currQShort = formatQuarterShort(data.institutionalMeta.reportingPeriod || '');
+    const quarterTransition = (() => {
+      const [pq, py] = prevQShort.split(' ');
+      const [cq, cy] = currQShort.split(' ');
+      if (pq && py && cq && cy && py === cy) return `${pq}→${cq}`;
+      return `${prevQShort}→${currQShort}`;
+    })();
 
-          {/* Period Switcher in Detail View */}
-          <div className="flex items-center gap-1.5 shrink-0 select-none">
-            <span className="text-xs text-zinc-300 font-bold uppercase">LOOKBACK:</span>
+    const asOfDate = data.benchmark.latestDate;
+    const displayedInsiderUntil =
+      selectedSector.insider.until && asOfDate && selectedSector.insider.until > asOfDate
+        ? asOfDate
+        : selectedSector.insider.until;
+
+    return (
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden space-y-2.5">
+        {/* Fixed Detail Toolbar */}
+        <div className="bg-black border border-[#3a3a3a] rounded px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shrink-0 select-none">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-300 font-bold uppercase">RETURN</span>
             {PERIODS.map((p) => (
               <button
                 key={p}
@@ -689,11 +720,21 @@ export default function SectorRotationPanel({
               </button>
             ))}
           </div>
+
+          <span
+            className="text-xs text-zinc-400 font-bold uppercase tabular-nums ml-auto"
+            title={`${formatQuarterLabel(data.institutionalMeta.previousPeriod || '')} → ${formatQuarterLabel(data.institutionalMeta.reportingPeriod || '')} · Insider window ${selectedSector.insider.since || '—'} → ${displayedInsiderUntil || '—'} · ${data.institutionalMeta.managersAnalyzed} cohort managers`}
+          >
+            {quarterTransition} · INSIDER {windowDays}D · {data.institutionalMeta.managersAnalyzed} MGRS
+          </span>
         </div>
 
+        {/* Scrolling Detail Content */}
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none pr-1 space-y-3">
+
         {/* Row 1: Historical ETF vs SPY Chart + Multi-Period Performance Table */}
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-3">
-          <div className="xl:col-span-7">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+          <div>
             <SectorComparisonChart
               sectorTicker={selectedSector.etfTicker}
               sectorBars={selectedSector.market.history}
@@ -703,7 +744,7 @@ export default function SectorRotationPanel({
             />
           </div>
 
-          <div className="xl:col-span-5 bg-black border border-[#3a3a3a] rounded p-3 flex flex-col justify-between">
+          <div className="bg-black border border-[#3a3a3a] rounded p-3 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
@@ -765,37 +806,21 @@ export default function SectorRotationPanel({
               </div>
             </div>
 
-            {activePeriodPoint?.startDate && activePeriodPoint?.endDate && (
-              <div className="mt-2 pt-2 border-t border-[#2e2e2e] text-xs text-zinc-300 flex items-center justify-between">
-                <span>
-                  {selectedPeriod} WINDOW: {activePeriodPoint.startDate} → {activePeriodPoint.endDate}
-                </span>
-                <span className="tabular-nums">
-                  {formatPrice(activePeriodPoint.startPrice)} → {formatPrice(activePeriodPoint.endPrice)}
-                </span>
-              </div>
-            )}
           </div>
         </div>
 
         {/* Row 2: Institutional Positioning (13F) & Insider Activity (Form 4) — Strictly Separated */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          {/* Institutional 13F Card */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2.5">
-            <div className="flex items-start justify-between gap-2 border-b border-[#2e2e2e] pb-2">
-              <div>
-                <div className="flex items-center gap-1.5 text-[#ff9900] text-xs font-bold uppercase tracking-wider">
-                  <Building2 size={12} />
-                  <span>INSTITUTIONAL POSITIONING (FORM 13F)</span>
-                </div>
-                <div className="text-xs text-zinc-300 mt-0.5">
-                  DELAYED QUARTERLY 13F FILINGS • NOT REAL-TIME FLOWS
-                  {selectedSector.institutional.previousPeriod && selectedSector.institutional.reportingPeriod
-                    ? ` • ${formatQuarterLabel(selectedSector.institutional.previousPeriod)} → ${formatQuarterLabel(
-                        selectedSector.institutional.reportingPeriod
-                      )}`
-                    : ''}
-                </div>
+          {/* Institutional 13F Panel */}
+          <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 border-b border-[#2e2e2e] pb-2">
+              <div className="flex items-center gap-1.5 text-[#3498db] text-xs font-bold uppercase tracking-wider">
+                <Building2 size={12} />
+                <span>13F POSITIONING</span>
+                <InfoTip
+                  label="13F Positioning Disclaimer"
+                  text="DELAYED QUARTERLY 13F FILINGS • NOT REAL-TIME FLOWS"
+                />
               </div>
               <span className={`px-2 py-0.5 rounded border text-xs font-extrabold shrink-0 ${instMeta.cls}`}>
                 {instMeta.label}
@@ -803,95 +828,80 @@ export default function SectorRotationPanel({
             </div>
 
             {!selectedSector.institutional.available ? (
-              <div className="py-4 text-xs text-zinc-300">
+              <div className="py-2 text-xs text-zinc-300">
                 {data.institutionalMeta.error ||
                   'Institutional Form 13F positioning data is currently unavailable.'}
               </div>
             ) : selectedSector.institutional.classifiedSecuritiesCount === 0 ? (
-              <div className="py-4 text-xs text-zinc-300">
+              <div className="py-2 text-xs text-zinc-300">
                 No classified securities in the current comparable 13F manager cohort mapped to {selectedSector.name}.
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 tabular-nums">
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">MANAGERS INC / DEC</div>
-                  <div className="text-xs font-bold mt-0.5">
-                    <span className="text-[#00ff00]">↑{selectedSector.institutional.managersIncreasing}</span>
-                    <span className="text-zinc-300 mx-1">/</span>
-                    <span className="text-[#ff4444]">↓{selectedSector.institutional.managersDecreasing}</span>
-                  </div>
-                  <div className="text-xs text-zinc-300">
-                    {selectedSector.institutional.activeManagersCount} active of{' '}
-                    {selectedSector.institutional.comparableManagersTotal} cohort
-                  </div>
-                </div>
-
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">NET SHARE CHANGE</div>
-                  <div
-                    className={`text-xs font-bold mt-0.5 ${
+              <StatStrip
+                items={[
+                  {
+                    label: 'Q/Q MOVERS',
+                    value: (
+                      <span>
+                        <span className="text-[#00ff00]">↑{selectedSector.institutional.managersIncreasing}</span>
+                        <span className="text-zinc-400 mx-0.5">/</span>
+                        <span className="text-[#ff4444]">↓{selectedSector.institutional.managersDecreasing}</span>
+                      </span>
+                    ),
+                    title: `${selectedSector.institutional.activeManagersCount} active of ${selectedSector.institutional.comparableManagersTotal} cohort (Q/Q movers includes exited managers with 0 current shares)`,
+                  },
+                  {
+                    label: 'NET SHARES',
+                    value: formatCompactShares(selectedSector.institutional.netShareChange, true),
+                    delta: (
+                      <span className="text-zinc-300">
+                        ({formatSignedPercent(selectedSector.institutional.netPercentChange)})
+                      </span>
+                    ),
+                    tone:
                       selectedSector.institutional.netShareChange > 0
-                        ? 'text-[#00ff00]'
+                        ? 'positive'
                         : selectedSector.institutional.netShareChange < 0
-                        ? 'text-[#ff4444]'
-                        : 'text-zinc-300'
-                    }`}
-                  >
-                    {formatCompactShares(selectedSector.institutional.netShareChange, true)}
-                  </div>
-                  <div className="text-xs text-zinc-300">
-                    {formatSignedPercent(selectedSector.institutional.netPercentChange)} vs prior qtr
-                  </div>
-                </div>
-
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">REPORTED VALUE</div>
-                  <div className="text-xs font-bold text-white mt-0.5">
-                    {formatCompactUsd(selectedSector.institutional.aggregateValueUsd)}
-                  </div>
-                  <div className="text-xs text-zinc-300">
-                    {selectedSector.institutional.classifiedSecuritiesCount} classified securities
-                  </div>
-                </div>
-
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">NEW POSITIONS</div>
-                  <div className="text-xs font-bold text-[#00ff00] mt-0.5">
-                    {selectedSector.institutional.newPositions}
-                  </div>
-                </div>
-
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">EXITED POSITIONS</div>
-                  <div className="text-xs font-bold text-[#ff4444] mt-0.5">
-                    {selectedSector.institutional.exitedPositions}
-                  </div>
-                </div>
-
-                <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                  <div className="text-xs text-zinc-300 uppercase">VALUE CHANGE</div>
-                  <div className={`text-xs font-bold mt-0.5 ${getReturnColorClass(selectedSector.institutional.valueChangePct)}`}>
-                    {formatSignedPercent(selectedSector.institutional.valueChangePct)}
-                  </div>
-                </div>
-              </div>
+                        ? 'negative'
+                        : 'neutral',
+                  },
+                  {
+                    label: 'VALUE',
+                    value: formatCompactUsd(selectedSector.institutional.aggregateValueUsd),
+                    title: `${selectedSector.institutional.classifiedSecuritiesCount} classified securities`,
+                  },
+                  {
+                    label: 'NEW',
+                    value: selectedSector.institutional.newPositions,
+                    tone: 'positive',
+                    onClick: () => setDetailActivityTab('NEW'),
+                    title: 'Filter 13F activity to new positions',
+                  },
+                  {
+                    label: 'EXITED',
+                    value: selectedSector.institutional.exitedPositions,
+                    tone: 'negative',
+                    onClick: () => setDetailActivityTab('EXITS'),
+                    title: 'Filter 13F activity to exited positions',
+                  },
+                ]}
+              />
             )}
           </div>
 
-          {/* Insider Form 4 Card (Strictly Separate) */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2.5">
-            <div className="flex items-start justify-between gap-2 border-b border-[#2e2e2e] pb-2">
-              <div>
-                <div className="flex items-center gap-1.5 text-[#3498db] text-xs font-bold uppercase tracking-wider">
-                  <Users size={12} />
-                  <span>INSIDER SENTIMENT (FORM 4 — SEPARATE FROM 13F)</span>
-                </div>
-                <div className="text-xs text-zinc-300 mt-0.5">
-                  TRAILING {selectedSector.insider.windowDays}D OPEN-MARKET FORM 4 FILINGS
-                  {selectedSector.insider.since && selectedSector.insider.until
-                    ? ` • ${selectedSector.insider.since} → ${selectedSector.insider.until}`
-                    : ''}
-                </div>
+          {/* Insider Form 4 Panel (Strictly Separate) */}
+          <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 border-b border-[#2e2e2e] pb-2">
+              <div className="flex items-center gap-1.5 text-emerald-400 text-xs font-bold uppercase tracking-wider">
+                <Users size={12} />
+                <span>INSIDER (FORM 4)</span>
+                <InfoTip
+                  label="Insider Form 4 Disclaimer"
+                  text={`SEPARATE FROM 13F • ${
+                    selectedSector.insider.unavailableReason ||
+                    `Aggregated from 3spread Form 4 filings across ${selectedSector.insider.sicCodesWithActivity}/${selectedSector.insider.sicCodesQueried.length} representative SIC codes (${selectedSector.insider.sicCodesQueried.join(', ')})`
+                  } • ${selectedSector.insider.sicCodesWithActivity}/${selectedSector.insider.sicCodesQueried.length} SICs active`}
+                />
               </div>
               <span className={`px-2 py-0.5 rounded border text-xs font-extrabold shrink-0 ${insMeta.cls}`}>
                 {insMeta.label}
@@ -899,56 +909,44 @@ export default function SectorRotationPanel({
             </div>
 
             {!selectedSector.insider.available ? (
-              <div className="py-4 text-xs text-zinc-300 leading-relaxed">
+              <div className="py-2 text-xs text-zinc-300 leading-relaxed">
                 {selectedSector.insider.unavailableReason ||
                   'No qualifying Form 4 open-market insider transactions available for this sector.'}
               </div>
             ) : (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-3 gap-2 tabular-nums">
-                  <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                    <div className="text-xs text-zinc-300 uppercase">INSIDER BUYING</div>
-                    <div className="text-xs font-bold text-[#00ff00] mt-0.5">
-                      {formatCompactUsd(selectedSector.insider.buysDollars)}
-                    </div>
-                    <div className="text-xs text-zinc-300 whitespace-nowrap">
-                      {selectedSector.insider.buysCount ?? 0} tx
-                    </div>
-                  </div>
-                  <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                    <div className="text-xs text-zinc-300 uppercase">INSIDER SELLING</div>
-                    <div className="text-xs font-bold text-[#ff4444] mt-0.5">
-                      {formatCompactUsd(selectedSector.insider.sellsDollars)}
-                    </div>
-                    <div className="text-xs text-zinc-300 whitespace-nowrap">
-                      {selectedSector.insider.sellsCount ?? 0} tx
-                    </div>
-                  </div>
-                  <div className="bg-[#080808] border border-[#1d1d1d] rounded p-2">
-                    <div className="text-xs text-zinc-300 uppercase">BUY $ SHARE</div>
-                    <div className="text-xs font-bold text-white mt-0.5">
-                      {insiderBuyPct !== null ? `${insiderBuyPct.toFixed(1)}%` : '—'}
-                    </div>
-                    <div className="text-xs text-zinc-300">
-                      {selectedSector.insider.sicCodesWithActivity}/{selectedSector.insider.sicCodesQueried.length} SICs active
-                    </div>
-                  </div>
-                </div>
+              <div className="space-y-2">
+                <StatStrip
+                  items={[
+                    {
+                      label: 'BUYING',
+                      value: formatCompactUsd(selectedSector.insider.buysDollars),
+                      delta: <span className="text-zinc-300">({selectedSector.insider.buysCount ?? 0} tx)</span>,
+                      tone: 'positive',
+                    },
+                    {
+                      label: 'SELLING',
+                      value: formatCompactUsd(selectedSector.insider.sellsDollars),
+                      delta: <span className="text-zinc-300">({selectedSector.insider.sellsCount ?? 0} tx)</span>,
+                      tone: 'negative',
+                    },
+                    {
+                      label: 'BUY SHARE',
+                      value: insiderBuyPct !== null ? `${insiderBuyPct.toFixed(1)}%` : '—',
+                      title: `${selectedSector.insider.sicCodesWithActivity}/${selectedSector.insider.sicCodesQueried.length} SICs active`,
+                    },
+                  ]}
+                />
 
                 {insiderBuyPct !== null && (
-                  <div className="space-y-1">
-                    <div className="h-1.5 w-full rounded bg-[#ff4444]/35 overflow-hidden flex">
-                      <div
-                        className="h-full bg-[#00ff00]"
-                        style={{ width: `${insiderBuyPct.toFixed(1)}%` }}
-                      />
-                    </div>
-                    <div className="text-xs text-zinc-300 leading-relaxed">
-                      {selectedSector.insider.unavailableReason ||
-                        `Aggregated from 3spread Form 4 filings across ${selectedSector.insider.sicCodesWithActivity}/${selectedSector.insider.sicCodesQueried.length} representative SIC codes (${selectedSector.insider.sicCodesQueried.join(
-                          ', '
-                        )}).`}
-                    </div>
+                  <div
+                    role="img"
+                    aria-label={`${insiderBuyPct.toFixed(1)}% of insider dollar volume was buying`}
+                    className="h-1.5 w-full rounded bg-[#ff4444]/35 overflow-hidden flex"
+                  >
+                    <div
+                      className="h-full bg-[#00ff00]"
+                      style={{ width: `${insiderBuyPct.toFixed(1)}%` }}
+                    />
                   </div>
                 )}
               </div>
@@ -960,46 +958,50 @@ export default function SectorRotationPanel({
         <div className="bg-black border border-[#3a3a3a] rounded overflow-hidden">
           <div className="px-3 py-2 bg-[#0a0a0a] border-b border-[#3a3a3a] flex flex-wrap items-center justify-between gap-2">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
-              {selectedSector.name.toUpperCase()} — INSTITUTIONAL 13F ACTIVITY DRILL-DOWN
+              13F ACTIVITY
             </span>
             <div className="flex flex-wrap items-center gap-1">
               {(
                 [
                   {
                     id: 'INCREASES',
-                    label: `LARGEST INCREASES (${selectedSector.institutional.largestIncreases.length})`,
+                    label: `INCREASES ${selectedSector.institutional.largestIncreases.length}`,
                   },
                   {
                     id: 'DECREASES',
-                    label: `LARGEST DECREASES (${selectedSector.institutional.largestDecreases.length})`,
+                    label: `DECREASES ${selectedSector.institutional.largestDecreases.length}`,
                   },
                   {
                     id: 'NEW',
-                    label: `NEW POSITIONS (${selectedSector.institutional.recentNewPositions.length})`,
+                    label: `NEW ${selectedSector.institutional.recentNewPositions.length}`,
                   },
                   {
                     id: 'EXITS',
-                    label: `EXITS (${selectedSector.institutional.recentExits.length})`,
+                    label: `EXITS ${selectedSector.institutional.recentExits.length}`,
                   },
                   {
                     id: 'HOLDINGS',
-                    label: `TOP SECURITIES (${selectedSector.institutional.topSecurities.length})`,
+                    label: `TOP ${selectedSector.institutional.topSecurities.length}`,
                   },
                 ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setDetailActivityTab(tab.id)}
-                  className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
-                    detailActivityTab === tab.id
-                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                      : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                </button>
-              ))}
+              ).map((tab) => {
+                const isActive = detailActivityTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setDetailActivityTab(tab.id)}
+                    className={`px-2 py-0.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                      isActive
+                        ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                        : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -1079,99 +1081,119 @@ export default function SectorRotationPanel({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs tabular-nums">
-                <thead>
-                  <tr className="bg-[#080808] border-b border-[#3a3a3a] text-xs text-zinc-300 uppercase">
-                    <th className="py-2 px-3">INSTITUTIONAL MANAGER</th>
-                    <th className="py-2 px-2.5">SECURITY</th>
-                    <th className="py-2 px-2.5 text-right">SHARE CHANGE</th>
-                    <th className="py-2 px-2.5 text-right">% CHANGE</th>
-                    <th className="py-2 px-2.5 text-right">VALUE</th>
-                    <th className="py-2 px-3 text-right">PERIOD / FILED</th>
+                <thead className="sticky top-0 z-10 bg-[#080808]">
+                  <tr className="border-b border-[#3a3a3a] text-xs text-zinc-300 uppercase">
+                    <SortableTh label="MANAGER" sortKey="manager" currentSort={detailSort} onSort={handleDetailSort} />
+                    <SortableTh label="SECURITY" sortKey="security" currentSort={detailSort} onSort={handleDetailSort} />
+                    <SortableTh label="CHANGE" sortKey="change" align="right" currentSort={detailSort} onSort={handleDetailSort} />
+                    <SortableTh label="VALUE" sortKey="value" align="right" currentSort={detailSort} onSort={handleDetailSort} />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#161616]">
-                  {activeChangesRows.map((row) => {
-                    const safeUrl = getSafeExternalUrl(row.sourceUrl);
-                    return (
-                      <tr key={row.id} className="hover:bg-[#0d0d0d]">
-                        <td className="py-2 px-3">
-                          <button
-                            type="button"
-                            onClick={() => onInspectInvestor(row.managerCik)}
-                            className="text-left font-bold text-[#3498db] hover:underline cursor-pointer"
-                          >
-                            {row.managerName}
-                          </button>
-                          <div className="text-xs text-zinc-300 flex items-center gap-1.5">
-                            <span>CIK {row.managerCik}</span>
-                            {safeUrl && (
-                              <a
-                                href={safeUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-zinc-300 hover:text-[#ff9900] inline-flex items-center gap-0.5"
+                  {(() => {
+                    const mgrCounts = new Map<string, number>();
+                    for (const r of activeChangesRows) {
+                      mgrCounts.set(r.managerCik, (mgrCounts.get(r.managerCik) || 0) + 1);
+                    }
+                    const dir = detailSort.dir === 'asc' ? 1 : -1;
+                    const sorted = [...activeChangesRows].sort((a, b) => {
+                      switch (detailSort.key) {
+                        case 'manager':
+                          return a.managerName.localeCompare(b.managerName) * dir;
+                        case 'security':
+                          return (a.ticker || a.issuerName).localeCompare(b.ticker || b.issuerName) * dir;
+                        case 'change':
+                          return (a.shareChange - b.shareChange) * dir;
+                        case 'value':
+                        default:
+                          return ((a.currentValueUsd || a.previousValueUsd) - (b.currentValueUsd || b.previousValueUsd)) * dir;
+                      }
+                    });
+                    return sorted.map((row) => {
+                      const safeUrl = getSafeExternalUrl(row.sourceUrl);
+                      const count = mgrCounts.get(row.managerCik) || 1;
+                      const filedText = row.filingDate ? `FILED ${formatIsoDateShort(row.filingDate)}` : '';
+                      return (
+                        <tr
+                          key={row.id}
+                          className="hover:bg-[#0d0d0d]"
+                          title={filedText ? `${row.previousPeriod} → ${row.currentPeriod} · ${filedText}` : `${row.previousPeriod} → ${row.currentPeriod}`}
+                        >
+                          <td className="py-2 px-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onInspectInvestor(row.managerCik)}
+                                className="text-left font-bold text-[#3498db] hover:underline cursor-pointer"
                               >
-                                <span>EDGAR</span>
-                                <ExternalLink size={8} />
-                              </a>
-                            )}
-                          </div>
-                        </td>
-                        <td className="py-2 px-2.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              onInspectSecurity({
-                                ticker: row.ticker,
-                                cusip: row.cusip,
-                                issuerName: row.issuerName,
-                              })
-                            }
-                            className="text-left group cursor-pointer"
+                                {row.managerName}
+                              </button>
+                              {count > 1 && (
+                                <span className="px-1 py-0.5 rounded bg-[#1a1a1a] border border-[#333] text-zinc-300 text-xs font-bold">
+                                  ×{count}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-zinc-400 flex items-center gap-1.5">
+                              <span>CIK {row.managerCik}</span>
+                              {safeUrl && (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="text-zinc-300 hover:text-[#ff9900] inline-flex items-center gap-0.5"
+                                >
+                                  <span>EDGAR</span>
+                                  <ExternalLink size={8} />
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-2 px-2.5">
+                            <button
+                              type="button"
+                              title={`CUSIP: ${row.cusip}`}
+                              onClick={() =>
+                                onInspectSecurity({
+                                  ticker: row.ticker,
+                                  cusip: row.cusip,
+                                  issuerName: row.issuerName,
+                                })
+                              }
+                              className="text-left group cursor-pointer"
+                            >
+                              <span className="font-bold text-white group-hover:text-[#ff9900]">
+                                {row.ticker ? `${row.ticker} — ` : ''}
+                                {row.issuerName}
+                              </span>
+                            </button>
+                          </td>
+                          <DeltaCell
+                            shares={row.shareChange}
+                            percent={row.percentChange}
+                            isNew={row.category === 'NEW'}
+                            isExit={row.category === 'EXITED'}
+                          />
+                          <td
+                            className="py-2 px-2.5 text-right text-white font-bold whitespace-nowrap"
+                            title={detailActivityTab === 'EXITS' ? 'Prior-period value (current shares are zero)' : undefined}
                           >
-                            <span className="font-bold text-white group-hover:text-[#ff9900]">
-                              {row.ticker ? `${row.ticker} — ` : ''}
-                              {row.issuerName}
-                            </span>
-                            <span className="block text-xs text-zinc-300">CUSIP: {row.cusip}</span>
-                          </button>
-                        </td>
-                        <td
-                          className={`py-2 px-2.5 text-right font-bold ${
-                            row.shareChange >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'
-                          }`}
-                        >
-                          {formatCompactShares(row.shareChange, true)}
-                        </td>
-                        <td
-                          className={`py-2 px-2.5 text-right font-bold ${
-                            row.category === 'NEW'
-                              ? 'text-[#00ff00]'
-                              : getReturnColorClass(row.percentChange)
-                          }`}
-                        >
-                          {row.category === 'NEW' ? 'NEW' : formatSignedPercent(row.percentChange)}
-                        </td>
-                        <td className="py-2 px-2.5 text-right text-white font-bold">
-                          {formatCompactUsd(row.currentValueUsd || row.previousValueUsd)}
-                        </td>
-                        <td className="py-2 px-3 text-right text-xs text-zinc-300 whitespace-nowrap">
-                          <div>
-                            {row.previousPeriod} → {row.currentPeriod}
-                          </div>
-                          <div className="text-xs text-zinc-300">
-                            {row.filingDate ? `FILED ${formatIsoDateShort(row.filingDate)}` : '—'}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                            {formatCompactUsd(row.currentValueUsd || row.previousValueUsd)}
+                            {detailActivityTab === 'EXITS' && (
+                              <span className="ml-1 text-zinc-400 text-xs font-normal">(prev)</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
                 </tbody>
               </table>
             </div>
           )}
         </div>
       </div>
+    </div>
     );
   }
 
@@ -1180,66 +1202,183 @@ export default function SectorRotationPanel({
   // =========================================================================
   const cov = data.institutionalMeta.coverage;
 
+  const prevQShort = formatQuarterShort(data.institutionalMeta.previousPeriod || '');
+  const currQShort = formatQuarterShort(data.institutionalMeta.reportingPeriod || '');
+  const quarterTransition = (() => {
+    const [pq, py] = prevQShort.split(' ');
+    const [cq, cy] = currQShort.split(' ');
+    if (pq && py && cq && cy && py === cy) {
+      return `${pq}→${cq}`;
+    }
+    return `${prevQShort}→${currQShort}`;
+  })();
+
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-3">
-      {/* Controls & Benchmark Status Bar */}
-      <div className="bg-black border border-[#3a3a3a] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-2.5 select-none">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-300 font-bold uppercase">RETURN PERIOD:</span>
-            <div className="flex items-center gap-1">
-              {PERIODS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setSelectedPeriod(p)}
-                  className={`px-2 py-0.5 rounded text-xs font-extrabold border transition-colors cursor-pointer ${
-                    selectedPeriod === p
-                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                      : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
-                  }`}
-                >
-                  {p}
-                </button>
-              ))}
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden space-y-2.5">
+      {/* Merged Controls Toolbar & Summary Strip */}
+      <div className="bg-black border border-[#3a3a3a] rounded shrink-0 select-none">
+        <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-zinc-300 font-bold uppercase">RETURN</span>
+              <div className="flex items-center gap-1">
+                {PERIODS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setSelectedPeriod(p)}
+                    className={`px-2 py-0.5 rounded text-xs font-extrabold border transition-colors cursor-pointer ${
+                      selectedPeriod === p
+                        ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                        : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <span className="text-zinc-800 hidden sm:inline">|</span>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-zinc-300 font-bold uppercase">INSIDER</span>
+              <div className="flex items-center gap-1">
+                {INSIDER_WINDOWS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => onWindowDaysChange(d)}
+                    className={`px-2 py-0.5 rounded text-xs font-bold border transition-colors cursor-pointer ${
+                      windowDays === d
+                        ? 'bg-[#3498db]/15 border-[#3498db] text-[#3498db]'
+                        : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    {d}D
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <span className="text-zinc-800 hidden sm:inline">|</span>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-300 font-bold uppercase">INSIDER WINDOW:</span>
-            <div className="flex items-center gap-1">
-              {INSIDER_WINDOWS.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => onWindowDaysChange(d)}
-                  className={`px-2 py-0.5 rounded text-xs font-bold border transition-colors cursor-pointer ${
-                    windowDays === d
-                      ? 'bg-[#3498db]/15 border-[#3498db] text-[#3498db]'
-                      : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
-                  }`}
-                >
-                  {d}D
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Benchmark Readout */}
-        <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-          <span className="text-zinc-300 uppercase font-bold">BENCHMARK:</span>
-          <span className="text-white font-extrabold">{data.benchmark.ticker}</span>
-          <span className="text-zinc-300">{formatPrice(data.benchmark.latestPrice)}</span>
-          <span className={`font-bold ${getReturnColorClass(benchmarkReturn)}`}>
-            ({selectedPeriod}: {formatReturnCell(benchmarkReturn)})
-          </span>
-          {data.benchmark.latestDate && (
-            <span className="text-zinc-300">AS OF {data.benchmark.latestDate}</span>
+          {data.institutionalMeta.available && (
+            <span
+              className="text-xs text-zinc-400 font-bold uppercase tabular-nums ml-auto"
+              title={`${formatQuarterLabel(data.institutionalMeta.previousPeriod || '')} → ${formatQuarterLabel(data.institutionalMeta.reportingPeriod || '')} · ${cov.classifiedSecuritiesCount} / ${cov.totalSecuritiesInCohort} securities · ${cov.classifiedValuePct !== null ? `${cov.classifiedValuePct.toFixed(1)}%` : '—'} of cohort USD · Excluded broad ETFs/funds: ${cov.unclassifiedFundOrEtfCount} · Unmapped: ${cov.unclassifiedUnknownCount}`}
+            >
+              {data.institutionalMeta.managersAnalyzed} MGRS · {quarterTransition} ·{' '}
+              {cov.classifiedValuePct !== null ? `${Math.round(cov.classifiedValuePct)}%` : '—'} CLASSIFIED
+            </span>
           )}
         </div>
+
+        {/* Summary Strip Row */}
+        {activeOverview && (
+          <div className="border-t border-[#2e2e2e] px-3 py-1.5 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs tabular-nums">
+            {/* Strongest */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-zinc-400 font-bold uppercase">STRONGEST</span>
+              {activeOverview.strongestSector ? (
+                <button
+                  type="button"
+                  onClick={() => openSectorDetail(activeOverview.strongestSector!.id)}
+                  className="inline-flex items-center gap-1.5 hover:text-[#ff9900] cursor-pointer"
+                >
+                  <span className="text-white font-bold">{activeOverview.strongestSector.name}</span>
+                  <span className="text-[#ff9900] font-extrabold">{activeOverview.strongestSector.etfTicker}</span>
+                  <span className={`font-bold ${getReturnColorClass(activeOverview.strongestSector.returnPct)}`}>
+                    {formatReturnCell(activeOverview.strongestSector.returnPct)}
+                  </span>
+                </button>
+              ) : (
+                <span className="text-zinc-400">Unavailable</span>
+              )}
+            </div>
+
+            {/* Weakest */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-zinc-400 font-bold uppercase">WEAKEST</span>
+              {activeOverview.weakestSector ? (
+                <button
+                  type="button"
+                  onClick={() => openSectorDetail(activeOverview.weakestSector!.id)}
+                  className="inline-flex items-center gap-1.5 hover:text-[#ff9900] cursor-pointer"
+                >
+                  <span className="text-white font-bold">{activeOverview.weakestSector.name}</span>
+                  <span className="text-[#ff9900] font-extrabold">{activeOverview.weakestSector.etfTicker}</span>
+                  <span className={`font-bold ${getReturnColorClass(activeOverview.weakestSector.returnPct)}`}>
+                    {formatReturnCell(activeOverview.weakestSector.returnPct)}
+                  </span>
+                </button>
+              ) : (
+                <span className="text-zinc-400">Unavailable</span>
+              )}
+            </div>
+
+            {/* Breadth */}
+            <div className="flex items-center gap-2">
+              <span className="text-zinc-400 font-bold uppercase">BREADTH</span>
+              <span className="text-[#00ff00] font-extrabold">{activeOverview.outperformingCount}↑</span>
+              <span className="text-[#ff4444] font-extrabold">{activeOverview.underperformingCount}↓</span>
+              <div
+                role="img"
+                aria-label={`${activeOverview.outperformingCount} of ${
+                  activeOverview.outperformingCount + activeOverview.underperformingCount
+                } sectors outperforming SPY`}
+                className="h-1.5 w-14 rounded bg-[#ff4444]/35 overflow-hidden flex"
+              >
+                <div
+                  className="h-full bg-[#00ff00]"
+                  style={{
+                    width: `${
+                      activeOverview.outperformingCount + activeOverview.underperformingCount > 0
+                        ? (activeOverview.outperformingCount /
+                            (activeOverview.outperformingCount + activeOverview.underperformingCount)) *
+                          100
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {/* Momentum */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-zinc-400 font-bold uppercase">MOMENTUM</span>
+              <span className="text-[#3498db] font-bold">▲</span>
+              {activeOverview.improvingSectors.length === 0 ? (
+                <span className="text-zinc-400">none</span>
+              ) : (
+                activeOverview.improvingSectors.slice(0, 4).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => openSectorDetail(s.id)}
+                    className="px-1.5 py-0.5 rounded bg-[#3498db]/15 border border-[#3498db]/40 text-[#3498db] hover:border-[#3498db] text-xs font-bold cursor-pointer"
+                  >
+                    {s.etfTicker}
+                  </button>
+                ))
+              )}
+              <span className="text-amber-400 font-bold ml-1">▼</span>
+              {activeOverview.weakeningSectors.length === 0 ? (
+                <span className="text-zinc-400">none</span>
+              ) : (
+                activeOverview.weakeningSectors.slice(0, 4).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => openSectorDetail(s.id)}
+                    className="px-1.5 py-0.5 rounded bg-amber-950/40 border border-amber-500/40 text-amber-300 hover:border-amber-400 text-xs font-bold cursor-pointer"
+                  >
+                    {s.etfTicker}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Partial Availability Banner (when 3spread is unconfigured or rate-limited) */}
@@ -1262,196 +1401,42 @@ export default function SectorRotationPanel({
         </div>
       )}
 
-      {/* Sector Rotation Overview Summary Strip (Responsive to Selected Period) */}
-      {activeOverview && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-2.5">
-          {/* Strongest Sector */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-2.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-zinc-300">
-              <span>STRONGEST ({selectedPeriod})</span>
-              <TrendingUp size={11} className="text-[#00ff00]" />
-            </div>
-            {activeOverview.strongestSector ? (
-              <button
-                type="button"
-                onClick={() => openSectorDetail(activeOverview.strongestSector!.id)}
-                className="text-left mt-1 group cursor-pointer"
-              >
-                <div className="text-xs font-extrabold text-white group-hover:text-[#ff9900] truncate">
-                  {activeOverview.strongestSector.name}{' '}
-                  <span className="text-[#ff9900]">({activeOverview.strongestSector.etfTicker})</span>
-                </div>
-                <div className="text-xs tabular-nums mt-0.5 flex items-center gap-2">
-                  <span className={`font-bold ${getReturnColorClass(activeOverview.strongestSector.returnPct)}`}>
-                    {formatReturnCell(activeOverview.strongestSector.returnPct)}
-                  </span>
-                  <span className="text-zinc-300">
-                    RS {formatReturnCell(activeOverview.strongestSector.relativeStrengthPct)}
-                  </span>
-                </div>
-              </button>
-            ) : (
-              <div className="text-xs text-zinc-300 mt-1">Unavailable</div>
-            )}
-          </div>
-
-          {/* Weakest Sector */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-2.5 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-zinc-300">
-              <span>WEAKEST ({selectedPeriod})</span>
-              <TrendingDown size={11} className="text-[#ff4444]" />
-            </div>
-            {activeOverview.weakestSector ? (
-              <button
-                type="button"
-                onClick={() => openSectorDetail(activeOverview.weakestSector!.id)}
-                className="text-left mt-1 group cursor-pointer"
-              >
-                <div className="text-xs font-extrabold text-white group-hover:text-[#ff9900] truncate">
-                  {activeOverview.weakestSector.name}{' '}
-                  <span className="text-[#ff9900]">({activeOverview.weakestSector.etfTicker})</span>
-                </div>
-                <div className="text-xs tabular-nums mt-0.5 flex items-center gap-2">
-                  <span className={`font-bold ${getReturnColorClass(activeOverview.weakestSector.returnPct)}`}>
-                    {formatReturnCell(activeOverview.weakestSector.returnPct)}
-                  </span>
-                  <span className="text-zinc-300">
-                    RS {formatReturnCell(activeOverview.weakestSector.relativeStrengthPct)}
-                  </span>
-                </div>
-              </button>
-            ) : (
-              <div className="text-xs text-zinc-300 mt-1">Unavailable</div>
-            )}
-          </div>
-
-          {/* Breadth vs SPY */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-2.5 flex flex-col justify-between">
-            <div className="text-xs font-bold uppercase text-zinc-300">
-              VS SPY BREADTH ({selectedPeriod})
-            </div>
-            <div className="mt-1 space-y-1.5">
-              <div className="flex items-baseline justify-between text-xs font-extrabold tabular-nums">
-                <span className="text-[#00ff00]">{activeOverview.outperformingCount} OUTPERF</span>
-                <span className="text-[#ff4444]">{activeOverview.underperformingCount} UNDER</span>
-              </div>
-              <div className="h-1.5 w-full rounded bg-[#ff4444]/35 overflow-hidden flex">
-                <div
-                  className="h-full bg-[#00ff00]"
-                  style={{
-                    width: `${
-                      activeOverview.outperformingCount + activeOverview.underperformingCount > 0
-                        ? (activeOverview.outperformingCount /
-                            (activeOverview.outperformingCount + activeOverview.underperformingCount)) *
-                          100
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Improving Momentum */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-2.5 flex flex-col justify-between">
-            <div className="text-xs font-bold uppercase text-[#3498db]">
-              IMPROVING MOMENTUM ({activeOverview.improvingSectors.length})
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {activeOverview.improvingSectors.length === 0 ? (
-                <span className="text-xs text-zinc-300">None in {selectedPeriod} window</span>
-              ) : (
-                activeOverview.improvingSectors.slice(0, 4).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => openSectorDetail(s.id)}
-                    className="px-1.5 py-0.5 rounded bg-[#3498db]/15 border border-[#3498db]/40 text-[#3498db] hover:border-[#3498db] text-xs font-bold cursor-pointer"
-                  >
-                    {s.etfTicker}
-                  </button>
-                ))
-              )}
-              {activeOverview.improvingSectors.length > 4 && (
-                <span className="text-xs text-zinc-300 self-center">
-                  +{activeOverview.improvingSectors.length - 4}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Weakening Momentum */}
-          <div className="bg-black border border-[#3a3a3a] rounded p-2.5 flex flex-col justify-between">
-            <div className="text-xs font-bold uppercase text-amber-400">
-              WEAKENING MOMENTUM ({activeOverview.weakeningSectors.length})
-            </div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {activeOverview.weakeningSectors.length === 0 ? (
-                <span className="text-xs text-zinc-300">None in {selectedPeriod} window</span>
-              ) : (
-                activeOverview.weakeningSectors.slice(0, 4).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => openSectorDetail(s.id)}
-                    className="px-1.5 py-0.5 rounded bg-amber-950/40 border border-amber-500/40 text-amber-300 hover:border-amber-400 text-xs font-bold cursor-pointer"
-                  >
-                    {s.etfTicker}
-                  </button>
-                ))
-              )}
-              {activeOverview.weakeningSectors.length > 4 && (
-                <span className="text-xs text-zinc-300 self-center">
-                  +{activeOverview.weakeningSectors.length - 4}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Primary Sector Rotation Comparison Table */}
-      <div className="bg-black border border-[#3a3a3a] rounded overflow-hidden">
-        <div className="px-3 py-2 bg-[#0a0a0a] border-b border-[#3a3a3a] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
-            US EQUITY SECTOR ROTATION MATRIX
-          </span>
-          <span className="text-zinc-300">
-            13F COHORT: {data.institutionalMeta.available
-              ? `${data.institutionalMeta.managersAnalyzed} MANAGERS (${formatQuarterLabel(
-                  data.institutionalMeta.previousPeriod || ''
-                )} → ${formatQuarterLabel(data.institutionalMeta.reportingPeriod || '')})`
-              : 'UNAVAILABLE'}
-          </span>
-        </div>
-
-        <div className="overflow-x-auto">
+      <div className="flex-1 min-h-0 bg-black border border-[#3a3a3a] rounded flex flex-col overflow-hidden">
+        <div className="flex-1 min-h-0 overflow-auto">
           <table className="w-full text-left border-collapse text-xs tabular-nums">
-            <thead>
-              <tr className="bg-[#080808] border-b border-[#3a3a3a] text-xs text-zinc-300 uppercase select-none">
+            <thead className="sticky top-0 z-10 bg-[#080808]">
+              <tr className="border-b border-[#3a3a3a] text-xs text-zinc-300 uppercase select-none">
                 {(
                   [
-                    { field: 'name', label: 'SECTOR', align: 'left' },
-                    { field: 'etfTicker', label: 'ETF', align: 'left' },
-                    { field: 'latestPrice', label: 'PRICE', align: 'right' },
-                    { field: '1W', label: '1W', align: 'right' },
-                    { field: '1M', label: '1M', align: 'right' },
-                    { field: '3M', label: '3M', align: 'right' },
-                    { field: '6M', label: '6M', align: 'right' },
-                    { field: 'relativeStrength', label: `REL STR (${selectedPeriod})`, align: 'right' },
-                    { field: 'institutionalTrend', label: 'INSTITUTIONAL (13F)', align: 'left' },
-                    { field: 'insiderSentiment', label: `INSIDER (${windowDays}D)`, align: 'left' },
-                    { field: 'rotationStatus', label: 'ROTATION STATUS', align: 'right' },
+                    { field: 'name', label: 'SECTOR', align: 'left', tint: '', title: 'GICS Sector' },
+                    { field: 'etfTicker', label: 'ETF', align: 'left', tint: '', title: 'Sector Benchmark ETF' },
+                    { field: 'latestPrice', label: 'PRICE', align: 'right', tint: '', title: 'Latest ETF Price (Return controls)' },
+                    { field: '1W', label: '1W', align: 'right', tint: '', title: '1-Week Return' },
+                    { field: '1M', label: '1M', align: 'right', tint: '', title: '1-Month Return' },
+                    { field: '3M', label: '3M', align: 'right', tint: '', title: '3-Month Return' },
+                    { field: '6M', label: '6M', align: 'right', tint: '', title: '6-Month Return' },
+                    { field: 'relativeStrength', label: `REL STR ${selectedPeriod}`, align: 'right', tint: '', title: `Relative Strength vs SPY over ${selectedPeriod} window` },
+                    { field: 'institutionalTrend', label: '13F', align: 'left', tint: 'text-[#3498db]', title: 'Institutional 13F Positioning' },
+                    { field: 'insiderSentiment', label: `INSIDER ${windowDays}D`, align: 'left', tint: 'text-emerald-400', title: `Form 4 Insider Sentiment (${windowDays}D window)` },
+                    { field: 'rotationStatus', label: 'ROTATION STATUS', align: 'right', tint: '', title: 'Combined Rotation Status' },
                   ] as const
                 ).map((col) => {
                   const isActiveSort = sortField === col.field;
                   const isActivePeriodCol = col.field === selectedPeriod;
+                  const ariaSort = isActiveSort
+                    ? sortDir === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none';
                   return (
                     <th
                       key={col.field}
+                      aria-sort={ariaSort}
+                      title={col.title}
                       className={`py-2 px-2.5 whitespace-nowrap ${
                         col.align === 'right' ? 'text-right' : 'text-left'
-                      } ${isActivePeriodCol ? 'text-[#ff9900] bg-[#ff9900]/5' : ''}`}
+                      } ${isActivePeriodCol ? 'text-[#ff9900] bg-[#ff9900]/5' : col.tint}`}
                     >
                       <button
                         type="button"
@@ -1461,7 +1446,9 @@ export default function SectorRotationPanel({
                         }`}
                       >
                         <span>{col.label}</span>
-                        <ArrowUpDown size={9} className={isActiveSort ? 'opacity-100' : 'opacity-40'} />
+                        {isActiveSort && (
+                          <span className="text-xs">{sortDir === 'asc' ? '▲' : '▼'}</span>
+                        )}
                       </button>
                     </th>
                   );
@@ -1577,23 +1564,14 @@ export default function SectorRotationPanel({
       </div>
 
       {/* Classification Coverage & Methodology Footer */}
-      <div className="bg-[#080808] border border-[#3a3a3a] rounded p-3 space-y-2 text-xs text-zinc-300">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2e2e2e] pb-2">
-          <div className="flex items-center gap-1.5 text-[#ff9900] text-xs font-bold uppercase tracking-wider">
-            <Info size={11} className="text-[#ff9900]" />
-            <span>METHODOLOGY, DATA SEPARATION &amp; 13F CLASSIFICATION COVERAGE</span>
-          </div>
-          {data.institutionalMeta.available && cov.totalSecuritiesInCohort > 0 && (
-            <div className="tabular-nums text-xs text-zinc-300">
-              CLASSIFIED: <span className="text-[#00ff00] font-bold">{cov.classifiedSecuritiesCount}</span> /{' '}
-              {cov.totalSecuritiesInCohort} SECURITIES (
-              {cov.classifiedValuePct !== null ? `${cov.classifiedValuePct.toFixed(1)}%` : '—'} OF COHORT USD) •
-              EXCLUDED BROAD ETFS/FUNDS: {cov.unclassifiedFundOrEtfCount} • UNMAPPED: {cov.unclassifiedUnknownCount}
-            </div>
-          )}
-        </div>
+      {/* Collapsed Methodology & Data Sources Disclosure */}
+      <details className="bg-[#080808] border border-[#3a3a3a] rounded px-3 py-2 text-xs text-zinc-300 shrink-0">
+        <summary className="flex items-center gap-1.5 text-[#ff9900] text-xs font-bold uppercase tracking-wider cursor-pointer select-none">
+          <Info size={11} className="text-[#ff9900] shrink-0" />
+          <span>METHODOLOGY &amp; DATA SOURCES</span>
+        </summary>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 text-xs leading-relaxed">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 text-xs leading-relaxed pt-2 mt-2 border-t border-[#2e2e2e]">
           <div>
             <span className="text-zinc-200 font-bold">Market Rotation: </span>
             {data.methodology.rotationClassification}
@@ -1611,7 +1589,7 @@ export default function SectorRotationPanel({
             {data.methodology.marketPerformance}
           </div>
         </div>
-      </div>
+      </details>
     </div>
   );
 }

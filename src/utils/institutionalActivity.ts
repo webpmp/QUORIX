@@ -136,6 +136,15 @@ export function getPreviousQuarterEnd(periodDate: string): string | null {
   return `${year}-09-30`;
 }
 
+export function formatQuarterShort(periodDate: string | null | undefined): string {
+  const norm = normalizePeriodDate(periodDate);
+  if (!norm) return '—';
+  const [yStr, mStr] = norm.split('-');
+  const month = Number(mStr);
+  const quarter = month <= 3 ? 'Q1' : month <= 6 ? 'Q2' : month <= 9 ? 'Q3' : 'Q4';
+  return `${quarter} ${yStr}`;
+}
+
 export function formatQuarterLabel(periodDate: string | null | undefined): string {
   const norm = normalizePeriodDate(periodDate);
   if (!norm) return '—';

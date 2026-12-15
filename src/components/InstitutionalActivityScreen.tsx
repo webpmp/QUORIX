@@ -29,6 +29,7 @@ import {
   formatCompactUsd,
   formatIsoDateShort,
   formatQuarterLabel,
+  formatQuarterShort,
   formatSignedPercent,
 } from '../utils/institutionalActivity';
 import SectorRotationPanel from './SectorRotationPanel';
@@ -279,6 +280,8 @@ export default function InstitutionalActivityScreen({
 
   // Section E: Sector Rotation state
   const [sectorWindowDays, setSectorWindowDays] = useState<number>(90);
+  const [sectorPeriod, setSectorPeriod] = useState<'1W' | '1M' | '3M' | '6M'>('3M');
+  const [selectedSectorId, setSelectedSectorId] = useState<string | null>(null);
   const [sectorLoading, setSectorLoading] = useState<boolean>(false);
   const [sectorError, setSectorError] = useState<string | null>(null);
   const [sectorData, setSectorData] = useState<SectorRotationResponse | null>(null);
@@ -835,6 +838,10 @@ export default function InstitutionalActivityScreen({
                   </span>
                 )}
               </>
+            ) : activeTab === 'SECTOR_ROTATION' && !instUpdatedVisible && sectorData?.benchmark?.latestDate ? (
+              <span className="tabular-nums text-zinc-400 opacity-100">
+                AS OF {sectorData.benchmark.latestDate.slice(5)}
+              </span>
             ) : (
               lastRefreshedAt && (
                 <span
@@ -865,10 +872,97 @@ export default function InstitutionalActivityScreen({
       </div>
 
       {/* 2. COMPANY/SECURITY & REPORTING CONTROLS */}
-      {(holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip)) ||
+      {(activeTab === 'SECTOR_ROTATION' && sectorData?.benchmark) ||
+      (holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip)) ||
       (activeTab !== 'CONGRESS' && availablePeriods.length > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#333] pb-2 mb-2 shrink-0 select-none text-xs">
-          {holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip) ? (
+          {activeTab === 'SECTOR_ROTATION' && sectorData?.benchmark ? (
+            (() => {
+              const activeSector = selectedSectorId
+                ? sectorData.sectors.find((s) => s.id === selectedSectorId) ?? null
+                : null;
+              if (activeSector) {
+                const rank = activeSector.market.periods?.[sectorPeriod]?.rank ?? null;
+                return (
+                  <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSectorId(null)}
+                      className="text-[#ff9900] hover:underline font-extrabold uppercase cursor-pointer shrink-0"
+                      title="Back to Sector Rotation"
+                    >
+                      ← SECTORS
+                    </button>
+                    <span className="text-zinc-500">/</span>
+                    <span
+                      className="text-white font-extrabold uppercase tracking-wider truncate"
+                      title={activeSector.etfName}
+                    >
+                      {activeSector.name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicker?.(activeSector.etfTicker)}
+                      className="px-1.5 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900]/40 text-[#ff9900] font-extrabold cursor-pointer hover:border-[#ff9900] shrink-0"
+                      title={`Open ${activeSector.etfTicker} chart`}
+                    >
+                      {activeSector.etfTicker}
+                    </button>
+                    <span className="text-zinc-100 font-bold shrink-0">
+                      {activeSector.market.latestPrice !== null
+                        ? `$${activeSector.market.latestPrice.toFixed(2)}`
+                        : '—'}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded border border-[#3a3a3a] bg-black text-zinc-200 font-bold uppercase shrink-0">
+                      {activeSector.rotationStatus}
+                    </span>
+                    {rank !== null && (
+                      <span className="text-zinc-300 font-bold shrink-0">
+                        RS #{rank}/{sectorData.sectors.length}
+                      </span>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums min-w-0">
+                  <span className="text-white font-extrabold uppercase tracking-wider">US SECTORS</span>
+                  <span className="text-zinc-400">vs</span>
+                  <span className="text-[#ff9900] font-extrabold">{sectorData.benchmark.ticker}</span>
+                  <span className="text-zinc-100 font-bold">
+                    {sectorData.benchmark.latestPrice !== null
+                      ? `$${sectorData.benchmark.latestPrice.toFixed(2)}`
+                      : '—'}
+                  </span>
+                  {(() => {
+                    const rawRet = sectorData.benchmark.returns?.[sectorPeriod];
+                    const ret =
+                      typeof rawRet === 'number'
+                        ? rawRet
+                        : rawRet && typeof rawRet === 'object' && 'returnPct' in rawRet
+                        ? (rawRet as { returnPct?: number | null }).returnPct ?? null
+                        : null;
+                    const isFiniteRet = typeof ret === 'number' && Number.isFinite(ret);
+                    const retClass =
+                      !isFiniteRet
+                        ? 'text-zinc-400'
+                        : ret > 0
+                        ? 'text-[#00ff00]'
+                        : ret < 0
+                        ? 'text-[#ff4444]'
+                        : 'text-zinc-300';
+                    const retText =
+                      !isFiniteRet ? '—' : `${ret >= 0 ? '+' : ''}${ret.toFixed(2)}%`;
+                    return (
+                      <span className={`font-bold ${retClass}`}>
+                        ({sectorPeriod} {retText})
+                      </span>
+                    );
+                  })()}
+                </div>
+              );
+            })()
+          ) : holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip) ? (
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
               {holdingsResolved.ticker && (
                 <CompanyLogo
@@ -916,7 +1010,7 @@ export default function InstitutionalActivityScreen({
           {activeTab !== 'CONGRESS' && availablePeriods.length > 0 && (
             <div className="flex items-center gap-1.5 shrink-0 ml-auto select-none">
               <label htmlFor="inst-period-select" className="text-zinc-300 font-bold uppercase text-xs">
-                REPORTING PERIOD:
+                13F PERIOD
               </label>
               <TerminalSelect
                 id="inst-period-select"
@@ -930,8 +1024,8 @@ export default function InstitutionalActivityScreen({
                 className="font-mono"
               >
                 {availablePeriods.map((p) => (
-                  <option key={p} value={p}>
-                    {formatQuarterLabel(p)}
+                  <option key={p} value={p} title={formatQuarterLabel(p)}>
+                    {formatQuarterShort(p)}
                   </option>
                 ))}
               </TerminalSelect>
@@ -2290,6 +2384,10 @@ export default function InstitutionalActivityScreen({
               error={sectorError}
               windowDays={sectorWindowDays}
               onWindowDaysChange={(days) => setSectorWindowDays(days)}
+              selectedPeriod={sectorPeriod}
+              onSelectedPeriodChange={setSectorPeriod}
+              selectedSectorId={selectedSectorId}
+              onSelectedSectorIdChange={setSelectedSectorId}
               onRefresh={() => void fetchSectorRotation(true)}
               onInspectSecurity={openSecurityHoldingsFromTable}
               onInspectInvestor={openInvestorProfileFromTable}
