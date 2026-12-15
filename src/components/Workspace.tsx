@@ -1458,8 +1458,10 @@ export default function Workspace({
         : Array.from(new Set([...(prev[scopeKey] ?? Array.from(watchedTvVideoIds)), selectedTvVideo.videoId])),
     }));
     if (nextVideo) {
-      const nextChIdx = quorixTvBroadcasters.findIndex((b) => b.id === nextVideo.broadcasterId);
-      if (nextChIdx !== -1) setSelectedChannelIndex(nextChIdx);
+      if (isFiltered) {
+        const nextChIdx = quorixTvBroadcasters.findIndex((b) => b.id === nextVideo.broadcasterId);
+        if (nextChIdx !== -1) setSelectedChannelIndex(nextChIdx);
+      }
       setPlayIntroOnSelect(false);
       setPlayingTvVideoId(null);
       setSelectedTvVideo(nextVideo);
@@ -3944,12 +3946,10 @@ export default function Workspace({
                     }
                     onSelectVideo={(video) => {
                       handleManualSelectTvVideo(video);
-                      const chIdx = eligibleTvBroadcasters.findIndex(
-                        (b) =>
-                          b.id === video.broadcasterId ||
-                          b.videos.some((v) => v.videoId === video.videoId)
-                      );
-                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                      if (isFilteredMode) {
+                        const chIdx = eligibleTvBroadcasters.findIndex((b) => b.id === video.broadcasterId);
+                        if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                      }
                     }}
                     loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                     error={quorixTvError}
@@ -3972,12 +3972,10 @@ export default function Workspace({
                     pageSize={isFilteredMode ? undefined : tvCols * 5}
                     onSelectVideo={(video) => {
                       handleManualSelectTvVideo(video);
-                      const chIdx = eligibleTvBroadcasters.findIndex(
-                        (b) =>
-                          b.id === video.broadcasterId ||
-                          b.videos.some((v) => v.videoId === video.videoId)
-                      );
-                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                      if (isFilteredMode) {
+                        const chIdx = eligibleTvBroadcasters.findIndex((b) => b.id === video.broadcasterId);
+                        if (chIdx !== -1) setSelectedChannelIndex(chIdx);
+                      }
                     }}
                     onRetry={() => void fetchQuorixTvVideos(true)}
                   />

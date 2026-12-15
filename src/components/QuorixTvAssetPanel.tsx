@@ -391,6 +391,10 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
   const [revealedCount, setRevealedCount] = React.useState<number>(0);
 
   React.useEffect(() => {
+    setRevealedCount(0);
+  }, [videoId]);
+
+  React.useEffect(() => {
     if (!revealReady || status !== 'ok' || assets.length === 0) {
       setRevealedCount(0);
       return;
@@ -402,11 +406,9 @@ export const QuorixTvAssetPanel: React.FC<QuorixTvAssetPanelProps> = ({
       setRevealedCount(assets.length);
       return;
     }
-    setRevealedCount(0);
     let intervalId: number | null = null;
     const pauseTimer = window.setTimeout(() => {
-      setRevealedCount(1);
-      if (assets.length <= 1) return;
+      setRevealedCount((prev) => (prev < assets.length ? prev + 1 : prev));
       intervalId = window.setInterval(() => {
         setRevealedCount((prev) => {
           if (prev >= assets.length) {
