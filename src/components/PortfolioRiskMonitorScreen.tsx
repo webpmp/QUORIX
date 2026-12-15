@@ -97,10 +97,10 @@ type SortKey =
 
 const PRM_SECTIONS = [
   { id: 'prm-overview', label: 'OVERVIEW' },
-  { id: 'prm-concentration', label: 'CONCENTRATION' },
-  { id: 'prm-sectors', label: 'SECTORS' },
   { id: 'prm-positions', label: 'POSITIONS' },
   { id: 'prm-volatility', label: 'VOLATILITY & RISK' },
+  { id: 'prm-concentration', label: 'CONCENTRATION' },
+  { id: 'prm-sectors', label: 'SECTORS' },
   { id: 'prm-diversification', label: 'DIVERSIFICATION' },
   { id: 'prm-scenarios', label: 'DOWNSIDE SCENARIOS' },
 ] as const;
@@ -1266,7 +1266,9 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                 </div>
                 <div className="text-xs text-zinc-300 tabular-nums mt-0.5">
                   {analysis.volatilityRisk.betaObservationCount > 0
-                    ? `${analysis.volatilityRisk.betaObservationCount} sessions (${lookback})`
+                    ? analysis.volatilityRisk.limitingHolding
+                      ? `${analysis.volatilityRisk.betaObservationCount} of ${analysis.volatilityRisk.spySessionCount} sessions (${lookback})`
+                      : `${analysis.volatilityRisk.betaObservationCount} sessions (${lookback})`
                     : 'Insufficient history'}
                 </div>
               </div>
@@ -2109,8 +2111,18 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               </div>
               <span className="text-xs text-zinc-300 tabular-nums">
                 {analysis.volatilityRisk.startDate && analysis.volatilityRisk.endDate
-                  ? `${analysis.volatilityRisk.lookbackLabel} (${analysis.volatilityRisk.startDate} → ${analysis.volatilityRisk.endDate} · ${analysis.volatilityRisk.alignedSessionCount} sessions)`
-                  : `Lookback: ${analysis.volatilityRisk.lookbackLabel}`}
+                  ? `${
+                      analysis.volatilityRisk.lookbackPeriod === '1Y' &&
+                      analysis.volatilityRisk.spySessionCount > 0 &&
+                      analysis.volatilityRisk.alignedSessionCount < analysis.volatilityRisk.spySessionCount
+                        ? '1Y'
+                        : analysis.volatilityRisk.lookbackLabel
+                    } · ${analysis.volatilityRisk.startDate} → ${analysis.volatilityRisk.endDate} (${analysis.volatilityRisk.alignedSessionCount} sessions)${
+                      analysis.volatilityRisk.limitingHolding
+                        ? ` · limited by ${analysis.volatilityRisk.limitingHolding.ticker} (${analysis.volatilityRisk.limitingHolding.sessions} of ${analysis.volatilityRisk.limitingHolding.spySessions} sessions)`
+                        : ''
+                    }`
+                  : `Selected: ${analysis.volatilityRisk.lookbackLabel}`}
               </span>
             </div>
 
@@ -2304,8 +2316,13 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
               <div className="text-xs text-amber-400 bg-black border border-amber-500/30 rounded px-3 py-1.5">
                 Excluded from covariance model:{' '}
                 {analysis.volatilityRisk.excludedFromRiskModel
-                  .map((e) => `${e.ticker} (${e.reason})`)
-                  .join(' · ')}
+                  .map((e) =>
+                    e.weightPct !== null
+                      ? `${e.ticker} (${e.weightPct.toFixed(1)}% of portfolio) — ${e.reason}`
+                      : `${e.ticker} — ${e.reason}`
+                  )
+                  .join(' · ')}{' '}
+                Risk metrics cover {analysis.volatilityRisk.coveredTotalWeightPct.toFixed(1)}% of portfolio.
               </div>
             )}
           </section>

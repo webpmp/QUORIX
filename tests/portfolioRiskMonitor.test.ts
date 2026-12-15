@@ -32,6 +32,7 @@ import {
 import {
   computeDownsideScenario,
   computePortfolioRiskAnalysis,
+  filterCompletedDailySeries,
 } from '../src/utils/portfolioRiskEngine';
 import {
   buildCorrelationMatrix,
@@ -805,4 +806,367 @@ test('PRM layout and Workspace scroller integration matches CORR pattern', () =>
     prmHtml.includes('z-30 bg-black'),
     'PRM header must include z-30 bg-black'
   );
+});
+
+
+test('Mixed-history portfolio excludes short-history holding from 1Y window, preserves actual weights, and fixes drawdown baseline', () => {
+  // Build 252 daily bars (251 returns) for AAPL, MSFT, SPY, and only 17 bars (16 returns) for ANT
+  const makeBars = (count: number, startPrice: number, dailyRetFn: (i: number) => number) => {
+    const bars = [];
+    let price = startPrice;
+    const baseDate = new Date('2025-12-01T00:00:00Z');
+    for (let i = 0; i < count; i++) {
+      const d = new Date(baseDate.getTime() + i * 86400000);
+      const iso = d.toISOString().slice(0, 10);
+      if (i > 0) {
+        price = price * (1 + dailyRetFn(i));
+      }
+      bars.push({ date: iso, timestamp: d.getTime(), close: price, adjClose: price, usedAdjustedClose: true });
+    }
+    return bars;
+  };
+
+  // First return is negative (-10%) to verify drawdown baseline starts at 0%
+  const aaplBars = makeBars(252, 100, (i) => (i === 1 ? -0.10 : (i % 2 === 0 ? 0.012 : -0.006)));
+  const msftBars = makeBars(252, 100, (i) => (i === 1 ? -0.10 : (i % 2 === 0 ? 0.01 : -0.005)));
+  const spyBars = makeBars(252, 100, (i) => (i % 2 === 0 ? 0.008 : -0.004));
+  // ANT only has the last 17 bars (16 returns)
+  const antBars = aaplBars.slice(-17);
+
+  const portfolio = {
+    id: 'test-mixed',
+    name: 'Mixed History',
+    cashBalance: 1000,
+    holdings: [
+      { id: 'h1', ticker: 'AAPL', shares: 40, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+      { id: 'h2', ticker: 'MSFT', shares: 40, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+      { id: 'h3', ticker: 'ANT', shares: 10, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+    ],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  const makeSeries = (symbol: string, bars: Array<{ date: string; timestamp: number; close: number; adjClose: number; usedAdjustedClose: boolean }>): SecurityHistorySeries => ({
+    symbol,
+    name: symbol,
+    instrumentType: 'EQUITY',
+    exchange: 'NASDAQ',
+    priceBasis: 'adjclose',
+    adjustedCloseAvailable: true,
+    bars,
+    earliestDate: bars[0].date,
+    latestDate: bars[bars.length - 1].date,
+    error: null,
+  });
+
+  const analysis = computePortfolioRiskAnalysis({
+    portfolio,
+    metadataMap: {},
+    stocksMap: {
+      AAPL: { price: 100, name: 'Apple Inc.' } as any,
+      MSFT: { price: 100, name: 'Microsoft Corp.' } as any,
+      ANT: { price: 100, name: 'Short History Co.' } as any,
+    },
+    historyMap: {
+      AAPL: makeSeries('AAPL', aaplBars),
+      MSFT: makeSeries('MSFT', msftBars),
+      ANT: makeSeries('ANT', antBars),
+    },
+    spySeries: makeSeries('SPY', spyBars),
+    lookbackPeriod: '1Y',
+  });
+
+  // ANT (16 sessions < 60) must be excluded, leaving ~251 common sessions for AAPL + MSFT
+  assert.ok(analysis.volatilityRisk.alignedSessionCount >= 240, `Expected >=240 sessions, got ${analysis.volatilityRisk.alignedSessionCount}`);
+  assert.ok(analysis.volatilityRisk.excludedFromRiskModel.some((e) => e.ticker === 'ANT'));
+
+  // Actual portfolio weights must be preserved (AAPL 40%, MSFT 40%, ANT 10%, Cash 10%)
+  const aaplPos = analysis.positions.find((p) => p.ticker === 'AAPL')!;
+  const antPos = analysis.positions.find((p) => p.ticker === 'ANT')!;
+  assert.ok(Math.abs((aaplPos.weightPct ?? 0) - 40) < 0.01);
+  assert.ok(Math.abs((antPos.weightPct ?? 0) - 10) < 0.01);
+
+  // Drawdown curve must start at 0% baseline and peakDate must precede troughDate
+  assert.ok(analysis.volatilityRisk.drawdownCurve.length > 0);
+  assert.equal(analysis.volatilityRisk.drawdownCurve[0].drawdownPct, 0);
+  assert.notEqual(
+    analysis.volatilityRisk.maxDrawdownPeakDate,
+    analysis.volatilityRisk.maxDrawdownTroughDate
+  );
+
+  // Correlation: ANT pairs have 16 obs (< 60), so weightedAvgCorrWithPortfolio only uses eligible pairs
+  assert.ok(analysis.diversification.weightedAvgPairwiseCorrelation !== null);
+});
+
+
+test('Renormalization invariant: excluded short-history holding produces identical risk metrics to portfolio with holding removed', () => {
+  const makeBars = (count: number, startPrice: number, dailyRetFn: (i: number) => number) => {
+    const bars = [];
+    let price = startPrice;
+    const baseDate = new Date('2025-12-01T00:00:00Z');
+    for (let i = 0; i < count; i++) {
+      const d = new Date(baseDate.getTime() + i * 86400000);
+      const iso = d.toISOString().slice(0, 10);
+      if (i > 0) {
+        price = price * (1 + dailyRetFn(i));
+      }
+      bars.push({ date: iso, timestamp: d.getTime(), close: price, adjClose: price, usedAdjustedClose: true });
+    }
+    return bars;
+  };
+
+  const tickers = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const historyMap: Record<string, SecurityHistorySeries> = {};
+  for (let idx = 0; idx < tickers.length; idx++) {
+    const sym = tickers[idx];
+    const bars = makeBars(252, 100, (i) => (i % 2 === 0 ? 0.01 + idx * 0.001 : -0.006 - idx * 0.0005));
+    historyMap[sym] = {
+      symbol: sym,
+      name: sym,
+      instrumentType: 'EQUITY',
+      exchange: 'NASDAQ',
+      priceBasis: 'adjclose',
+      adjustedCloseAvailable: true,
+      bars,
+      earliestDate: bars[0].date,
+      latestDate: bars[bars.length - 1].date,
+      error: null,
+    };
+  }
+
+  // Short-history holding with 17 observations (18 bars)
+  const shortBars = historyMap['T1'].bars.slice(-18);
+  historyMap['SHORT'] = {
+    symbol: 'SHORT',
+    name: 'SHORT',
+    instrumentType: 'EQUITY',
+    exchange: 'NASDAQ',
+    priceBasis: 'adjclose',
+    adjustedCloseAvailable: true,
+    bars: shortBars,
+    earliestDate: shortBars[0].date,
+    latestDate: shortBars[shortBars.length - 1].date,
+    error: null,
+  };
+
+  const spyBars = makeBars(252, 100, (i) => (i % 2 === 0 ? 0.007 : -0.004));
+  const spySeries: SecurityHistorySeries = {
+    symbol: 'SPY',
+    name: 'SPY',
+    instrumentType: 'ETF',
+    exchange: 'ARCA',
+    priceBasis: 'adjclose',
+    adjustedCloseAvailable: true,
+    bars: spyBars,
+    earliestDate: spyBars[0].date,
+    latestDate: spyBars[spyBars.length - 1].date,
+    error: null,
+  };
+
+  const baseHoldings = tickers.map((t, i) => ({
+    id: `h-${i}`,
+    ticker: t,
+    shares: 10,
+    avgCostBasis: 100,
+    source: 'manual' as const,
+    updatedAt: '2026-01-01T00:00:00Z',
+  }));
+
+  const portfolioA = {
+    id: 'port-a',
+    name: 'Portfolio A',
+    cashBalance: 1000,
+    holdings: [
+      ...baseHoldings,
+      { id: 'h-short', ticker: 'SHORT', shares: 20, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+    ],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  const portfolioB = {
+    id: 'port-b',
+    name: 'Portfolio B',
+    cashBalance: 1000,
+    holdings: baseHoldings,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  const resA = computePortfolioRiskAnalysis({ portfolio: portfolioA, metadataMap: {}, historyMap, spySeries, lookbackPeriod: '1Y' });
+  const resB = computePortfolioRiskAnalysis({ portfolio: portfolioB, metadataMap: {}, historyMap, spySeries, lookbackPeriod: '1Y' });
+
+  assert.ok(Math.abs((resA.volatilityRisk.portfolioVolatilityPct ?? 0) - (resB.volatilityRisk.portfolioVolatilityPct ?? 0)) < 1e-9);
+  assert.ok(Math.abs((resA.volatilityRisk.portfolioBetaVsSpy ?? 0) - (resB.volatilityRisk.portfolioBetaVsSpy ?? 0)) < 1e-9);
+  assert.ok(Math.abs((resA.volatilityRisk.maxDrawdownPct ?? 0) - (resB.volatilityRisk.maxDrawdownPct ?? 0)) < 1e-9);
+
+  for (const sym of tickers) {
+    const posA = resA.positions.find((p) => p.ticker === sym)!;
+    const posB = resB.positions.find((p) => p.ticker === sym)!;
+    assert.ok(Math.abs((posA.riskContributionPct ?? 0) - (posB.riskContributionPct ?? 0)) < 1e-9);
+  }
+
+  assert.equal(resA.volatilityRisk.excludedFromRiskModel.length, 1);
+  assert.equal(resA.volatilityRisk.excludedFromRiskModel[0].ticker, 'SHORT');
+  assert.ok(resA.volatilityRisk.coveredTotalWeightPct < 100);
+});
+
+test('Completed-session filter excludes today bar at 14:00 ET, retains at 16:30 ET, and always retains earlier bars', () => {
+  const series: SecurityHistorySeries = {
+    symbol: 'SPY',
+    name: 'SPY',
+    instrumentType: 'ETF',
+    exchange: 'ARCA',
+    priceBasis: 'adjclose',
+    adjustedCloseAvailable: true,
+    bars: [
+      { date: '2026-12-14', timestamp: 1, close: 690, adjClose: 690, usedAdjustedClose: true },
+      { date: '2026-12-15', timestamp: 2, close: 693, adjClose: 693, usedAdjustedClose: true },
+    ],
+    earliestDate: '2026-12-14',
+    latestDate: '2026-12-15',
+    error: null,
+  };
+
+  // 14:00 EST = 19:00 UTC
+  const beforeClose = filterCompletedDailySeries(series, new Date('2026-12-15T19:00:00Z'));
+  assert.equal(beforeClose.bars.length, 1);
+  assert.equal(beforeClose.bars[0].date, '2026-12-14');
+
+  // 16:30 EST = 21:30 UTC
+  const afterClose = filterCompletedDailySeries(series, new Date('2026-12-15T21:30:00Z'));
+  assert.equal(afterClose.bars.length, 2);
+  assert.equal(afterClose.bars[1].date, '2026-12-15');
+});
+
+test('SPY-relative coverage rule: 100-session holding is excluded at 1Y (252 sessions preserved) and included at 180D (limitingHolding = MID100)', () => {
+  const makeBars = (count: number) => {
+    const bars = [];
+    let price = 100;
+    const baseDate = new Date('2025-12-01T00:00:00Z');
+    for (let i = 0; i < count; i++) {
+      const d = new Date(baseDate.getTime() + i * 86400000);
+      if (i > 0) price *= i % 2 === 0 ? 1.01 : 0.995;
+      bars.push({ date: d.toISOString().slice(0, 10), timestamp: d.getTime(), close: price, adjClose: price, usedAdjustedClose: true });
+    }
+    return bars;
+  };
+
+  const fullBars = makeBars(253); // 252 returns
+  const midBars = fullBars.slice(-101); // 100 returns
+  const tickers = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6'];
+  const historyMap: Record<string, SecurityHistorySeries> = {};
+  for (const sym of tickers) {
+    historyMap[sym] = {
+      symbol: sym, name: sym, instrumentType: 'EQUITY', exchange: 'NASDAQ',
+      priceBasis: 'adjclose', adjustedCloseAvailable: true, bars: fullBars,
+      earliestDate: fullBars[0].date, latestDate: fullBars[fullBars.length - 1].date, error: null,
+    };
+  }
+  historyMap['MID100'] = {
+    symbol: 'MID100', name: 'MID100', instrumentType: 'EQUITY', exchange: 'NASDAQ',
+    priceBasis: 'adjclose', adjustedCloseAvailable: true, bars: midBars,
+    earliestDate: midBars[0].date, latestDate: midBars[midBars.length - 1].date, error: null,
+  };
+  const spySeries: SecurityHistorySeries = {
+    symbol: 'SPY', name: 'SPY', instrumentType: 'ETF', exchange: 'ARCA',
+    priceBasis: 'adjclose', adjustedCloseAvailable: true, bars: fullBars,
+    earliestDate: fullBars[0].date, latestDate: fullBars[fullBars.length - 1].date, error: null,
+  };
+
+  const portfolio = {
+    id: 'port-mid',
+    name: 'Mid History',
+    cashBalance: 0,
+    holdings: [...tickers, 'MID100'].map((t, i) => ({
+      id: `m-${i}`, ticker: t, shares: 10, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z',
+    })),
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  // At 1Y, S = 252 -> ceil(0.5 * 252) = 126 -> MID100 (100) is excluded
+  const res1Y = computePortfolioRiskAnalysis({ portfolio, metadataMap: {}, historyMap, spySeries, lookbackPeriod: '1Y' });
+  assert.ok(res1Y.volatilityRisk.alignedSessionCount >= 240);
+  assert.equal(res1Y.volatilityRisk.excludedFromRiskModel.length, 1);
+  assert.equal(res1Y.volatilityRisk.excludedFromRiskModel[0].ticker, 'MID100');
+  assert.ok(res1Y.volatilityRisk.excludedFromRiskModel[0].reason.includes('100 daily observations'));
+
+  // At 180D, MID100 (100 sessions) qualifies and limits the common window to 100 sessions
+  const res180D = computePortfolioRiskAnalysis({ portfolio, metadataMap: {}, historyMap, spySeries, lookbackPeriod: '180D' });
+  assert.equal(res180D.volatilityRisk.excludedFromRiskModel.length, 0);
+  assert.equal(res180D.volatilityRisk.alignedSessionCount, 100);
+  assert.equal(res180D.volatilityRisk.limitingHolding?.ticker, 'MID100');
+});
+
+
+test('PortfolioRiskMonitorScreen renders complete exclusion banner for short-history holding at 1Y and omits it at 30D', () => {
+  const makeBars = (count: number) => {
+    const bars = [];
+    let price = 100;
+    const baseDate = new Date('2025-12-01T00:00:00Z');
+    for (let i = 0; i < count; i++) {
+      const d = new Date(baseDate.getTime() + i * 86400000);
+      if (i > 0) price *= i % 2 === 0 ? 1.01 : 0.995;
+      bars.push({ date: d.toISOString().slice(0, 10), timestamp: d.getTime(), close: price, adjClose: price, usedAdjustedClose: true });
+    }
+    return bars;
+  };
+
+  const fullBars = makeBars(252); // 251 returns
+  const shortBars = fullBars.slice(-17); // 16 returns
+  const makeSeries = (symbol: string, bars: typeof fullBars): SecurityHistorySeries => ({
+    symbol,
+    name: symbol,
+    instrumentType: 'EQUITY',
+    exchange: 'NASDAQ',
+    priceBasis: 'adjclose',
+    adjustedCloseAvailable: true,
+    bars,
+    earliestDate: bars[0].date,
+    latestDate: bars[bars.length - 1].date,
+    error: null,
+  });
+
+  const store = {
+    version: 1 as const,
+    activePortfolioId: 'p-banner',
+    portfolios: [
+      {
+        id: 'p-banner',
+        name: 'Banner Test',
+        cashBalance: 1000,
+        holdings: [
+          { id: 'h1', ticker: 'AAPL', shares: 70, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+          { id: 'h2', ticker: 'ANT', shares: 20, avgCostBasis: 100, source: 'manual' as const, updatedAt: '2026-01-01T00:00:00Z' },
+        ],
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ],
+  };
+
+  const props = {
+    stocks: {
+      AAPL: { symbol: 'AAPL', name: 'Apple Inc.', price: 100 } as any,
+      ANT: { symbol: 'ANT', name: 'Short History Co.', price: 100 } as any,
+    },
+    initialStore: store,
+    initialMetadataMap: {},
+    initialHistoryMap: {
+      AAPL: makeSeries('AAPL', fullBars),
+      ANT: makeSeries('ANT', shortBars),
+    },
+    initialSpySeries: makeSeries('SPY', fullBars),
+    disableAutoFetch: true,
+  };
+
+  const html30D = renderToStaticMarkup(React.createElement(PortfolioRiskMonitorScreen, { ...props, initialLookback: '30D' }));
+  assert.ok(!html30D.includes('Excluded from covariance model:'), '30D must not render exclusion banner when ANT (16 obs) >= 15');
+
+  const html1Y = renderToStaticMarkup(React.createElement(PortfolioRiskMonitorScreen, { ...props, initialLookback: '1Y' }));
+  assert.ok(html1Y.includes('Excluded from covariance model:'), '1Y must render exclusion banner');
+  assert.ok(html1Y.includes('ANT (20.0% of portfolio)'), 'Banner must include excluded ticker and portfolio weight');
+  assert.ok(html1Y.includes('Only 16 daily observations in 1 Year window (126 required for portfolio risk model).'), 'Banner must include observation count, lookback, and required threshold');
+  assert.ok(html1Y.includes('Risk metrics cover 80.0% of portfolio.'), 'Banner must include remaining risk-model coverage');
 });

@@ -146,6 +146,8 @@ export interface VolatilityRiskAnalysis {
   startDate: string | null;
   endDate: string | null;
   alignedSessionCount: number;
+  spySessionCount: number;
+  limitingHolding: { ticker: string; sessions: number; spySessions: number } | null;
   coveredEquityWeightPct: number;
   coveredTotalWeightPct: number;
   portfolioVolatilityPct: number | null;
@@ -278,6 +280,7 @@ export interface ComputePortfolioRiskInput {
   lookbackPeriod: LookbackPeriodId;
   thresholds?: Partial<PortfolioRiskThresholds>;
   benchmarkSectorWeights?: Record<string, number> | null;
+  now?: Date;
 }
 
 function sampleMean(values: readonly number[]): number {
@@ -310,6 +313,56 @@ function sampleCovariance(xs: readonly number[], ys: readonly number[]): number 
   return sum / (n - 1);
 }
 
+export function filterCompletedDailySeries(
+  series: SecurityHistorySeries,
+  now: Date = new Date()
+): SecurityHistorySeries {
+  if (!series || series.bars.length === 0) return series;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  const etDate = `${get('year')}-${get('month')}-${get('day')}`;
+  const etHour = Number(get('hour')) % 24;
+  const etMinute = Number(get('minute'));
+  const etMinutes = etHour * 60 + etMinute;
+
+  // Before 16:15 ET, exclude today's in-progress daily bar
+  if (etMinutes < 16 * 60 + 15) {
+    const filteredBars = series.bars.filter((b) => b.date < etDate);
+    if (filteredBars.length === series.bars.length) return series;
+    return {
+      ...series,
+      bars: filteredBars,
+      earliestDate: filteredBars[0]?.date ?? null,
+      latestDate: filteredBars[filteredBars.length - 1]?.date ?? null,
+    };
+  }
+  return series;
+}
+
+export function getPortfolioMinObservations(lookbackPeriod: LookbackPeriodId): number {
+  switch (lookbackPeriod) {
+    case '30D':
+      return 15;
+    case '60D':
+      return 25;
+    case '90D':
+      return 30;
+    case '180D':
+      return 45;
+    case '1Y':
+    default:
+      return 60;
+  }
+}
+
 function computeSeriesMaxDrawdown(returns: readonly { date: string; ret: number }[]): {
   maxDrawdownPct: number | null;
   peakDate: string | null;
@@ -320,13 +373,20 @@ function computeSeriesMaxDrawdown(returns: readonly { date: string; ret: number 
     return { maxDrawdownPct: null, peakDate: null, troughDate: null, curve: [] };
   }
 
+  const baselineDate = shiftIsoDate(returns[0].date, -1);
   let equity = 100;
   let peak = 100;
-  let peakDate = returns[0].date;
+  let peakDate = baselineDate;
   let maxDd = 0;
-  let maxPeakDate: string | null = returns[0].date;
-  let maxTroughDate: string | null = returns[0].date;
-  const curve: DrawdownCurvePoint[] = [];
+  let maxPeakDate: string | null = baselineDate;
+  let maxTroughDate: string | null = baselineDate;
+  const curve: DrawdownCurvePoint[] = [
+    {
+      date: baselineDate,
+      indexedValue: 100,
+      drawdownPct: 0,
+    },
+  ];
 
   for (const pt of returns) {
     equity = equity * (1 + pt.ret);
@@ -717,17 +777,34 @@ export function computePortfolioRiskAnalysis(
       : null;
 
   // 2. Individual & Portfolio Volatility, Covariance, Risk Contribution, Beta & Max Drawdown
-  const spyReturns = spySeries && spySeries.bars.length >= 2 ? computeDailyReturns(spySeries.bars) : [];
+  const evalNow = input.now ?? new Date();
+  const effectiveSpySeries = spySeries ? filterCompletedDailySeries(spySeries, evalNow) : null;
+  const spyReturns =
+    effectiveSpySeries && effectiveSpySeries.bars.length >= 2
+      ? computeDailyReturns(effectiveSpySeries.bars)
+      : [];
   const spyReturnMap = new Map<string, number>();
   for (const pt of spyReturns) spyReturnMap.set(pt.date, pt.ret);
+
+  const spyLatestDate = spyReturns.length > 0 ? spyReturns[spyReturns.length - 1].date : null;
+  const spyWindowCount =
+    spyLatestDate !== null
+      ? spyReturns.filter((r) => r.date >= shiftIsoDate(spyLatestDate, -cfg.calendarDays)).length
+      : 0;
 
   // Per-holding returns within lookback window
   const holdingReturnMaps = new Map<string, Map<string, number>>();
   const holdingSeriesList: SecurityHistorySeries[] = [];
   const excludedFromRiskModel: Array<{ ticker: string; reason: string; weightPct: number | null }> = [];
 
+  const minPortfolioObs = Math.max(
+    getPortfolioMinObservations(lookbackPeriod),
+    spyWindowCount > 0 ? Math.ceil(0.5 * spyWindowCount) : 0
+  );
+
   for (const pos of pricedPositions) {
-    const series = historyMap[pos.ticker];
+    const rawSeries = historyMap[pos.ticker];
+    const series = rawSeries ? filterCompletedDailySeries(rawSeries, evalNow) : undefined;
     if (!series || series.bars.length < 2) {
       pos.historyWarning = series?.error || 'Historical adjusted daily prices unavailable.';
       excludedFromRiskModel.push({
@@ -755,8 +832,8 @@ export function computePortfolioRiskAnalysis(
     const windowReturns = allReturns.filter((r) => r.date >= cutoffDate);
     pos.historyObservationCount = windowReturns.length;
 
-    if (windowReturns.length < MIN_PAIRWISE_OBSERVATIONS) {
-      pos.historyWarning = `Only ${windowReturns.length} daily observations in ${cfg.label} window (${MIN_PAIRWISE_OBSERVATIONS} required).`;
+    if (windowReturns.length < minPortfolioObs) {
+      pos.historyWarning = `Only ${windowReturns.length} daily observations in ${cfg.label} window (${minPortfolioObs} required for portfolio risk model).`;
       excludedFromRiskModel.push({
         ticker: pos.ticker,
         reason: pos.historyWarning,
@@ -781,8 +858,8 @@ export function computePortfolioRiskAnalysis(
     pos.maxDrawdownPct = dd.maxDrawdownPct;
 
     // Individual beta vs SPY
-    if (spySeries && spySeries.bars.length >= 2) {
-      const alignedSpy = alignSecurityReturns(series.bars, spySeries.bars);
+    if (effectiveSpySeries && effectiveSpySeries.bars.length >= 2) {
+      const alignedSpy = alignSecurityReturns(series.bars, effectiveSpySeries.bars);
       if (alignedSpy.length > 0) {
         const latestSpyDate = alignedSpy[alignedSpy.length - 1].date;
         const spyCutoff = shiftIsoDate(latestSpyDate, -cfg.calendarDays);
@@ -819,7 +896,7 @@ export function computePortfolioRiskAnalysis(
   };
 
   let commonDates = getCommonDates(modeledPositions);
-  while (modeledPositions.length > 1 && commonDates.length < MIN_PAIRWISE_OBSERVATIONS) {
+  while (modeledPositions.length > 1 && commonDates.length < minPortfolioObs) {
     // Drop the holding with the fewest observations
     let worstIdx = 0;
     for (let i = 1; i < modeledPositions.length; i++) {
@@ -835,10 +912,11 @@ export function computePortfolioRiskAnalysis(
   }
 
   const coveredEquityValue = modeledPositions.reduce((s, p) => s + (p.marketValue ?? 0), 0);
+  const riskModelTotalValue = coveredEquityValue + cashBalance;
   const coveredEquityWeightPct =
     totalEquityValue > 0 ? (coveredEquityValue / totalEquityValue) * 100 : 0;
   const coveredTotalWeightPct =
-    totalPortfolioValue > 0 ? ((coveredEquityValue + cashBalance) / totalPortfolioValue) * 100 : 0;
+    totalPortfolioValue > 0 ? (riskModelTotalValue / totalPortfolioValue) * 100 : 0;
 
   let portfolioVolatilityPct: number | null = null;
   let weightedAvgHoldingVolPct: number | null = null;
@@ -851,18 +929,18 @@ export function computePortfolioRiskAnalysis(
   let drawdownCurve: DrawdownCurvePoint[] = [];
   let volatilityUnavailableReason: string | null = null;
 
-  if (modeledPositions.length === 0 || commonDates.length < MIN_PAIRWISE_OBSERVATIONS) {
+  if (modeledPositions.length === 0 || commonDates.length < minPortfolioObs) {
     volatilityUnavailableReason =
       pricedPositions.length === 0
         ? 'Add priced holdings to calculate historical portfolio volatility, beta, and drawdown.'
-        : `Insufficient aligned historical daily returns (${commonDates.length} common sessions; at least ${MIN_PAIRWISE_OBSERVATIONS} required over ${cfg.label}).`;
+        : `Insufficient aligned historical daily returns (${commonDates.length} common sessions; at least ${minPortfolioObs} required over ${cfg.label}).`;
   } else {
     const m = modeledPositions.length;
     const T = commonDates.length;
 
-    // Actual total-portfolio weights (cash naturally enters as weight w_cash with 0 return variance)
+    // Risk-model weights renormalized over covered equity + cash (excludes short-history holdings from denominator)
     const weights = modeledPositions.map((p) =>
-      totalPortfolioValue > 0 && p.marketValue !== null ? p.marketValue / totalPortfolioValue : 0
+      riskModelTotalValue > 0 && p.marketValue !== null ? p.marketValue / riskModelTotalValue : 0
     );
 
     // Build T x m return matrix
@@ -961,7 +1039,7 @@ export function computePortfolioRiskAnalysis(
       }
     }
     betaObservationCount = spyAlignedPort.length;
-    if (spyAlignedPort.length >= MIN_PAIRWISE_OBSERVATIONS) {
+    if (spyAlignedPort.length >= minPortfolioObs) {
       const varSpy = sampleVariance(spyAlignedBench);
       const covPortSpy = sampleCovariance(spyAlignedPort, spyAlignedBench);
       if (varSpy !== null && varSpy > EPSILON && covPortSpy !== null) {
@@ -1278,7 +1356,12 @@ export function computePortfolioRiskAnalysis(
       const posB = posByTicker.get(symB);
       const wB = (posB?.weightPct ?? 0) / 100;
 
-      if (cell && cell.correlation !== null && Number.isFinite(cell.correlation)) {
+      if (
+        cell &&
+        cell.correlation !== null &&
+        Number.isFinite(cell.correlation) &&
+        cell.observationCount >= minPortfolioObs
+      ) {
         peerCorrNum += wB * cell.correlation;
         peerCorrDen += wB;
 
@@ -1489,6 +1572,20 @@ export function computePortfolioRiskAnalysis(
     startDate: commonDates.length > 0 ? commonDates[0] : null,
     endDate: commonDates.length > 0 ? commonDates[commonDates.length - 1] : null,
     alignedSessionCount: commonDates.length,
+    spySessionCount: spyWindowCount,
+    limitingHolding:
+      spyWindowCount > 0 && commonDates.length > 0 && commonDates.length < spyWindowCount && modeledPositions.length > 0
+        ? (() => {
+            const minPos = modeledPositions.reduce((best, cur) =>
+              cur.historyObservationCount < best.historyObservationCount ? cur : best
+            );
+            return {
+              ticker: minPos.ticker,
+              sessions: minPos.historyObservationCount,
+              spySessions: spyWindowCount,
+            };
+          })()
+        : null,
     coveredEquityWeightPct,
     coveredTotalWeightPct,
     portfolioVolatilityPct,
