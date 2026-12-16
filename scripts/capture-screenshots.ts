@@ -68,8 +68,29 @@ const SCREENS: ScreenSpec[] = [
     filename: 'gp.png',
     waitForReady: async (page) => {
       await page.getByText('LAST PRICE', { exact: false }).first().waitFor({ state: 'visible', timeout: 20000 });
-      await waitForNoSpinners(page);
-      await page.waitForTimeout(800);
+      await waitForModuleContentReady(page, {
+        moduleId: 'GP',
+        description: 'ticker headlines rendered with no loading skeletons',
+        timeoutMs: 30000,
+        predicate: () => {
+          const mainPane = document.querySelector('.lg\\:flex-row > div:last-child') || document.body;
+          const text = (mainPane as HTMLElement).innerText || '';
+          const hasHeadlinesSection = /HEADLINES/i.test(text);
+          const spinnerCount = mainPane.querySelectorAll('.animate-spin').length;
+          const pulseCount = mainPane.querySelectorAll('.animate-pulse').length;
+          const headlineLinks = Array.from(mainPane.querySelectorAll('a[target="_blank"]')).filter(
+            (a) => (a.textContent || '').trim().length > 10
+          );
+          const hasEmptyNotice = /NO RECENT HEADLINES/i.test(text);
+          return (
+            hasHeadlinesSection &&
+            spinnerCount === 0 &&
+            pulseCount === 0 &&
+            (headlineLinks.length > 0 || hasEmptyNotice)
+          );
+        },
+      });
+      await waitForFontsAndImages(page, 10000);
     },
   },
   {
@@ -79,7 +100,10 @@ const SCREENS: ScreenSpec[] = [
     waitForReady: async (page) => {
       const askInput = page.locator('textarea, input[placeholder*="Ask"], input[placeholder*="ask"]').first();
       await askInput.waitFor({ state: 'visible', timeout: 10000 });
-      const initialLen = await page.evaluate(() => document.body.innerText.length);
+      const initialLen = await page.evaluate(() => {
+        const mainPane = document.querySelector('.lg\\:flex-row > div:last-child') || document.body;
+        return ((mainPane as HTMLElement).innerText || document.body.innerText).length;
+      });
       await askInput.fill('Give me a brief financial and valuation overview of Apple (AAPL).');
       const sendBtn = page.getByRole('button', { name: /send/i }).first();
       if (await sendBtn.isVisible().catch(() => false)) {
@@ -87,17 +111,28 @@ const SCREENS: ScreenSpec[] = [
       } else {
         await askInput.press('Enter');
       }
-      await page.waitForFunction(
-        (minLen) => {
-          const text = document.body.innerText;
-          const isThinking = /thinking|analyzing|generating/i.test(text);
-          const spinners = document.querySelectorAll('.animate-spin').length;
-          return text.length > minLen + 200 && !isThinking && spinners === 0;
-        },
-        initialLen,
-        { timeout: 45000 }
-      ).catch(() => {});
-      await page.waitForTimeout(800);
+      try {
+        await page.waitForFunction(
+          (minLen) => {
+            const mainPane = document.querySelector('.lg\\:flex-row > div:last-child') || document.body;
+            const bodyText = (mainPane as HTMLElement).innerText || document.body.innerText;
+            const spinnerCount = mainPane.querySelectorAll('.animate-spin').length;
+            const pulseCount = mainPane.querySelectorAll('.animate-pulse').length;
+            return (
+              bodyText.length > minLen + 200 &&
+              spinnerCount === 0 &&
+              pulseCount === 0
+            );
+          },
+          initialLen,
+          { timeout: 60000 }
+        );
+      } catch (err) {
+        throw new Error(
+          `ASK QI response did not complete within 60s: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      await waitForFontsAndImages(page, 10000);
     },
   },
   {
@@ -362,6 +397,40 @@ const SCREENS: ScreenSpec[] = [
 
 function isValidPng(buffer: Buffer): boolean {
   return buffer.length > 1024 && buffer.subarray(0, 8).equals(PNG_SIGNATURE);
+}
+
+export function isAskResponseComplete(state: {
+  bodyText: string;
+  initialLength: number;
+  spinnerCount: number;
+  pulseCount: number;
+}): boolean {
+  return (
+    state.bodyText.length > state.initialLength + 200 &&
+    state.spinnerCount === 0 &&
+    state.pulseCount === 0
+  );
+}
+
+export async function waitForModuleContentReady(
+  page: Page,
+  options: {
+    moduleId: string;
+    description: string;
+    timeoutMs?: number;
+    predicate: () => boolean;
+  }
+): Promise<void> {
+  const timeoutMs = options.timeoutMs ?? 30000;
+  try {
+    await page.waitForFunction(options.predicate, undefined, { timeout: timeoutMs });
+  } catch (err) {
+    throw new Error(
+      `${options.moduleId} failed content readiness (${options.description}) within ${timeoutMs}ms: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    );
+  }
 }
 
 export type ScreenshotOrientation = 'landscape' | 'portrait';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ORIENTATION_VIEWPORTS, parseArgs } from '../scripts/capture-screenshots';
+import { isAskResponseComplete, ORIENTATION_VIEWPORTS, parseArgs } from '../scripts/capture-screenshots';
 
 test('parseArgs defaults to landscape (1440x900) when orientation is omitted', () => {
   const parsed = parseArgs(['--screen=SETT']);
@@ -25,5 +25,39 @@ test('parseArgs rejects invalid orientation values', () => {
   assert.throws(
     () => parseArgs(['--orientation=square']),
     /Invalid orientation "square"\. Supported values: portrait, landscape\./
+  );
+});
+
+test('isAskResponseComplete requires completed provenance and no loading indicators', () => {
+  const longAnswer = 'Apple Inc. financial and valuation overview. '.repeat(10) + 'GEMINI · gemini-2.5-flash';
+
+  assert.equal(
+    isAskResponseComplete({
+      bodyText: longAnswer,
+      initialLength: 100,
+      spinnerCount: 0,
+      pulseCount: 0,
+    }),
+    true
+  );
+
+  assert.equal(
+    isAskResponseComplete({
+      bodyText: longAnswer,
+      initialLength: 100,
+      spinnerCount: 0,
+      pulseCount: 1,
+    }),
+    false
+  );
+
+  assert.equal(
+    isAskResponseComplete({
+      bodyText: 'Analyzing Apple financials... '.repeat(10),
+      initialLength: 100,
+      spinnerCount: 1,
+      pulseCount: 0,
+    }),
+    false
   );
 });
