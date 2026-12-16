@@ -2970,9 +2970,11 @@ export default function Workspace({
                 <button
                   type="button"
                   onClick={handleToggleAllHpDays}
-                  className="px-2 py-0.5 rounded text-xs font-mono font-bold uppercase tracking-wider border border-[#3a3a3a] bg-black text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]"
+                  aria-label={allDaysExpanded ? 'Collapse all days' : 'Expand all days'}
+                  title={allDaysExpanded ? 'Collapse all days' : 'Expand all days'}
+                  className="text-xs font-bold text-zinc-300 uppercase cursor-pointer focus-visible:outline-none"
                 >
-                  {allDaysExpanded ? 'COLLAPSE ALL' : 'EXPAND ALL'}
+                  {allDaysExpanded ? '[-]' : '[+]'}
                 </button>
               </div>
             )}
