@@ -20,6 +20,18 @@ interface CommandPanelProps {
 }
 
 const SPLIT_STORAGE_KEY = 'quorix_tracked_equities_height_pct';
+const DEFAULT_EQUITIES_HEIGHT_PCT = 52.8;
+const MIN_EQUITIES_HEIGHT_PCT = 15;
+const MAX_EQUITIES_HEIGHT_PCT = 100;
+const COLLAPSE_SNAP_THRESHOLD_PCT = 2;
+
+function clampEquitiesHeightPct(pct: number): number {
+  const clamped = Math.min(MAX_EQUITIES_HEIGHT_PCT, Math.max(MIN_EQUITIES_HEIGHT_PCT, pct));
+  if (100 - clamped <= COLLAPSE_SNAP_THRESHOLD_PCT) {
+    return MAX_EQUITIES_HEIGHT_PCT;
+  }
+  return parseFloat(clamped.toFixed(1));
+}
 
 export default function CommandPanel({
   stocks,
@@ -37,12 +49,12 @@ export default function CommandPanel({
       const saved = localStorage.getItem(SPLIT_STORAGE_KEY);
       if (saved) {
         const parsed = parseFloat(saved);
-        if (!isNaN(parsed)) return Math.min(85, Math.max(15, parsed));
+        if (!isNaN(parsed)) return clampEquitiesHeightPct(parsed);
       }
     } catch {
       // ignore storage errors
     }
-    return 50;
+    return DEFAULT_EQUITIES_HEIGHT_PCT;
   });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isEditingEquities, setIsEditingEquities] = useState<boolean>(false);
@@ -96,8 +108,7 @@ export default function CommandPanel({
 
       const offsetFromBottom = rect.bottom - e.clientY;
       const pct = (offsetFromBottom / rect.height) * 100;
-      const clamped = Math.min(85, Math.max(15, pct));
-      setEquitiesHeightPct(parseFloat(clamped.toFixed(1)));
+      setEquitiesHeightPct(clampEquitiesHeightPct(pct));
     };
 
     const handlePointerUp = () => {
@@ -121,6 +132,8 @@ export default function CommandPanel({
 
   // Command structures - exclude subcommands marked hideInSidebar and user-hidden commands (SETT is always visible)
   const commands = getVisibleSidebarCommands(hiddenCommands);
+  const commandsHeightPct = parseFloat((100 - equitiesHeightPct).toFixed(1));
+  const isCommandsCollapsed = commandsHeightPct <= COLLAPSE_SNAP_THRESHOLD_PCT;
 
   return (
     <div className="w-full lg:w-72 h-full bg-[#050505] border-[#333] border-r flex flex-col font-mono text-xs select-none overflow-hidden">
@@ -128,41 +141,45 @@ export default function CommandPanel({
       <div ref={splitContainerRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Standard Terminal CLI codes list */}
         <div
-          className="flex flex-col min-h-0"
-          style={{ height: `${100 - equitiesHeightPct}%` }}
+          className="flex flex-col min-h-0 overflow-hidden"
+          style={{ flex: `${commandsHeightPct} 1 0%` }}
         >
-          <div className="px-3 pt-3 pb-2 shrink-0 text-xs text-zinc-300 font-bold tracking-widest uppercase">
-            <span>Terminal Commands</span>
-          </div>
-          
-          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 pb-3 space-y-1">
-            {commands.map((cmd) => {
-              const isSelected = activeScreen === cmd.code || (cmd.code === 'SETT' && activeScreen === 'SETTINGS');
-              return (
-                <button
-                  key={cmd.code}
-                  onClick={() => onSelectScreen(cmd.code)}
-                  title={`${cmd.code} - ${cmd.name}: ${cmd.description}`}
-                  className={`w-full text-left min-h-8 px-2 py-1.5 rounded transition-all flex items-center space-x-2.5 ${
-                    isSelected
-                      ? 'bg-[#1a1a1a] border border-[#ff9900] text-white'
-                      : 'bg-[#010101] hover:bg-[#111] border border-transparent text-zinc-300'
-                  }`}
-                  id={`cmd-shortcut-${cmd.code}`}
-                >
-                  <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-16 text-center shrink-0">
-                    {cmd.code}
-                  </div>
-                  
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-zinc-200 text-xs truncate">
-                      {cmd.name}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          {!isCommandsCollapsed && (
+            <>
+              <div className="px-3 pt-3 pb-2 shrink-0 text-xs text-zinc-300 font-bold tracking-widest uppercase">
+                <span>Terminal Commands</span>
+              </div>
+              
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 pb-3 space-y-1">
+                {commands.map((cmd) => {
+                  const isSelected = activeScreen === cmd.code || (cmd.code === 'SETT' && activeScreen === 'SETTINGS');
+                  return (
+                    <button
+                      key={cmd.code}
+                      onClick={() => onSelectScreen(cmd.code)}
+                      title={`${cmd.code} - ${cmd.name}: ${cmd.description}`}
+                      className={`w-full text-left min-h-8 px-2 py-1.5 rounded transition-all flex items-center space-x-2.5 ${
+                        isSelected
+                          ? 'bg-[#1a1a1a] border border-[#ff9900] text-white'
+                          : 'bg-[#010101] hover:bg-[#111] border border-transparent text-zinc-300'
+                      }`}
+                      id={`cmd-shortcut-${cmd.code}`}
+                    >
+                      <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-16 text-center shrink-0">
+                        {cmd.code}
+                      </div>
+                      
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-zinc-200 text-xs truncate">
+                          {cmd.name}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Draggable resize bar for Tracked Equities height */}
@@ -174,7 +191,7 @@ export default function CommandPanel({
             e.preventDefault();
             setIsDragging(true);
           }}
-          onDoubleClick={() => setEquitiesHeightPct(50)}
+          onDoubleClick={() => setEquitiesHeightPct(DEFAULT_EQUITIES_HEIGHT_PCT)}
           title="Drag up or down to resize Tracked Equities (double-click to reset)"
           className={`h-2.5 shrink-0 border-y flex items-center justify-center cursor-row-resize transition-colors group touch-none ${
             isDragging
@@ -190,8 +207,8 @@ export default function CommandPanel({
 
         {/* Tracked equity list */}
         <div
-          className="flex flex-col min-h-0 border-b border-[#333]"
-          style={{ height: `${equitiesHeightPct}%` }}
+          className="flex flex-col min-h-0 border-b border-[#333] overflow-hidden"
+          style={{ flex: `${equitiesHeightPct} 1 0%` }}
         >
           <div className="px-3 pt-3 pb-2 shrink-0 flex items-center justify-between text-xs text-zinc-300 font-bold tracking-wider uppercase gap-2">
             <span className="whitespace-nowrap shrink-0">Tracked Equities</span>
