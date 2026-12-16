@@ -63,7 +63,7 @@ import {
   type HistoricalPriceBar,
 } from '../utils/historicalPricing';
 import NewsPaywallBadge from './NewsPaywallBadge';
-import NewsCard, { cleanHeadline, cleanSummary, formatDisplayTime } from './NewsCard';
+import NewsCard, { assignLeadTickers, buildSparklinePoints, cleanHeadline, cleanSummary, computeNewsGridCapacity, extractSparklineCloses, formatDisplayTime } from './NewsCard';
 import { NewsSentimentHero } from './NewsSentimentHero';
 import {
   analyzeDailyMarketSentiment,
@@ -2599,6 +2599,30 @@ export default function Workspace({
 
   const [generalNewsArticles, setGeneralNewsArticles] = useState<any[]>([]);
   const [newsPage, setNewsPage] = useState<number>(0);
+  const [newsGridPageSize, setNewsGridPageSize] = useState<number>(9);
+  const newsGridViewportRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeScreen !== 'NEWS' || newsHubTab !== 'LATEST') return;
+    const el = newsGridViewportRef.current;
+    if (!el) return;
+
+    const updateCapacity = (w: number, h: number) => {
+      const { pageSize } = computeNewsGridCapacity(w, h);
+      setNewsGridPageSize((prev) => (prev === pageSize ? prev : pageSize));
+    };
+
+    updateCapacity(el.clientWidth, el.clientHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        updateCapacity(entry.contentRect.width, entry.contentRect.height);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [activeScreen, newsHubTab]);
   const [headlinesReady, setHeadlinesReady] = useState<boolean>(false);
   useEffect(() => {
     setNewsPage(0);
@@ -3440,7 +3464,7 @@ export default function Workspace({
         const hpDiffPaddingClass = 'pl-3 pr-6';
 
         return (
-              <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+              <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                 <div className="bg-black border border-[#333] p-4 rounded text-zinc-300 font-sans leading-relaxed text-xs">
                   <StructuredAnrReport
                     key={currentStock.symbol}
@@ -4000,9 +4024,9 @@ export default function Workspace({
           })() : (
           <>
           {(() => {
-            const PAGE_SIZE = 8;
+            const PAGE_SIZE = newsGridPageSize;
             const totalPages = Math.max(1, Math.ceil(displayedNewsArticles.length / PAGE_SIZE));
-            const safePage = Math.min(newsPage, totalPages - 1);
+            const safePage = Math.max(0, Math.min(newsPage, totalPages - 1));
             const pagedArticles = displayedNewsArticles.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE);
             let newStaggerIdx = 0;
             const hpColGroup = (
@@ -4121,9 +4145,9 @@ export default function Workspace({
                       </div>
           </div>
 
-          <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+          <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
             {newsLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
                     key={idx}
@@ -4141,14 +4165,147 @@ export default function Workspace({
               <>
                 <style>{`@keyframes quorixNewsFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }`}</style>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {pagedArticles.map((item, idx) => {
+                      {activeNewsHubFilterTickers.length > 0 ? (() => {
+                        const activeFilterSet = new Set(activeNewsHubFilterTickers);
+                        const activeTickerSymbol = activeNewsHubFilterTickers[0];
+                        const primaryFilteredStock = stocks[activeTickerSymbol];
+                        const filteredCompanyName = primaryFilteredStock?.name?.trim() || '';
+                        const filteredChangePercent = primaryFilteredStock ? primaryFilteredStock.changePercent : undefined;
+                        const filteredSparkline = primaryFilteredStock && Array.isArray(primaryFilteredStock.history) && primaryFilteredStock.history.length >= 2
+                          ? primaryFilteredStock.history.slice(-12).map((pt) => pt.close).filter((v) => typeof v === 'number' && Number.isFinite(v))
+                          : undefined;
+                        const hasFilteredChange = typeof filteredChangePercent === 'number' && Number.isFinite(filteredChangePercent);
+                        const hasFilteredSparkline = Array.isArray(filteredSparkline) && filteredSparkline.length >= 2;
+                        const filteredColor = hasFilteredChange && filteredChangePercent < 0 ? '#ef4444' : '#22c55e';
+                        const tickerSelectHandler = onFilterNewsTicker ?? onSelectTicker;
+
+                        return (
+                          <div className="bg-[#050505] rounded-xl px-3.5 py-2 space-y-2">
+                            <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#1f2329] font-mono">
+                              <div className="min-w-0">
+                                <div className="text-lg font-bold text-white tracking-wide leading-tight">
+                                  {activeTickerSymbol}
+                                </div>
+                                {filteredCompanyName && (
+                                  <div className="text-xs text-zinc-400 font-sans truncate">
+                                    {filteredCompanyName}
+                                  </div>
+                                )}
+                              </div>
+                              {(hasFilteredChange || hasFilteredSparkline) && (
+                                <div className="flex items-center gap-3 shrink-0 text-[13px]">
+                                  {hasFilteredChange && (
+                                    <span style={{ color: filteredColor }}>
+                                      {filteredChangePercent > 0 ? '+' : ''}
+                                      {filteredChangePercent.toFixed(1)}%
+                                    </span>
+                                  )}
+                                  {hasFilteredSparkline && (
+                                    <svg width="72" height="26" aria-hidden="true" className="shrink-0">
+                                      <polyline
+                                        points={buildSparklinePoints(filteredSparkline)}
+                                        fill="none"
+                                        stroke={filteredColor}
+                                        strokeWidth="1.5"
+                                      />
+                                    </svg>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                            <div className="divide-y divide-[#1f2329]" role="list" aria-label="Filtered market news">
+                              {pagedArticles.map((item, idx) => {
+                                const apiTickers: string[] = Array.isArray(item.relatedTickers)
+                                  ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
+                                  : [];
+                                const relatedTickers = apiTickers.length > 0
+                                  ? Array.from(new Set(apiTickers))
+                                  : getRelatedTickers(item.title, item.content || '', stocks);
+                                const visibleRelated = relatedTickers.filter((t) => !activeFilterSet.has(t)).slice(0, 3);
+                                const displayTime = formatDisplayTime(item.publishedAt || item.time);
+                                const cleanedTitle = cleanHeadline(item.title, item.source);
+                                const rawSummary =
+                                  item.content ||
+                                  (item as { summary?: string; description?: string; snippet?: string }).summary ||
+                                  (item as { description?: string }).description ||
+                                  (item as { snippet?: string }).snippet;
+                                const cleanedItemSummary = cleanSummary(rawSummary, cleanedTitle);
+                                const itemKey = String(item.id || item.url || item.title || idx);
+
+                                return (
+                                  <article key={itemKey} className="py-3 first:pt-1 last:pb-1 flex flex-col gap-1.5">
+                                    {displayTime && (
+                                      <div className="text-[11px] font-mono text-zinc-400">
+                                        {displayTime}
+                                      </div>
+                                    )}
+                                    <div className="leading-snug break-words">
+                                      <a
+                                        href={item.url || 'https://www.reuters.com'}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-[#f4f4f5] hover:text-[#38bdf8] text-[15px] leading-[1.4] font-serif font-normal hover:underline break-words"
+                                      >
+                                        {cleanedTitle}
+                                      </a>
+                                    </div>
+                                    {cleanedItemSummary && (
+                                      <p className="text-xs leading-[1.5] text-[#a1a1aa] font-normal font-sans line-clamp-2">
+                                        {cleanedItemSummary}
+                                      </p>
+                                    )}
+                                    {visibleRelated.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                        {visibleRelated.map((t) => (
+                                          <button
+                                            key={t}
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.preventDefault();
+                                              e.stopPropagation();
+                                              if (tickerSelectHandler) {
+                                                tickerSelectHandler(t);
+                                              }
+                                            }}
+                                            aria-label={`Filter news by ${t}`}
+                                            className="font-mono text-[11px] leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
+                                          >
+                                            {t}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </article>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })() : (() => {
+                        const pageArticlesWithTickers = pagedArticles.map((item) => {
                           const apiTickers: string[] = Array.isArray(item.relatedTickers)
                             ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
                             : [];
                           const relatedTickers = apiTickers.length > 0
                             ? Array.from(new Set(apiTickers))
                             : getRelatedTickers(item.title, item.content || '', stocks);
+                          return { item, relatedTickers };
+                        });
+                        const assignedLeads = assignLeadTickers(
+                          pageArticlesWithTickers.map(({ item, relatedTickers }) => ({
+                            symbol: item.symbol,
+                            relatedTickers,
+                          })),
+                          stocks
+                        );
+
+                        return (
+                      <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5">
+                        {pageArticlesWithTickers.map(({ item, relatedTickers }, idx) => {
+                          const primaryTicker = assignedLeads[idx];
+                          const matchedStock = primaryTicker ? stocks[primaryTicker] : undefined;
+                          const primaryChangePercent = matchedStock ? matchedStock.changePercent : undefined;
+                          const primarySparkline = extractSparklineCloses(matchedStock);
                           const itemKey = String(item.id || item.url || item.title || idx);
                           const isNew = !seenNewsKeysRef.current.has(itemKey);
                           const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
@@ -4183,16 +4340,21 @@ export default function Workspace({
                                 item={item}
                                 showTickers={true}
                                 relatedTickers={relatedTickers}
+                                primaryTicker={primaryTicker}
+                                primaryChangePercent={primaryChangePercent}
+                                primarySparkline={primarySparkline}
                                 onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
                               />
                             </div>
                           );
                         })}
                       </div>
+                        );
+                      })()}
 
               </>
             ) : newsLoading || (activeNewsHubFilterTickers.length === 0 && !headlinesReady) ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading market news">
+              <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
                     key={idx}
@@ -4584,7 +4746,7 @@ export default function Workspace({
               {examplesExpanded && (
                 <div className="p-4 pt-3 border-t border-[#3a3a3a] grid grid-cols-1 md:grid-cols-2 gap-5">
                   {/* Left Column */}
-                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+                  <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
                       <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2">
                         Company &amp; Stock Deep-Dives
@@ -4631,7 +4793,7 @@ export default function Workspace({
                   </div>
 
                   {/* Right Column */}
-                  <div className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
+                  <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
                       <div className={`text-[#ff9900] font-bold ${'text-xs'} uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2`}>
                         Live News &amp; Web-Grounded Queries
