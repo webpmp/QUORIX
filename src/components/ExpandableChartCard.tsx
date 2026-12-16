@@ -51,13 +51,9 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
               onClick={onToggleExpand}
               title={isExpanded ? 'Collapse chart (Restore view)' : 'Expand chart (Full width)'}
               aria-label={isExpanded ? `Collapse ${title}` : `Expand ${title}`}
-              className={`min-h-7 px-2.5 py-1 rounded text-xs font-mono font-bold uppercase transition-colors cursor-pointer border shrink-0 ${
-                isExpanded
-                  ? 'bg-[#1a1205] text-[#ff9900] border-[#ff9900]'
-                  : 'bg-black text-zinc-300 border-[#333] hover:text-white hover:border-[#ff9900]'
-              }`}
+              className="text-xs font-bold text-zinc-300 uppercase cursor-pointer shrink-0"
             >
-              {isExpanded ? 'COLLAPSE' : 'EXPAND'}
+              {isExpanded ? '[-]' : '[+]'}
             </button>
             )}
           </div>

@@ -4562,7 +4562,7 @@ export default function Workspace({
                   QI — ASK COMMAND EXAMPLES
                 </span>
                 <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
-                  {examplesExpanded ? 'COLLAPSE' : 'EXPAND'}
+                  {examplesExpanded ? '[-]' : '[+]'}
                 </span>
               </button>
 

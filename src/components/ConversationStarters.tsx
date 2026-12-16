@@ -262,7 +262,7 @@ export const ConversationStarters: React.FC<ConversationStartersProps> = ({
           QI — ASK COMMAND EXAMPLES
         </span>
         <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
-          {expanded ? 'COLLAPSE' : 'EXPAND'}
+          {expanded ? '[-]' : '[+]'}
         </span>
       </button>
 
