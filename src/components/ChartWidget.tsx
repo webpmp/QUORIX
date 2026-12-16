@@ -118,6 +118,7 @@ import StickyScreenHeader from './StickyScreenHeader';
 interface ChartWidgetProps {
   stock: StockData;
   onTickTimeChange?: (val: string) => void;
+  onExecuteCommand?: (cmd: string) => void;
   initialInterval?: ChartInterval;
   initialChartWidth?: number;
   initialCustomYRange?: YRange | null;
@@ -160,6 +161,7 @@ function loadSavedStudies(): StudyId[] {
 export default function ChartWidget({
   stock,
   onTickTimeChange,
+  onExecuteCommand,
   initialInterval,
   initialChartWidth = 600,
   initialCustomYRange = null,
@@ -3491,6 +3493,27 @@ export default function ChartWidget({
             )}
           </div>
             </>
+          ) : !stock?.symbol?.trim() ? (
+            <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
+              <div className={CHART_PANEL_HEADER_CLASS}>
+                <span className="text-zinc-300">PRICE HISTORY</span>
+              </div>
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-center font-mono select-none px-4 pointer-events-none">
+                <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                  NO TICKER SELECTED
+                </div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Enter a ticker symbol to view its price history.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onExecuteCommand?.('GP GOOG')}
+                  className="pointer-events-auto mt-3 px-3 py-1 rounded border border-amber-500/40 bg-amber-500/10 text-sm font-bold tracking-wider text-amber-400 hover:bg-amber-500/20 hover:border-amber-400/70 hover:text-amber-300 cursor-pointer transition-colors focus:outline-none focus:ring-1 focus:ring-amber-400/70"
+                >
+                  GP GOOG
+                </button>
+              </div>
+            </div>
           ) : chartDataPhase === 'pending' ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>

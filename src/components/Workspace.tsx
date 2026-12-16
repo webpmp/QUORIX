@@ -2796,7 +2796,7 @@ export default function Workspace({
             fallbackTitle="PRICE CHART RENDER ERROR"
             resetKey={selectedTicker}
           >
-            <ChartWidget stock={currentStock} onTickTimeChange={onTickTimeChange} />
+            <ChartWidget stock={currentStock} onTickTimeChange={onTickTimeChange} onExecuteCommand={onExecuteCommand} />
           </ErrorBoundary>
 
           {/* Ticker Headlines */}
@@ -2832,6 +2832,15 @@ export default function Workspace({
                     </div>
                   </div>
                 ))}
+              </div>
+            ) : !selectedTicker?.trim() ? (
+              <div className="text-center py-4 font-mono select-none">
+                <div className="text-zinc-300 text-xs uppercase font-bold tracking-wider">
+                  NO TICKER SELECTED
+                </div>
+                <p className="text-xs text-zinc-400 mt-1">
+                  Select a ticker to view headlines.
+                </p>
               </div>
             ) : tickerNews.length === 0 ? (
               <div className="text-center py-4 text-zinc-300 text-xs uppercase font-bold tracking-wider">
