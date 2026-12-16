@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { TerminalTooltip } from './TerminalTooltip';
 import { getEasternTimeComponents, isUSMarketHoliday } from '../utils/marketHours';
+import { formatQuoteWithPunctuation } from '../utils/headlineFormat';
 import {
   computeCompositeSentiment,
   computeIntradayPriceSentiment,
@@ -91,13 +92,6 @@ function pctColor(val: number | null | undefined): string {
   if (val > 0) return 'text-[#22c55e]';
   if (val < 0) return 'text-[#ef4444]';
   return 'text-zinc-300';
-}
-
-function formatQuoteWithPunctuation(text: string): string {
-  const stripped = text.trim().replace(/^["“”]+|["“”]+$/g, '').trim();
-  if (!stripped) return stripped;
-  if (/[.!?]$/.test(stripped)) return stripped;
-  return `${stripped}.`;
 }
 
 export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
