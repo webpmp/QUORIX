@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { StockData } from '../types';
 import { getMarketTimeDetails, getMarketStatusBadgeStyle } from '../utils/marketHours';
+import { WorldClockLandmark } from './WorldClockLandmark';
+import { formatClockTime, WORLD_CLOCKS } from './worldClockUtils';
 
 export type TapeDisplayMode = 'INDEX_TAPE' | 'WORLD_CLOCKS';
 
@@ -11,25 +13,7 @@ interface TickerTapeProps {
   onToggleMode?: () => void;
 }
 
-const WORLD_CLOCKS = [
-  { label: 'NYC', timeZone: 'America/New_York' },
-  { label: 'LON', timeZone: 'Europe/London' },
-  { label: 'TYO', timeZone: 'Asia/Tokyo' },
-  { label: 'HKG', timeZone: 'Asia/Hong_Kong' },
-  { label: 'FRA', timeZone: 'Europe/Berlin' },
-  { label: 'CHI', timeZone: 'America/Chicago' },
-  { label: 'SHA', timeZone: 'Asia/Shanghai' },
-  { label: 'SYD', timeZone: 'Australia/Sydney' },
-] as const;
 
-function formatClockTime(date: Date, timeZone: string): string {
-  return date.toLocaleTimeString('en-GB', {
-    timeZone,
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
 
 const TAPE_ITEMS = [
   { name: 'S&P 500', symbol: 'SPX' },
@@ -124,13 +108,14 @@ export default function TickerTape({
           {isWorldClocks ? 'WORLD CLOCKS' : badgeStyle.text}
         </button>
       </div>
-      <div className="flex space-x-6 items-center flex-1 min-w-0 overflow-x-auto overflow-y-hidden scrollbar-none">
+      <div className="flex space-x-6 items-center flex-1 min-w-0 min-h-[26px] overflow-x-auto overflow-y-hidden scrollbar-none">
         {isWorldClocks
           ? WORLD_CLOCKS.map((clock) => (
               <div
                 key={clock.label}
                 className="flex items-center space-x-1.5 px-2 py-0.5 rounded shrink-0"
               >
+                <WorldClockLandmark city={clock.label} />
                 <span className="text-zinc-400 font-semibold">{clock.label}</span>
                 <span className="text-white font-bold tabular-nums">
                   {formatClockTime(clockNow, clock.timeZone)}
