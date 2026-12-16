@@ -147,7 +147,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
     return runSmoothScroll(playingVideoId, false);
   }, [playingVideoId, channel?.id]);
 
-  if (loading && !channel) {
+  if (loading && (!channel || channel.videos.length === 0)) {
     const skeletonCount = pageSize || 8;
     return (
       <section aria-busy="true" aria-label="Loading QUORIX TV videos">
