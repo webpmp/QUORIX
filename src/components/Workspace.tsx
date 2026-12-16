@@ -3948,10 +3948,12 @@ export default function Workspace({
                     }
                     onSelectVideo={(video) => {
                       handleManualSelectTvVideo(video);
-                      if (isFilteredMode) {
-                        const chIdx = eligibleTvBroadcasters.findIndex((b) => b.id === video.broadcasterId);
-                        if (chIdx !== -1) setSelectedChannelIndex(chIdx);
-                      }
+                      const chIdx = eligibleTvBroadcasters.findIndex(
+                        (b) =>
+                          b.videos.some((v) => v.videoId === video.videoId) ||
+                          b.id === video.broadcasterId
+                      );
+                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
                     }}
                     loading={quorixTvLoading || (quorixTvBroadcasters.length === 0 && !quorixTvError)}
                     error={quorixTvError}
@@ -3974,10 +3976,12 @@ export default function Workspace({
                     pageSize={isFilteredMode ? undefined : tvCols * 5}
                     onSelectVideo={(video) => {
                       handleManualSelectTvVideo(video);
-                      if (isFilteredMode) {
-                        const chIdx = eligibleTvBroadcasters.findIndex((b) => b.id === video.broadcasterId);
-                        if (chIdx !== -1) setSelectedChannelIndex(chIdx);
-                      }
+                      const chIdx = eligibleTvBroadcasters.findIndex(
+                        (b) =>
+                          b.videos.some((v) => v.videoId === video.videoId) ||
+                          b.id === video.broadcasterId
+                      );
+                      if (chIdx !== -1) setSelectedChannelIndex(chIdx);
                     }}
                     onRetry={() => void fetchQuorixTvVideos(true)}
                   />
