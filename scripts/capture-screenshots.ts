@@ -131,6 +131,7 @@ const SCREENS: ScreenSpec[] = [
         );
       }
       await waitForFontsAndImages(page, 20000);
+      await page.getByText('LATEST MARKET NEWS').first().scrollIntoViewIfNeeded();
       // Wait for CSS keyframe animation `quorixArticleReveal` (1.2s) on the featured article container to finish
       await page.waitForFunction(
         () => {
@@ -363,37 +364,63 @@ function isValidPng(buffer: Buffer): boolean {
   return buffer.length > 1024 && buffer.subarray(0, 8).equals(PNG_SIGNATURE);
 }
 
+export type ScreenshotOrientation = 'landscape' | 'portrait';
+
+export const ORIENTATION_VIEWPORTS: Record<ScreenshotOrientation, { width: number; height: number }> = {
+  landscape: { width: 1440, height: 900 },
+  portrait: { width: 1200, height: 1600 },
+};
+
 function printUsage(): void {
   const validScreens = SCREENS.map((s) => s.id).join(', ');
-  console.log(`Usage: npm run screenshots [-- --help] [-- --screen=<NAME>]
+  console.log(`Usage: npm run screenshots [-- --help] [-- --screen=<NAME>] [-- --orientation=<landscape|portrait>]
 
 Options:
-  --help            Show this help message and exit without capturing
-  --screen=<NAME>   Capture only the specified screen
-                    Valid screens: ${validScreens}`);
+  --help                          Show this help message and exit without capturing
+  --screen=<NAME>                 Capture only the specified screen
+                                  Valid screens: ${validScreens}
+  --orientation=<landscape|portrait>
+                                  Viewport orientation (default: landscape 1440x900; portrait 1200x1600)`);
 }
 
-function parseArgs(argv: string[]): { help: boolean; screenId?: string } {
+export function parseArgs(argv: string[]): {
+  help: boolean;
+  screenId?: string;
+  orientation: ScreenshotOrientation;
+} {
   let help = false;
   let screenId: string | undefined;
+  let orientation: ScreenshotOrientation = 'landscape';
 
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
       help = true;
     } else if (arg.startsWith('--screen=')) {
       screenId = arg.slice('--screen='.length).trim().toUpperCase();
+    } else if (arg.startsWith('--orientation=')) {
+      const value = arg.slice('--orientation='.length).trim().toLowerCase();
+      if (value !== 'landscape' && value !== 'portrait') {
+        throw new Error(`Invalid orientation "${value}". Supported values: portrait, landscape.`);
+      }
+      orientation = value;
     } else {
-      console.error(`Unknown argument: ${arg}`);
-      printUsage();
-      process.exit(1);
+      throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
-  return { help, screenId };
+  return { help, screenId, orientation };
 }
 
 async function main(): Promise<void> {
-  const { help, screenId } = parseArgs(process.argv.slice(2));
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
+    printUsage();
+    process.exit(1);
+  }
+  const { help, screenId, orientation } = parsed;
   if (help) {
     printUsage();
     process.exit(0);
@@ -424,9 +451,10 @@ async function main(): Promise<void> {
 
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
+  const viewport = ORIENTATION_VIEWPORTS[orientation];
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
-    viewport: VIEWPORT,
+    viewport,
     deviceScaleFactor: 1,
   });
   const page = await context.newPage();
@@ -440,7 +468,7 @@ async function main(): Promise<void> {
     for (const screen of targetScreens) {
       const targetPath = path.join(OUTPUT_DIR, screen.filename);
       try {
-        await page.setViewportSize(screen.viewport ?? VIEWPORT);
+        await page.setViewportSize(viewport);
         console.log(`Capturing ${screen.id} (${screen.command}) -> docs/screenshots/${screen.filename}...`);
         await runTerminalCommand(page, screen.command);
         await screen.waitForReady(page);
@@ -476,4 +504,6 @@ async function main(): Promise<void> {
   console.log(`\nAll ${targetScreens.length} screenshot(s) captured successfully in docs/screenshots/.`);
 }
 
-main();
+if (process.argv[1]?.endsWith('capture-screenshots.ts')) {
+  main();
+}
