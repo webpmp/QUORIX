@@ -4,6 +4,7 @@ import {
   DES_QUERY_RE,
   MACRO_QUERY_RE,
   shouldRouteToNews,
+  classifyMarketSessionQuery,
 } from '../../utils/qiQueryClassifier';
 
 export type QiDataToolId =
@@ -13,7 +14,8 @@ export type QiDataToolId =
   | 'analyst'
   | 'institutional'
   | 'macro'
-  | 'news';
+  | 'news'
+  | 'market_session';
 
 export interface QiDataSource {
   provider: string;
@@ -37,6 +39,7 @@ export const DATA_TOOL_TTL_MS: Record<QiDataToolId, number> = {
   earnings: 60 * 60 * 1000,
   analyst: 60 * 60 * 1000,
   institutional: 60 * 60 * 1000,
+  market_session: 60 * 1000,
 };
 
 export class QiDataResilience {
@@ -134,6 +137,9 @@ export function buildQiDataPlan(
 
   if (shouldRouteToNews(cmd, screen)) {
     return ['news'];
+  }
+  if (classifyMarketSessionQuery(cmd, tickers).isMarketSession) {
+    return ['market_session'];
   }
   if (screen === 'INST' || /\b(inst|institutional|13f|holdings)\b/i.test(cmd)) {
     return ['institutional'];

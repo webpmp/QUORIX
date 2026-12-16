@@ -3,6 +3,7 @@ export const MACRO_QUERY_RE =
 
 import { FOCUS_TO_CARD, type FundamentalsCardId, type FundamentalsFocus } from './fundamentalsCards';
 import type { QiFundamentalsCardRequest } from './qiFundamentals';
+import { parseMarketSessionDate, MULTI_DAY_RANGE_RE } from './marketSessionDateParser';
 
 export const COMPARE_QUERY_RE = /\b(compare|vs\.?|versus)\b/i;
 
@@ -209,7 +210,116 @@ export function parseFundamentalsQuery(command: string): {
   };
 }
 
-export type QiQueryRoute = 'status' | 'chart' | 'fundamentals' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'general';
+export type QiQueryRoute = 'status' | 'chart' | 'fundamentals' | 'compare' | 'news' | 'anr' | 'des' | 'macro' | 'market_session' | 'general';
+
+export interface MarketSessionFocus {
+  kind: 'index' | 'sector';
+  symbol: string;
+}
+
+export interface MarketSessionIntent {
+  isMarketSession: boolean;
+  isCausal: boolean;
+  isRange?: boolean;
+  requestedDateStr?: string;
+  focus?: MarketSessionFocus;
+}
+
+const MARKET_SESSION_INDEX_ALIASES: Array<{ re: RegExp; symbol: string }> = [
+  { re: /\b(?:s\s*&\s*p(?:\s*500)?|spx)\b/i, symbol: '^GSPC' },
+  { re: /\bnasdaq(?:\s+composite)?\b/i, symbol: '^IXIC' },
+  { re: /\b(?:dow\s+jones|the\s+dow)\b/i, symbol: '^DJI' },
+  { re: /\b(?:russell(?:\s*2000)?|small\s+caps?)\b/i, symbol: '^RUT' },
+  { re: /\bvix\b/i, symbol: '^VIX' },
+];
+
+const MARKET_SESSION_SECTOR_ALIASES: Array<{ re: RegExp; symbol: string }> = [
+  { re: /\b(?:financials?|banks?)\b/i, symbol: 'XLF' },
+  { re: /\b(?:tech|technology)\b/i, symbol: 'XLK' },
+  { re: /\benergy\b/i, symbol: 'XLE' },
+  { re: /\b(?:health\s*care|healthcare)\b/i, symbol: 'XLV' },
+  { re: /\bconsumer\s+discretionary\b/i, symbol: 'XLY' },
+  { re: /\bconsumer\s+staples\b/i, symbol: 'XLP' },
+  { re: /\bindustrials?\b/i, symbol: 'XLI' },
+  { re: /\bmaterials?\b/i, symbol: 'XLB' },
+  { re: /\butilities\b/i, symbol: 'XLU' },
+  { re: /\breal\s+estate\b/i, symbol: 'XLRE' },
+  { re: /\bcommunications?\b/i, symbol: 'XLC' },
+];
+
+const MARKET_SESSION_GENERAL_RE =
+  /\b(?:what\s+happened\s+(?:today|yesterday|tomorrow|this\s+morning|tonight|on\s+\w+|last\s+\w+|this\s+\w+|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|(?:the\s+day\s+before(?:\s+yesterday)?)|in\s+the\s+market(?:\s+(?:today|yesterday))?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|how(?:'s|\s+is|\s+are|\s+did)\s+(?:the\s+)?(?:market|stocks?|equities)(?:\s+(?:doing|do|perform(?:ing)?))?(?:\s+(?:today|yesterday|on\s+\w+|last\s+\w+))?|market\s+(?:recap|summary|wrap)|why\s+(?:is|did)\s+(?:the\s+)?market\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
+
+const MARKET_SESSION_FOCUSED_RE =
+  /\b(?:how\s+(?:did|is|are)\s+.+?\s+(?:do|doing|perform(?:ing)?)|why\s+(?:is|did)\s+.+?\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
+
+const MARKET_SESSION_FOLLOWUP_RE =
+  /^\s*(?:what\s+about\s+.+|and\s+(?:the\s+day\s+before|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s*\??\s*$/i;
+
+const MARKET_SESSION_CAUSAL_RE = /\b(?:why|what\s+drove|cause|reason)\b/i;
+
+export function classifyMarketSessionQuery(
+  command: string,
+  tickers: string[] = [],
+  options: { now?: Date; anchorDateStr?: string; hasPriorSession?: boolean } = {}
+): MarketSessionIntent {
+  const cmd = (command || '').trim();
+  if (!cmd) return { isMarketSession: false, isCausal: false };
+
+  // Never intercept status, explicit news, or compare queries
+  if (isStatusQuery(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd) || COMPARE_QUERY_RE.test(cmd)) {
+    return { isMarketSession: false, isCausal: false };
+  }
+
+  // If explicit company tickers are present (other than DOW when explicit market context is used),
+  // do not capture company-specific queries.
+  const hasExplicitDowMarket = /\b(?:dow\s+jones|the\s+dow)\b/i.test(cmd) && !/\bdow\s+inc\b/i.test(cmd);
+  const nonDowTickers = tickers.filter((t) => t.toUpperCase() !== 'DOW' || !hasExplicitDowMarket);
+  if (nonDowTickers.length > 0) {
+    return { isMarketSession: false, isCausal: false };
+  }
+
+  let focus: MarketSessionFocus | undefined;
+  for (const alias of MARKET_SESSION_INDEX_ALIASES) {
+    if (alias.re.test(cmd)) {
+      focus = { kind: 'index', symbol: alias.symbol };
+      break;
+    }
+  }
+  if (!focus) {
+    for (const alias of MARKET_SESSION_SECTOR_ALIASES) {
+      if (alias.re.test(cmd)) {
+        focus = { kind: 'sector', symbol: alias.symbol };
+        break;
+      }
+    }
+  }
+
+  const parsedDate = parseMarketSessionDate(cmd, {
+    now: options.now,
+    anchorDateStr: options.anchorDateStr,
+  });
+  const isGeneral = MARKET_SESSION_GENERAL_RE.test(cmd);
+  const isFocused = Boolean(focus && MARKET_SESSION_FOCUSED_RE.test(cmd));
+  const isFollowUp = Boolean(options.hasPriorSession && MARKET_SESSION_FOLLOWUP_RE.test(cmd));
+  const isExplicitDateOnly = Boolean(
+    parsedDate.dateStr &&
+      /^\s*(?:what\s+happened\s+)?(?:on\s+)?(?:\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,?\s+\d{4})?)\s*\??\s*$/i.test(cmd)
+  );
+  const isRange = Boolean(parsedDate.isRange && (isGeneral || isFocused || MULTI_DAY_RANGE_RE.test(cmd)));
+
+  if (!isGeneral && !isFocused && !isFollowUp && !isExplicitDateOnly && !isRange) {
+    return { isMarketSession: false, isCausal: false };
+  }
+
+  return {
+    isMarketSession: true,
+    isCausal: MARKET_SESSION_CAUSAL_RE.test(cmd),
+    ...(isRange ? { isRange: true } : {}),
+    ...(parsedDate.dateStr ? { requestedDateStr: parsedDate.dateStr } : {}),
+    ...(focus ? { focus } : {}),
+  };
+}
 
 export function classifyQiQuery(
   command: string,
@@ -226,8 +336,11 @@ export function classifyQiQuery(
   const isDesQuery = !isMacroQuery && DES_QUERY_RE.test(command);
 
   if (isCompare && totalTickersCount >= 2) return 'compare';
-  if (isDesQuery && totalTickersCount >= 1 && !(isMacroQuery && equityTickersCount === 0)) return 'des';
   if (isNewsQuery) return 'news';
+  if (classifyMarketSessionQuery(command).isMarketSession && totalTickersCount === 0) {
+    return 'market_session';
+  }
+  if (isDesQuery && totalTickersCount >= 1 && !(isMacroQuery && equityTickersCount === 0)) return 'des';
   if (isAnrQuery) return 'anr';
   if (isMacroQuery) return 'macro';
   return 'general';

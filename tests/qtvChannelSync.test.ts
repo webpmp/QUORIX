@@ -10,6 +10,7 @@ function makeVideo(videoId: string, broadcasterId: string): QuorixTvVideo {
     publishedAt: '2026-12-15T12:00:00Z',
     thumbnailUrl: `https://example.com/${videoId}.jpg`,
     broadcasterId,
+    channelId: broadcasterId,
     broadcasterName: broadcasterId.toUpperCase(),
     broadcastStatus: 'recorded',
   };

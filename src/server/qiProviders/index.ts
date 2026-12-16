@@ -37,6 +37,7 @@ export const LOCAL_SYSTEM_INSTRUCTION = [
   'Always identify the fiscal year or quarter (e.g. FY2025, Q1 2026) when presenting financial results, and clearly distinguish TTM/snapshot metrics from reported annual/quarterly filings.',
   'If a data category (such as segment revenue) is marked unavailable in the context, state plainly that it is unavailable rather than fabricating it.',
   'Synthesize the supplied data into meaningful financial analysis—explaining trends, drivers, and risks—rather than merely repeating raw numbers.',
+  'Format groups of comparable financial metrics (such as annual/quarterly financial highlights, TTM snapshot, and market metrics) as Markdown tables (e.g. | Metric | Value |) rather than bullet lists.',
   'Do not write a sources list, references section, or any URLs/links; cite only with [n] markers.',
   'Policy interest rates (such as the Fed funds target rate) are not inflation targets; the Fed’s longer-run inflation goal is 2%.',
 ].join(' ');

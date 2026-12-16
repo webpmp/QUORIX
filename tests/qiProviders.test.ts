@@ -20,6 +20,9 @@ test('LOCAL_SYSTEM_INSTRUCTION includes no-web-access, no-sources-list, and 2% i
   assert.equal(LOCAL_SYSTEM_INSTRUCTION.includes('do not have live data'), true);
   assert.equal(LOCAL_SYSTEM_INSTRUCTION.includes('Do not write a sources list'), true);
   assert.equal(LOCAL_SYSTEM_INSTRUCTION.includes('2%'), true);
+  assert.match(LOCAL_SYSTEM_INSTRUCTION, /markdown\s+tables/i);
+  assert.match(LOCAL_SYSTEM_INSTRUCTION, /comparable\s+financial\s+metrics/i);
+  assert.match(LOCAL_SYSTEM_INSTRUCTION, /bullet\s+lists/i);
 });
 
 test('sanitizeLocalOutput strips closed, multiple, unclosed <think> blocks, and leaked sources', () => {
