@@ -63,7 +63,13 @@ import {
   parseChartQuery,
   parseFundamentalsQuery,
   shouldRouteToNews,
+  classifyMarketSessionQuery,
 } from "./src/utils/qiQueryClassifier";
+import {
+  getMarketSessionSnapshot,
+  buildDeterministicMarketSummary,
+  type RawYahooQuote,
+} from "./src/server/marketSessionSnapshot";
 import { loadQiFundamentals } from "./src/server/qiFundamentals";
 import {
   filterRotationCandidates,
@@ -1771,6 +1777,180 @@ app.post("/api/terminal/analyze", async (req, res) => {
     } catch (err) {
       console.error("[QI NEWS] Direct news fetch failed:", err);
     }
+  }
+
+  // 1a. Route market-session recap queries deterministically (zero LLM dependency)
+  const marketSessionIntent = classifyMarketSessionQuery(cmdStr, []);
+  if (marketSessionIntent.isMarketSession && screen !== "DES" && screen !== "ANR") {
+    if (marketSessionIntent.isRange) {
+      const rangeMsg =
+        "Multi-day recaps are not available yet. Try a single day, for example: what happened Friday.";
+      console.log(
+        `[QI ANALYZE] route=market_session provider=deterministic status=range elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: rangeMsg,
+        format: "plain",
+        links: [],
+        headlines: [],
+        provider: "fallback",
+        grounded: true,
+        modelUsed: "market-session-deterministic",
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    const forceRefresh = Boolean(req.body?.forceRefresh);
+    const snapshotResult = await getMarketSessionSnapshot({
+      requestedDate: marketSessionIntent.requestedDateStr,
+      forceRefresh,
+      fetchers: {
+        fetchBatchQuotes: async (symbols: string[]) => {
+          const map = new Map<string, RawYahooQuote>();
+          const auth = await getYahooCrumb(false);
+          if (!auth) throw new Error("Yahoo crumb unavailable");
+          const url = `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(
+            symbols.join(",")
+          )}&crumb=${encodeURIComponent(auth.crumb)}`;
+          const yRes = await fetch(url, {
+            headers: { "User-Agent": YAHOO_UA, Cookie: auth.cookie },
+          });
+          if (!yRes.ok) throw new Error(`Yahoo v7/finance/quote HTTP ${yRes.status}`);
+          const data = await yRes.json();
+          const results: any[] = data?.quoteResponse?.result || [];
+          for (const item of results) {
+            if (!item?.symbol) continue;
+            map.set(String(item.symbol).toUpperCase(), {
+              symbol: String(item.symbol).toUpperCase(),
+              regularMarketPrice: item.regularMarketPrice,
+              regularMarketChange: item.regularMarketChange,
+              regularMarketChangePercent: item.regularMarketChangePercent,
+              regularMarketPreviousClose: item.regularMarketPreviousClose,
+              regularMarketTime: item.regularMarketTime,
+              marketState: item.marketState,
+            });
+          }
+          return map;
+        },
+        fetchSingleQuote: async (symbol: string) => {
+          const snap = await fetchYahooChartSnapshot(symbol);
+          if (!snap) return null;
+          return {
+            symbol: snap.symbol,
+            regularMarketPrice: snap.price,
+            regularMarketChange: snap.change,
+            regularMarketChangePercent: snap.changePercent,
+            regularMarketPreviousClose: snap.prevClose,
+          };
+        },
+        fetchHistoricalDailyBars: async (symbol: string, sessionDate: string) => {
+          const yfSymbol = mapToYahooSymbol(symbol.toUpperCase());
+          const daysAgo = Math.max(
+            1,
+            Math.ceil((Date.now() - new Date(`${sessionDate}T00:00:00Z`).getTime()) / (86400 * 1000))
+          );
+          const range = daysAgo <= 20 ? "1mo" : daysAgo <= 60 ? "3mo" : daysAgo <= 200 ? "1y" : "max";
+          const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
+            yfSymbol
+          )}?interval=1d&range=${range}`;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 5000);
+            try {
+              const yRes = await fetch(url, {
+                headers: { "User-Agent": YAHOO_UA },
+                signal: controller.signal,
+              });
+              clearTimeout(timer);
+              if (yRes.status === 429 && attempt === 0) {
+                await new Promise((r) => setTimeout(r, 300));
+                continue;
+              }
+              if (!yRes.ok) return null;
+              const data = await yRes.json();
+              const result = data?.chart?.result?.[0];
+              const timestamps: number[] = result?.timestamp || [];
+              const closes: Array<number | null> = result?.indicators?.quote?.[0]?.close || [];
+              const tz: string = result?.meta?.exchangeTimezoneName || "America/New_York";
+              const fmt = new Intl.DateTimeFormat("en-CA", {
+                timeZone: tz,
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+              });
+              const bars: Array<{ dateStr: string; close: number; timestampSec: number }> = [];
+              for (let i = 0; i < timestamps.length; i++) {
+                const c = closes[i];
+                if (typeof c !== "number" || !Number.isFinite(c)) continue;
+                bars.push({
+                  dateStr: fmt.format(new Date(timestamps[i] * 1000)),
+                  close: c,
+                  timestampSec: timestamps[i],
+                });
+              }
+              return { symbol: symbol.toUpperCase(), timezone: tz, bars };
+            } catch {
+              clearTimeout(timer);
+              if (attempt === 0) continue;
+              return null;
+            }
+          }
+          return null;
+        },
+      },
+    });
+
+    if (snapshotResult.ok === false) {
+      console.log(
+        `[QI ANALYZE] route=market_session provider=deterministic status=error reason="${snapshotResult.reason}" elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: snapshotResult.error,
+        format: "plain",
+        payload: {
+          kind: "market_session",
+          error: snapshotResult.error,
+          failedSource: snapshotResult.failedSource,
+        },
+        links: [],
+        headlines: [],
+        provider: "fallback",
+        grounded: false,
+        modelUsed: "market-session-deterministic",
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    const summary = buildDeterministicMarketSummary(snapshotResult.snapshot, {
+      focus: marketSessionIntent.focus,
+      isCausal: marketSessionIntent.isCausal,
+    });
+    console.log(
+      `[QI ANALYZE] route=market_session provider=deterministic cacheHit=${snapshotResult.cacheHit} state=${snapshotResult.snapshot.session.state} elapsed=${Date.now() - startedAt}ms`
+    );
+    return res.json({
+      success: true,
+      output: summary,
+      format: "plain",
+      payload: {
+        kind: "market_session",
+        snapshot: snapshotResult.snapshot,
+        summary,
+        focus: marketSessionIntent.focus,
+        isCausal: marketSessionIntent.isCausal,
+        cacheHit: snapshotResult.cacheHit,
+      },
+      links: [{ title: "Yahoo Finance", url: "https://finance.yahoo.com" }],
+      headlines: [],
+      provider: "deterministic",
+      modelId: "DETERMINISTIC (NO LLM)",
+      dataProviders: ["YAHOO"],
+      grounded: true,
+      modelUsed: "market-session-deterministic",
+      timestamp: new Date().toISOString(),
+    });
   }
 
   // 1b. DES and ANR screens: default to Yahoo Finance first (fast deterministic report)

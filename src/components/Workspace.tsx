@@ -4784,6 +4784,27 @@ export default function Workspace({
                 return false;
               }
             }}
+            onRefreshMarketSession={async () => {
+              try {
+                const res = await fetch('/api/terminal/analyze', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ command: 'market recap', forceRefresh: true }),
+                });
+                if (!res.ok) return;
+                const d = await res.json();
+                if (!d?.payload || d.payload.kind !== 'market_session') return;
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m === entry.message
+                      ? { ...m, text: d.output || m.text, links: d.links, payload: d.payload }
+                      : m
+                  )
+                );
+              } catch {
+                // ignore
+              }
+            }}
           />
         );
       }

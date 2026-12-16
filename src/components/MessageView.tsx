@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Cpu, Database, Sparkles, X } from 'lucide-react';
 import { QiMarkdown } from './QiMarkdown';
 import { NewsResponse } from './NewsResponse';
+import { QiMarketSessionBlock, QiMarketSessionPayload } from './QiMarketSessionBlock';
 import { QiNewsPayload } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
 import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
@@ -175,6 +176,7 @@ export interface MessageViewProps {
   pendingStatus?: string;
   traceSteps?: TraceStep[];
   onRefreshNews?: (query: string) => Promise<boolean>;
+  onRefreshMarketSession?: () => Promise<void>;
   onChangeChartPeriod: (ticker: string, period: QiChartPeriod) => Promise<void>;
   onOpenInGp: (ticker: string) => void;
   onChangeFundamentalsPeriod: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
@@ -252,6 +254,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
   pendingStatus,
   traceSteps = [],
   onRefreshNews,
+  onRefreshMarketSession,
   onChangeChartPeriod,
   onOpenInGp,
   onChangeFundamentalsPeriod,
@@ -380,6 +383,77 @@ export const MessageView: React.FC<MessageViewProps> = ({
               payload={answer.payload as QiNewsPayload}
               onRefresh={onRefreshNews}
             />
+          ) : (answer.payload as QiMarketSessionPayload | undefined)?.kind === 'market_session' ? (
+            <>
+              <QiMarketSessionBlock
+                payload={answer.payload as QiMarketSessionPayload}
+                onRefresh={onRefreshMarketSession}
+              />
+              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
+                  <SourcesSection
+                    links={answer.links}
+                    expanded={sourcesExpanded}
+                    onToggle={() => setSourcesExpanded((prev) => !prev)}
+                    highlightedIndex={highlightedSource}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailsModalSection('model')}
+                  aria-label={`Model & data details: ${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                  title={`${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                >
+                  <Cpu size={12} />
+                </button>
+              </div>
+              {detailsModalSection && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+                  onClick={() => setDetailsModalSection(null)}
+                >
+                  <div
+                    className="w-full max-w-md rounded border border-[#333] bg-black p-4 space-y-3 text-[13px] font-mono shadow-xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between border-b border-[#222] pb-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
+                        MODEL DETAILS
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsModalSection(null)}
+                        aria-label="Close details modal"
+                        className="text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="space-y-1 text-xs text-zinc-300">
+                      <div className="text-[#ff9900] font-bold uppercase tracking-wider">MODEL</div>
+                      <div>Execution: {answer.modelId || 'DETERMINISTIC (NO LLM)'}</div>
+                    </div>
+                    {answer.dataProviders && answer.dataProviders.length > 0 && (
+                      <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
+                        <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>
+                        <div>{answer.dataProviders.join(', ')}</div>
+                      </div>
+                    )}
+                    {answer.traceSteps && answer.traceSteps.length > 0 && (
+                      <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
+                        <div className="text-[#ff9900] font-bold uppercase tracking-wider">EXECUTION TRACE</div>
+                        {answer.traceSteps.map((s, i) => (
+                          <div key={i}>{s.label}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
           ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
             <>
               <QiAnalystBlock

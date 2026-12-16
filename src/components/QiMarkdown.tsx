@@ -271,7 +271,7 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       blocks.push(
         <div
           key={`b-${blockKey++}`}
-          className="mt-3 mb-1.5 pb-1 border-b border-[#3a3a3a] text-xs font-bold uppercase tracking-wider text-[#ff9900]"
+          className="mt-4 mb-1.5 first:mt-0 pb-1 border-b border-[#3a3a3a] text-xs font-bold uppercase tracking-wider text-[#ff9900]"
         >
           {renderInline(headingMatch[2], sourceCount, onCitationClick, `h-${blockKey}`)}
         </div>
@@ -319,7 +319,7 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       blocks.push(
         <div
           key={`b-${blockKey++}`}
-          className="my-2.5 overflow-x-auto border border-[#333] rounded bg-[#050505]"
+          className="mt-1.5 mb-3 first:mt-0 overflow-x-auto border border-[#333] rounded bg-[#050505]"
         >
           <table className="w-full border-collapse text-left font-mono">
             <thead>
@@ -413,7 +413,14 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
     }
 
     blocks.push(
-      <p key={`b-${blockKey++}`} className="my-1.5 leading-relaxed text-[13px] break-words">
+      <p
+        key={`b-${blockKey++}`}
+        className={
+          paraLines.length === 1 && /^\*\*[^*]+\*\*:?\s*$/.test(paraLines[0].trim())
+            ? 'mt-4 mb-1.5 first:mt-0 font-bold text-zinc-100 text-[13px] leading-relaxed break-words'
+            : 'my-2 first:mt-0 leading-relaxed text-[13px] break-words'
+        }
+      >
         {paraLines.map((pl, idx) => (
           <React.Fragment key={idx}>
             {idx > 0 && <br />}
