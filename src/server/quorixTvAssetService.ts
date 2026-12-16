@@ -436,8 +436,13 @@ function isTimePeriodReference(
   let m: RegExpExecArray | null;
   while ((m = tickerRegex.exec(text)) !== null) {
     const sym = (m[1] || m[2] || m[3] || '').toUpperCase();
+    const isBareTitleJdVance =
+      Boolean(m[3]) &&
+      sym === 'JD' &&
+      /^\s+Vance\b/i.test(text.slice(m.index + m[0].length, m.index + m[0].length + 24));
     if (
       sym &&
+      !isBareTitleJdVance &&
       !FALSE_POSITIVE_SYMBOLS.has(sym) &&
       !STOP_WORDS.has(sym.toLowerCase()) &&
       !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3])) &&

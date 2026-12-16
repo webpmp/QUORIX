@@ -347,6 +347,28 @@ async function run() {
   assert.ok(hmjnSymbols.includes('ANT'), 'Hmjn7lxsdGQ must retain ANT');
   assert.ok(hmjnSymbols.includes('GOOG'), 'Hmjn7lxsdGQ must retain GOOG');
 
+  // 19. JD Vance must not produce JD; JD.com and $JD still resolve to JD
+  const jdVanceAssets = await identifyAssetsFromMetadata({
+    videoId: 'jd-vance-generic',
+    title: 'JD Vance speaks on economic policy',
+    channelTitle: 'News Channel',
+    description: '',
+    tags: [],
+  });
+  assert.ok(!jdVanceAssets.some((a) => a.symbol === 'JD'), 'Generic JD Vance title must not produce JD');
+
+  const oTbAssets = await getQuorixTvVideoAssets('O-_TB8zcLO0');
+  assert.ok(!oTbAssets.assets.some((a) => a.symbol === 'JD'), 'Video O-_TB8zcLO0 must not produce JD from JD Vance');
+
+  const jdComResolved = await resolveEntityToInstrument('JD.com', 'PRIMARY', 'company_name');
+  assert.equal(jdComResolved?.symbol, 'JD', 'Genuine JD.com reference must still resolve to JD');
+
+  const explicitJdCands = extractCandidatesWithProvenance('Analysts upgrade $JD', 'title');
+  assert.ok(
+    explicitJdCands.some((c) => c.candidate === 'JD' && c.method === 'explicit_ticker'),
+    'Explicit $JD ticker reference must still be recognized'
+  );
+
   console.log('All QUORIX TV false-positive ticker tests passed.');
 }
 
