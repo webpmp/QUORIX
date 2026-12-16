@@ -326,6 +326,27 @@ async function run() {
     'Generic title containing the letter A must not match Agilent (A)'
   );
 
+  // 17. Generic "Silicon Valley" mentions must not produce SVAQ; explicit SVAQ still resolves
+  const siliconValleyCands = extractCandidatesWithProvenance(
+    'Silicon Valley startups and Silicon Valley investors are backing Anthropic and Google.',
+    'transcript'
+  );
+  assert.ok(
+    !siliconValleyCands.some((c) => c.candidate.toLowerCase() === 'silicon valley'),
+    'Generic Silicon Valley phrase must not be extracted as a company_name candidate'
+  );
+
+  const explicitSvaq = await resolveEntityToInstrument('SVAQ', 'PRIMARY', 'explicit_ticker');
+  assert.equal(explicitSvaq?.symbol, 'SVAQ', 'Explicit SVAQ ticker reference must still resolve');
+
+  // 18. End-to-end check for Hmjn7lxsdGQ: SVAQ absent, ANT and GOOG present
+  const { getQuorixTvVideoAssets } = await import('../src/server/quorixTvAssetService.js');
+  const hmjnResult = await getQuorixTvVideoAssets('Hmjn7lxsdGQ');
+  const hmjnSymbols = hmjnResult.assets.map((a) => a.symbol);
+  assert.ok(!hmjnSymbols.includes('SVAQ'), 'Hmjn7lxsdGQ must not include SVAQ');
+  assert.ok(hmjnSymbols.includes('ANT'), 'Hmjn7lxsdGQ must retain ANT');
+  assert.ok(hmjnSymbols.includes('GOOG'), 'Hmjn7lxsdGQ must retain GOOG');
+
   console.log('All QUORIX TV false-positive ticker tests passed.');
 }
 

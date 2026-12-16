@@ -317,6 +317,10 @@ export interface CandidateWithProvenance {
   excerpt: string;
 }
 
+const NON_COMPANY_PROPER_PHRASES = new Set([
+  'silicon valley',
+]);
+
 export function extractCandidateEntities(
   text: string,
   source: 'title' | 'description' | 'transcript' = 'title'
@@ -358,7 +362,7 @@ export function extractCandidatesWithProvenance(
     if (!cleaned || cleaned.length < 2) return;
     const key = cleaned.toLowerCase();
     if (STOP_WORDS.has(key) || seen.has(key)) return;
-    if (method === 'company_name' && isPersonEntityInContext(text, val)) return;
+    if (method === 'company_name' && (NON_COMPANY_PROPER_PHRASES.has(key) || isPersonEntityInContext(text, val))) return;
     seen.add(key);
     candidates.push({ candidate: cleaned, source, method, excerpt: excerpt.slice(0, 120) });
   };
