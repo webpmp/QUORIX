@@ -47,6 +47,34 @@ function formatLiveTitle(title: string): string {
   return title.replace(/🚨/g, '').replace(/\s+/g, ' ').trim();
 }
 
+export function shouldScrollSelectedChannel(params: {
+  prevSelectedChannelId: string | null | undefined;
+  selectedChannelId: string | null | undefined;
+  selectedVideoId: string | null | undefined;
+  playingVideoId: string | null | undefined;
+}): boolean {
+  const { prevSelectedChannelId, selectedChannelId, selectedVideoId, playingVideoId } = params;
+  const isInitialMount = prevSelectedChannelId === undefined;
+  if (
+    (!isInitialMount && selectedVideoId && !playingVideoId) ||
+    !selectedChannelId ||
+    prevSelectedChannelId === selectedChannelId
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function computeSelectedChannelScrollTop(params: {
+  currentScrollTop: number;
+  containerTop: number;
+  rowTop: number;
+  headerHeight: number;
+}): number {
+  const { currentScrollTop, containerTop, rowTop, headerHeight } = params;
+  return Math.max(0, currentScrollTop + (rowTop - containerTop) - headerHeight);
+}
+
 export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   channels,
   selectedChannelId,
@@ -208,22 +236,32 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   }, [playingVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
   useEffect(() => {
-    if (!playingVideoId || !selectedChannelId || prevSelectedChannelIdRef.current === selectedChannelId) return;
+    if (
+      !shouldScrollSelectedChannel({
+        prevSelectedChannelId: prevSelectedChannelIdRef.current,
+        selectedChannelId,
+        selectedVideoId,
+        playingVideoId,
+      })
+    ) {
+      return;
+    }
 
     const container = scrollContainerRef.current;
     const row = rowRefs.current.get(selectedChannelId);
     if (!container || !row) return;
 
-    prevSelectedChannelIdRef.current = selectedChannelId;
-
     const rafId = window.requestAnimationFrame(() => {
+      prevSelectedChannelIdRef.current = selectedChannelId;
       const headerHeight = stickyHeaderRef.current?.getBoundingClientRect().height ?? 0;
       const containerRect = container.getBoundingClientRect();
       const rowRect = row.getBoundingClientRect();
-      const targetTop = Math.max(
-        0,
-        container.scrollTop + (rowRect.top - containerRect.top) - headerHeight
-      );
+      const targetTop = computeSelectedChannelScrollTop({
+        currentScrollTop: container.scrollTop,
+        containerTop: containerRect.top,
+        rowTop: rowRect.top,
+        headerHeight,
+      });
 
       if (Math.abs(targetTop - container.scrollTop) < 1) return;
 
