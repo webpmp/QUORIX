@@ -4,6 +4,20 @@ The documentation below details each module in the QUORIX left sidebar navigatio
 
 ---
 
+### Analyst Recs (`ANR`)
+
+The Analyst Recommendations screen aggregates sell-side equity research ratings and price target consensus.
+
+- **Company Logo Header**: Features corporate logo display with company title.
+- **Consensus Rating Summary**: Calculates the aggregate street rating (Strong Buy, Moderate Buy, Hold, Moderate Sell, Strong Sell) with color-coded rating badges.
+- **Structured Rating Breakdown Table**: Renders an interactive, tabular consensus breakdown across historical reporting periods (`Current`, `1 MONTH AGO`, `2 MONTHS AGO`) with tabular numbers and sentiment highlights.
+- **Price Target Distribution**: Displays the mean, median, high, and low 12-month analyst price targets alongside implied upside/downside percentages.
+- **Key Fundamental Drivers**: Structured label/value list of revenue growth, earnings growth, margins, and forward valuation multiples.
+
+<img src="screenshots/anr.png" alt="QUORIX Analyst Recs (ANR)" width="800">
+
+---
+
 ### Ask QUORIX (`ASK`)
 
 Ask QUORIX is the terminal's natural-language financial and macroeconomic research assistant. It combines market data, financial fundamentals, economic indicators, and news to answer questions about securities, markets, and the broader economy. It supports hosted Google Gemini as well as optional local open models.
@@ -73,30 +87,66 @@ For institutional Form 13F holdings and House congressional member trade records
 
 ---
 
-### News Hub (`NEWS`)
+### Congressional Trading (`CON`)
 
-The News Hub provides a consolidated, real-time stream of financial and market news from multiple independent wire services and news organizations.
+The Congressional Trading command (`CON` or `CON [politician name]`) opens the Institutional Activity Monitor directly to its `CONGRESS` tab, displaying U.S. House of Representatives STOCK Act Periodic Transaction Reports (PTRs) with optional politician filtering (e.g., `CON Pelosi`).
 
-- **Multi-Source Aggregation**: Synthesizes headlines from Yahoo Finance (ticker-specific coverage), The New York Times Business Top Stories, NewsAPI, and NewsData.io.
-- **Broad-Market vs. Ticker-Filtered Modes**:
-  - Entering `NEWS` displays the unfiltered broad-market business feed across macro, industry, and world finance.
-  - Entering `NEWS <TICKER>` (e.g., `NEWS META`) filters the feed using the Balanced relevance algorithm to display stories specifically relevant to that company.
-  - Clicking **SHOW ALL** returns the workspace to the broad-market news stream while preserving the global active ticker context.
-- **Live News Ticker Tape**: A continuous, auto-scrolling news ticker at the bottom of the screen displays real-time headlines with source indicators and hover-to-pause capability.
-
-<img src="screenshots/news.png" alt="QUORIX News Hub (NEWS)" width="800">
+<img src="screenshots/con.png" alt="QUORIX Congressional Trading (CON)" width="800">
 
 ---
 
-### QUORIX TV (`QTV`)
+### Correlation Analyzer (`CORR`)
 
-QUORIX TV (`QTV`) provides financial video discovery, an electronic program guide (EPG), and live/on-demand playback with ticker-linked market context.
+The Correlation Analyzer evaluates statistical price movement relationships between securities to identify shared market behavior, redundant risk, and diversification opportunities.
 
-- **Video Discovery:** Browse financial programming through a visual thumbnail grid or switch to the Electronic Program Guide (EPG) for a program-guide view of available broadcasts.
-- **Ticker-Filtered Discovery:** Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
-- **Integrated Playback:** Watch broadcasts alongside live market quotes and transcripts.
+- **Cross-Asset Correlation Matrix**: Compares daily returns across a custom basket of equities, indices, and assets.
+- **Directional Relationships**: Distinguishes between strongly positive correlations (co-moving assets), neutral correlations, and negative correlations (hedging assets).
+- **Overlapping Exposure Detection**: Identifies assets that appear diversified on the surface but share high correlation coefficients.
+- **Historical Basis**: Computes rolling correlation coefficients based on historical price series. Historical correlation does not guarantee identical relationships during future volatility regimes.
 
-<img src="screenshots/qtv.png" alt="QUORIX TV (QTV)" width="800">
+<img src="screenshots/corr.png" alt="QUORIX Correlation Analyzer (CORR)" width="800">
+
+---
+
+### Currencies FX (`CRNC`)
+
+The Currencies screen provides foreign exchange market intelligence, cross-rates, and central bank FX series powered by Federal Reserve Economic Data (FRED).
+
+- **Major Crosses**: Tracks currency pairs including `EUR/USD`, `USD/JPY`, `GBP/USD`, `USD/CHF`, `USD/CAD`, `AUD/USD`, and `USD/CNY`.
+- **H.10 Daily Rates**: Connects directly to the Federal Reserve Board's H.10 release for official foreign exchange rates.
+- **Historical FX Trajectories**: Chart and inspect multi-year currency strength trends and volatility.
+
+<img src="screenshots/crnc.png" alt="QUORIX Currencies FX (CRNC)" width="800">
+
+---
+
+### Security Analytics (`DES`)
+
+Security Analytics (`DES`) acts as the company descriptive bio and fundamentals dashboard for the selected equity.
+
+- **Fixed Header & Company Logo**: Features a fixed top title bar, corporate logo display (`[LOGO] COMPANY NAME (TICKER)`), and scrollable body.
+- **Corporate Profile**: Displays sector, industry, corporate headquarters, executive leadership, and business description.
+- **Structured Typography & Metric Grid**: Formatted using structured label/value responsive grids and clean typography rather than raw monospace text.
+- **Live Quote Matrix**: A four-card quote strip (`Last Price`, `Day Range`, `Previous Close`, `Trading Volume`) positioned directly above the Market & Valuation Metrics section.
+- **Valuation & Fundamentals**: Summarizes key metrics including market capitalization, P/E ratio, enterprise value, beta, 52-week ranges, dividend yield, revenue, margins, and free cash flow.
+- **Executive Roster & Headlines**: Structured executive personnel breakdown and recent news headline feed.
+
+<img src="screenshots/des.png" alt="QUORIX Security Analytics (DES)" width="800">
+
+---
+
+### Economic Indicator (`ECO`)
+
+The Economic Indicator workspace delivers macro surveillance by connecting to the Federal Reserve Bank of St. Louis FRED database.
+
+- **Core Macro Dashboard**: Track critical economic indicators:
+  - **Inflation**: Consumer Price Index (CPI), Core CPI, Personal Consumption Expenditures (PCE).
+  - **Labor**: Nonfarm Payrolls (NFP), Unemployment Rate, Initial Jobless Claims, JOLTS.
+  - **Growth & Output**: Real GDP, Industrial Production, Retail Sales, Durable Goods.
+  - **Monetary & Rates**: Effective Federal Funds Rate, Treasury Yields (2Y, 10Y, 30Y), 10Y–2Y Yield Curve Spread, SOFR.
+- **FRED Release Calendar**: Interactive calendar tracking upcoming economic releases and FOMC policy announcements.
+
+<img src="screenshots/eco.png" alt="QUORIX Economic Indicator (ECO)" width="800">
 
 ---
 
@@ -151,6 +201,14 @@ Graph Price (`GP`) displays direct SEC insider ownership filings below the chart
 
 ---
 
+### User Manual (`HELP`)
+
+The User Manual provides terminal syntax rules, keyboard navigation reference, screen alias dictionaries, and CLI command formatting guidelines.
+
+<img src="screenshots/help.png" alt="QUORIX User Manual (HELP)" width="800">
+
+---
+
 ### Market Highs & Lows (`HILO`)
 
 Market Highs & Lows (`HILO`) monitors 52-week highs, lows, and overall market breadth across eligible US equities. It provides an Overview market takeaway alongside historical trending charts, sector participation, and stock-level records.
@@ -159,16 +217,73 @@ Market Highs & Lows (`HILO`) monitors 52-week highs, lows, and overall market br
 
 ---
 
-### Correlation Analyzer (`CORR`)
+### Historical Pricing (`HP`)
 
-The Correlation Analyzer evaluates statistical price movement relationships between securities to identify shared market behavior, redundant risk, and diversification opportunities.
+Historical Pricing provides an expansive, tabular view of historical market pricing, volume history, and corporate reporting milestones.
 
-- **Cross-Asset Correlation Matrix**: Compares daily returns across a custom basket of equities, indices, and assets.
-- **Directional Relationships**: Distinguishes between strongly positive correlations (co-moving assets), neutral correlations, and negative correlations (hedging assets).
-- **Overlapping Exposure Detection**: Identifies assets that appear diversified on the surface but share high correlation coefficients.
-- **Historical Basis**: Computes rolling correlation coefficients based on historical price series. Historical correlation does not guarantee identical relationships during future volatility regimes.
+- **Company Logo Header**: Displays corporate logo alongside the ticker historical price log title.
+- **Tabular OHLCV Log**: Browse open, high, low, close, volume, and percentage change records by session or intraday bar.
+- **Earnings Highlights**: Integrates historical earnings report dates and announcement timing directly into the price history log.
+- **Data Export & Analysis**: Allows traders to inspect historical volatility, gap behavior, and price levels across multi-year lookback windows.
 
-<img src="screenshots/corr.png" alt="QUORIX Correlation Analyzer (CORR)" width="800">
+<img src="screenshots/hp.png" alt="QUORIX Historical Pricing (HP)" width="800">
+
+---
+
+### Institutional Activity Monitor (`INST`)
+
+The Institutional Activity Monitor provides visibility into institutional ownership patterns, quarterly SEC Form 13F filings, and institutional accumulation trends powered by the **3spread** API.
+
+- **Issuer Summary Header with Company Logo**: Features a prominent 48×48 company logo alongside the issuer name, ticker, and CUSIP summary.
+- **Institutional Holdings Search**: Search institutional positions by ticker symbol, CUSIP, or issuer name.
+- **Position Changes**: Review quarter-over-quarter institutional movements:
+  - New positions established.
+  - Increased positions (additions).
+  - Decreased positions (trims).
+  - Exited positions (full liquidations).
+  - Unchanged holdings.
+- **Multi-Period Accumulation Screener**: Identify securities experiencing sustained institutional accumulation across consecutive reporting cycles.
+- **Investor Profiles**: Inspect institutional investment managers, total 13F portfolio values, top holdings, and concentration metrics.
+- **Sector Rotation Analysis**: Evaluate institutional cohort capital rotation across all 11 GICS sectors.
+- **Congressional Trading Monitor (`CONGRESS` Tab)**: Feed of U.S. House of Representatives STOCK Act Periodic Transaction Reports (PTRs).
+  - **Parsed Digital Filings**: Full transaction extraction including ticker symbol, raw asset description, transaction type (Buy, Sell, Exchange), execution date (`TX DATE`), notification date (`NOTIFIED`), filing date (`FILED`), reporting gap days (`GAP`), amount range, and owner type.
+  - **Single Header Refresh & Unified Timestamp**: Controlled exclusively by the main INST header `REFRESH` button and header timestamp (showing updated time with amber `STALE` indicator when > 24 hours old).
+  - **Date Anomaly Indicators**: Dates as filed that occur in the future or after disclosure dates feature a focused amber warning icon with an accessible tooltip detailing the exact filed date and reason.
+  - **Derivative Identification**: Call and put options are highlighted with dedicated purple `OPTION` badges.
+  - **Scanned Filing Links**: Direct links to official House Clerk PDF records for paper filings without embedded text streams.
+  - **Legislator Enrichment**: Enriched with party affiliation and district details via `unitedstates/congress-legislators` (CC0 Public Domain).
+  - **Asset Grouping & Filtering**: Filter between Equities & ETFs and Fixed Income & Other, or filter by specific ticker, party, owner, and date ranges.
+  - **Compliance & Legal Notice**: Sourced under Title I of the Ethics in Government Act (5 U.S.C. app. § 105). Disclosures arrive up to 45 days after trade execution (members must report within 30 days of notification and no later than 45 days after the trade). Amounts are statutory ranges, not exact figures. Disclosed transactions are public records and imply no wrongdoing. Not investment advice. Disclosures do not require a 3spread API key. Sourced exclusively from the U.S. House of Representatives; U.S. Senate disclosures are excluded.
+- **Disclosure Timing**: Institutional holdings reflect quarterly SEC Form 13F filings. Institutional investment managers have up to 45 days after the end of each calendar quarter to file Form 13F with the SEC. Data reflects filed holdings, not real-time trading activity.
+
+<img src="screenshots/inst.png" alt="QUORIX Institutional Activity Monitor (INST)" width="800">
+
+---
+
+### News Hub (`NEWS`)
+
+The News Hub provides a consolidated, real-time stream of financial and market news from multiple independent wire services and news organizations.
+
+- **Multi-Source Aggregation**: Synthesizes headlines from Yahoo Finance (ticker-specific coverage), The New York Times Business Top Stories, NewsAPI, and NewsData.io.
+- **Broad-Market vs. Ticker-Filtered Modes**:
+  - Entering `NEWS` displays the unfiltered broad-market business feed across macro, industry, and world finance.
+  - Entering `NEWS <TICKER>` (e.g., `NEWS META`) filters the feed using the Balanced relevance algorithm to display stories specifically relevant to that company.
+  - Clicking **SHOW ALL** returns the workspace to the broad-market news stream while preserving the global active ticker context.
+- **Live News Ticker Tape**: A continuous, auto-scrolling news ticker at the bottom of the screen displays real-time headlines with source indicators and hover-to-pause capability.
+
+<img src="screenshots/news.png" alt="QUORIX News Hub (NEWS)" width="800">
+
+---
+
+### Polymarket Screener (`POLY`)
+
+The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.
+
+- **Real-Time Probabilities**: Monitor market-implied odds on political events, economic outcomes, interest rate decisions, and tech milestones.
+- **Volume & Liquidity**: Screen active markets by 24-hour volume, total market liquidity, and open interest.
+- **Search & Ticker Linking**: Filter prediction events by ticker symbol or keyword to discover markets relevant to active securities.
+
+<img src="screenshots/poly.png" alt="QUORIX Polymarket Screener (POLY)" width="800">
 
 ---
 
@@ -187,45 +302,28 @@ The Portfolio Risk Monitor provides institutional-grade portfolio risk decomposi
 
 ---
 
-### Historical Pricing (`HP`)
+### QUORIX TV (`QTV`)
 
-Historical Pricing provides an expansive, tabular view of historical market pricing, volume history, and corporate reporting milestones.
+QUORIX TV (`QTV`) provides financial video discovery, an electronic program guide (EPG), and live/on-demand playback with ticker-linked market context.
 
-- **Company Logo Header**: Displays corporate logo alongside the ticker historical price log title.
-- **Tabular OHLCV Log**: Browse open, high, low, close, volume, and percentage change records by session or intraday bar.
-- **Earnings Highlights**: Integrates historical earnings report dates and announcement timing directly into the price history log.
-- **Data Export & Analysis**: Allows traders to inspect historical volatility, gap behavior, and price levels across multi-year lookback windows.
+- **Video Discovery:** Browse financial programming through a visual thumbnail grid or switch to the Electronic Program Guide (EPG) for a program-guide view of available broadcasts.
+- **Ticker-Filtered Discovery:** Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
+- **Integrated Playback:** Watch broadcasts alongside live market quotes and transcripts.
 
-<img src="screenshots/hp.png" alt="QUORIX Historical Pricing (HP)" width="800">
-
----
-
-### Security Analytics (`DES`)
-
-Security Analytics (`DES`) acts as the company descriptive bio and fundamentals dashboard for the selected equity.
-
-- **Fixed Header & Company Logo**: Features a fixed top title bar, corporate logo display (`[LOGO] COMPANY NAME (TICKER)`), and scrollable body.
-- **Corporate Profile**: Displays sector, industry, corporate headquarters, executive leadership, and business description.
-- **Structured Typography & Metric Grid**: Formatted using structured label/value responsive grids and clean typography rather than raw monospace text.
-- **Live Quote Matrix**: A four-card quote strip (`Last Price`, `Day Range`, `Previous Close`, `Trading Volume`) positioned directly above the Market & Valuation Metrics section.
-- **Valuation & Fundamentals**: Summarizes key metrics including market capitalization, P/E ratio, enterprise value, beta, 52-week ranges, dividend yield, revenue, margins, and free cash flow.
-- **Executive Roster & Headlines**: Structured executive personnel breakdown and recent news headline feed.
-
-<img src="screenshots/des.png" alt="QUORIX Security Analytics (DES)" width="800">
+<img src="screenshots/qtv.png" alt="QUORIX TV (QTV)" width="800">
 
 ---
 
-### Analyst Recs (`ANR`)
+### System Settings (`SETT`)
 
-The Analyst Recommendations screen aggregates sell-side equity research ratings and price target consensus.
+System Settings provides security-focused management of API integrations, connection diagnostics, and session credentials.
 
-- **Company Logo Header**: Features corporate logo display with company title.
-- **Consensus Rating Summary**: Calculates the aggregate street rating (Strong Buy, Moderate Buy, Hold, Moderate Sell, Strong Sell) with color-coded rating badges.
-- **Structured Rating Breakdown Table**: Renders an interactive, tabular consensus breakdown across historical reporting periods (`Current`, `1 MONTH AGO`, `2 MONTHS AGO`) with tabular numbers and sentiment highlights.
-- **Price Target Distribution**: Displays the mean, median, high, and low 12-month analyst price targets alongside implied upside/downside percentages.
-- **Key Fundamental Drivers**: Structured label/value list of revenue growth, earnings growth, margins, and forward valuation multiples.
+- **Credential Status Monitoring**: Inspect which API integrations are active, whether credentials originate from the server environment (`.env`) or session runtime memory, and check masked status indicators.
+- **Runtime Key Configuration**: Add or update API credentials in server process memory without modifying files on disk. Runtime keys are never written to disk or browser storage and expire when the server process stops.
+- **Environment Precedence**: Credentials defined in `.env` are protected by the backend and cannot be overwritten by runtime inputs.
+- **Sidebar Navigation Customization**: Choose which terminal command buttons appear in the left sidebar, hiding commands you rarely use and keeping your most frequently accessed screens readily available for faster navigation.
 
-<img src="screenshots/anr.png" alt="QUORIX Analyst Recs (ANR)" width="800">
+<img src="screenshots/sett.png" alt="QUORIX System Settings (SETT)" width="800">
 
 ---
 
@@ -307,102 +405,3 @@ Unusual Activity requires server-side Alpaca credentials:
 - `ALPACA_DATA_URL`: Optional base URL override (defaults to `https://data.alpaca.markets/v2`).
 
 Credentials can be configured either through the server `.env` file or at runtime in the **System Settings** (`SETT`) workspace. Credentials remain exclusively on the server backend and are never sent to the browser or logged in error messages.
-
-
----
-
-### Institutional Activity Monitor (`INST`)
-
-The Institutional Activity Monitor provides visibility into institutional ownership patterns, quarterly SEC Form 13F filings, and institutional accumulation trends powered by the **3spread** API.
-
-- **Issuer Summary Header with Company Logo**: Features a prominent 48×48 company logo alongside the issuer name, ticker, and CUSIP summary.
-- **Institutional Holdings Search**: Search institutional positions by ticker symbol, CUSIP, or issuer name.
-- **Position Changes**: Review quarter-over-quarter institutional movements:
-  - New positions established.
-  - Increased positions (additions).
-  - Decreased positions (trims).
-  - Exited positions (full liquidations).
-  - Unchanged holdings.
-- **Multi-Period Accumulation Screener**: Identify securities experiencing sustained institutional accumulation across consecutive reporting cycles.
-- **Investor Profiles**: Inspect institutional investment managers, total 13F portfolio values, top holdings, and concentration metrics.
-- **Sector Rotation Analysis**: Evaluate institutional cohort capital rotation across all 11 GICS sectors.
-- **Congressional Trading Monitor (`CONGRESS` Tab)**: Feed of U.S. House of Representatives STOCK Act Periodic Transaction Reports (PTRs).
-  - **Parsed Digital Filings**: Full transaction extraction including ticker symbol, raw asset description, transaction type (Buy, Sell, Exchange), execution date (`TX DATE`), notification date (`NOTIFIED`), filing date (`FILED`), reporting gap days (`GAP`), amount range, and owner type.
-  - **Single Header Refresh & Unified Timestamp**: Controlled exclusively by the main INST header `REFRESH` button and header timestamp (showing updated time with amber `STALE` indicator when > 24 hours old).
-  - **Date Anomaly Indicators**: Dates as filed that occur in the future or after disclosure dates feature a focused amber warning icon with an accessible tooltip detailing the exact filed date and reason.
-  - **Derivative Identification**: Call and put options are highlighted with dedicated purple `OPTION` badges.
-  - **Scanned Filing Links**: Direct links to official House Clerk PDF records for paper filings without embedded text streams.
-  - **Legislator Enrichment**: Enriched with party affiliation and district details via `unitedstates/congress-legislators` (CC0 Public Domain).
-  - **Asset Grouping & Filtering**: Filter between Equities & ETFs and Fixed Income & Other, or filter by specific ticker, party, owner, and date ranges.
-  - **Compliance & Legal Notice**: Sourced under Title I of the Ethics in Government Act (5 U.S.C. app. § 105). Disclosures arrive up to 45 days after trade execution (members must report within 30 days of notification and no later than 45 days after the trade). Amounts are statutory ranges, not exact figures. Disclosed transactions are public records and imply no wrongdoing. Not investment advice. Disclosures do not require a 3spread API key. Sourced exclusively from the U.S. House of Representatives; U.S. Senate disclosures are excluded.
-- **Disclosure Timing**: Institutional holdings reflect quarterly SEC Form 13F filings. Institutional investment managers have up to 45 days after the end of each calendar quarter to file Form 13F with the SEC. Data reflects filed holdings, not real-time trading activity.
-
-<img src="screenshots/inst.png" alt="QUORIX Institutional Activity Monitor (INST)" width="800">
-
----
-
-### Congressional Trading (`CON`)
-
-The Congressional Trading command (`CON` or `CON [politician name]`) opens the Institutional Activity Monitor directly to its `CONGRESS` tab, displaying U.S. House of Representatives STOCK Act Periodic Transaction Reports (PTRs) with optional politician filtering (e.g., `CON Pelosi`).
-
-<img src="screenshots/con.png" alt="QUORIX Congressional Trading (CON)" width="800">
-
----
-
-### Currencies FX (`CRNC`)
-
-The Currencies screen provides foreign exchange market intelligence, cross-rates, and central bank FX series powered by Federal Reserve Economic Data (FRED).
-
-- **Major Crosses**: Tracks currency pairs including `EUR/USD`, `USD/JPY`, `GBP/USD`, `USD/CHF`, `USD/CAD`, `AUD/USD`, and `USD/CNY`.
-- **H.10 Daily Rates**: Connects directly to the Federal Reserve Board's H.10 release for official foreign exchange rates.
-- **Historical FX Trajectories**: Chart and inspect multi-year currency strength trends and volatility.
-
-<img src="screenshots/crnc.png" alt="QUORIX Currencies FX (CRNC)" width="800">
-
----
-
-### Economic Indicator (`ECO`)
-
-The Economic Indicator workspace delivers macro surveillance by connecting to the Federal Reserve Bank of St. Louis FRED database.
-
-- **Core Macro Dashboard**: Track critical economic indicators:
-  - **Inflation**: Consumer Price Index (CPI), Core CPI, Personal Consumption Expenditures (PCE).
-  - **Labor**: Nonfarm Payrolls (NFP), Unemployment Rate, Initial Jobless Claims, JOLTS.
-  - **Growth & Output**: Real GDP, Industrial Production, Retail Sales, Durable Goods.
-  - **Monetary & Rates**: Effective Federal Funds Rate, Treasury Yields (2Y, 10Y, 30Y), 10Y–2Y Yield Curve Spread, SOFR.
-- **FRED Release Calendar**: Interactive calendar tracking upcoming economic releases and FOMC policy announcements.
-
-<img src="screenshots/eco.png" alt="QUORIX Economic Indicator (ECO)" width="800">
-
----
-
-### Polymarket Screener (`POLY`)
-
-The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.
-
-- **Real-Time Probabilities**: Monitor market-implied odds on political events, economic outcomes, interest rate decisions, and tech milestones.
-- **Volume & Liquidity**: Screen active markets by 24-hour volume, total market liquidity, and open interest.
-- **Search & Ticker Linking**: Filter prediction events by ticker symbol or keyword to discover markets relevant to active securities.
-
-<img src="screenshots/poly.png" alt="QUORIX Polymarket Screener (POLY)" width="800">
-
----
-
-### System Settings (`SETT`)
-
-System Settings provides security-focused management of API integrations, connection diagnostics, and session credentials.
-
-- **Credential Status Monitoring**: Inspect which API integrations are active, whether credentials originate from the server environment (`.env`) or session runtime memory, and check masked status indicators.
-- **Runtime Key Configuration**: Add or update API credentials in server process memory without modifying files on disk. Runtime keys are never written to disk or browser storage and expire when the server process stops.
-- **Environment Precedence**: Credentials defined in `.env` are protected by the backend and cannot be overwritten by runtime inputs.
-- **Sidebar Navigation Customization**: Choose which terminal command buttons appear in the left sidebar, hiding commands you rarely use and keeping your most frequently accessed screens readily available for faster navigation.
-
-<img src="screenshots/sett.png" alt="QUORIX System Settings (SETT)" width="800">
-
----
-
-### User Manual (`HELP`)
-
-The User Manual provides terminal syntax rules, keyboard navigation reference, screen alias dictionaries, and CLI command formatting guidelines.
-
-<img src="screenshots/help.png" alt="QUORIX User Manual (HELP)" width="800">
