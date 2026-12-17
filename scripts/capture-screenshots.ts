@@ -228,6 +228,17 @@ const SCREENS: ScreenSpec[] = [
     },
   },
   {
+    id: 'HILO',
+    command: 'HILO',
+    filename: 'hilo.png',
+    waitForReady: async (page: any) => {
+      await page.waitForFunction(
+        () => /MARKET TAKEAWAY/i.test(document.body.innerText),
+        { timeout: 15000 }
+      );
+    },
+  },
+  {
     id: 'CORR',
     command: 'CORR',
     filename: 'corr.png',

@@ -151,6 +151,14 @@ Graph Price (`GP`) displays direct SEC insider ownership filings below the chart
 
 ---
 
+### Market Highs & Lows (`HILO`)
+
+Market Highs & Lows (`HILO`) monitors 52-week highs, lows, and overall market breadth across eligible US equities. It provides an Overview market takeaway alongside historical trending charts, sector participation, and stock-level records.
+
+<img src="screenshots/hilo.png" alt="QUORIX Market Highs & Lows (HILO)" width="800">
+
+---
+
 ### Correlation Analyzer (`CORR`)
 
 The Correlation Analyzer evaluates statistical price movement relationships between securities to identify shared market behavior, redundant risk, and diversification opportunities.
