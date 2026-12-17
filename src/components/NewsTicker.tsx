@@ -689,10 +689,10 @@ export default function NewsTicker() {
           referrerPolicy="no-referrer"
           tabIndex={seqNum === 2 ? -1 : undefined}
           style={itemVars}
-          className={`ticker-headline-item ${headlinePhaseClass} flex items-center gap-2 py-0.5 px-2 rounded group whitespace-nowrap shrink-0`}
+          className={`ticker-headline-item ${headlinePhaseClass} flex items-center gap-2 py-0.5 px-2 rounded group whitespace-nowrap shrink-0 no-underline`}
           title={item.title}
         >
-          <span className="text-zinc-100 group-hover:text-[#00ff00] transition-colors leading-none font-medium max-w-lg truncate">
+          <span className="text-zinc-100 group-hover:text-[#38bdf8] transition-colors leading-none font-medium max-w-lg truncate">
             {item.title}
           </span>
           <span className="text-xs text-[#3498db] font-bold uppercase shrink-0">
@@ -706,7 +706,7 @@ export default function NewsTicker() {
           )}
           <ExternalLink
             size={8}
-            className="text-zinc-300 group-hover:text-[#00ff00] opacity-0 group-hover:opacity-100 transition-all ml-0.5"
+            className="text-zinc-300 group-hover:text-[#38bdf8] opacity-0 group-hover:opacity-100 transition-all ml-0.5"
           />
         </a>
       );

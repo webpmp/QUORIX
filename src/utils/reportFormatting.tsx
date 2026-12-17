@@ -864,7 +864,7 @@ export const StructuredDesReport: React.FC<StructuredDesReportProps> = ({
                               href={safeUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-zinc-200 hover:text-[#00ff00] hover:underline transition-colors"
+                              className="text-zinc-100 hover:text-[#38bdf8] no-underline transition-colors"
                             >
                               {headline}
                             </a>
