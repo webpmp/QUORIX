@@ -7360,34 +7360,66 @@ app.get("/api/hilo/summary", (_req, res) => {
 
 app.get("/api/hilo/stocks", (req, res) => {
   try {
+    const history = loadHiloHistory();
+    const latestRec = history.records.length > 0 ? history.records[history.records.length - 1] : null;
     const latest = loadHiloLatest();
-    if (!latest) {
+    if (!latest && !latestRec) {
       return res.status(404).json({ success: false, error: "No HILO stock snapshot available." });
     }
     const category = String(req.query.category || "intraday_highs").toLowerCase();
     const q = String(req.query.q || "").trim().toUpperCase();
 
-    const evaluated = latest.rows.filter((r) => r.status === "evaluated");
-    let filtered = evaluated;
-    if (category === "intraday_highs") filtered = evaluated.filter((r) => r.isNewIntradayHigh);
-    else if (category === "intraday_lows") filtered = evaluated.filter((r) => r.isNewIntradayLow);
-    else if (category === "closing_highs") filtered = evaluated.filter((r) => r.isNewClosingHigh);
-    else if (category === "closing_lows") filtered = evaluated.filter((r) => r.isNewClosingLow);
-    else if (category === "approaching_highs") filtered = evaluated.filter((r) => r.isApproachingHigh);
-    else if (category === "approaching_lows") filtered = evaluated.filter((r) => r.isApproachingLow);
+    const latestMatchesHistory =
+      latest &&
+      latestRec &&
+      latest.asOfDate === latestRec.date &&
+      latest.filterRuleVersion === latestRec.filterRuleVersion &&
+      (!latestRec.runId || !latest.runId || latest.runId === latestRec.runId);
 
-    if (q) {
-      filtered = filtered.filter((r) => r.symbol.includes(q));
+    if (latestMatchesHistory && latest) {
+      const evaluated = latest.rows.filter((r) => r.status === "evaluated");
+      let filtered = evaluated;
+      if (category === "intraday_highs") filtered = evaluated.filter((r) => r.isNewIntradayHigh);
+      else if (category === "intraday_lows") filtered = evaluated.filter((r) => r.isNewIntradayLow);
+      else if (category === "closing_highs") filtered = evaluated.filter((r) => r.isNewClosingHigh);
+      else if (category === "closing_lows") filtered = evaluated.filter((r) => r.isNewClosingLow);
+      else if (category === "approaching_highs") filtered = evaluated.filter((r) => r.isApproachingHigh);
+      else if (category === "approaching_lows") filtered = evaluated.filter((r) => r.isApproachingLow);
+
+      if (q) {
+        filtered = filtered.filter((r) => r.symbol.includes(q));
+      }
+
+      return res.json({
+        success: true,
+        asOfDate: latest.asOfDate,
+        runId: latest.runId ?? latestRec.runId,
+        filterRuleVersion: latest.filterRuleVersion,
+        isComplete: latest.isComplete,
+        coverage: latest.coverage,
+        totalCount: filtered.length,
+        rows: filtered,
+      });
     }
+
+    // Fallback to authoritative history symbol lists when hilo_latest.json is stale/mismatched
+    const rec = latestRec!;
+    let syms: string[] = [];
+    if (category === "intraday_highs") syms = rec.intradayHighSymbols;
+    else if (category === "intraday_lows") syms = rec.intradayLowSymbols;
+    else if (category === "closing_highs") syms = rec.closingHighSymbols;
+    else if (category === "closing_lows") syms = rec.closingLowSymbols;
+    if (q) syms = syms.filter((s) => s.includes(q));
 
     return res.json({
       success: true,
-      asOfDate: latest.asOfDate,
-      filterRuleVersion: latest.filterRuleVersion,
-      isComplete: latest.isComplete,
-      coverage: latest.coverage,
-      totalCount: filtered.length,
-      rows: filtered,
+      asOfDate: rec.date,
+      runId: rec.runId,
+      filterRuleVersion: rec.filterRuleVersion,
+      isComplete: rec.isComplete,
+      coverage: rec.coverage,
+      totalCount: syms.length,
+      rows: syms.map((symbol) => ({ symbol })),
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || "Failed to load HILO stocks" });

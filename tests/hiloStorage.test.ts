@@ -9,6 +9,8 @@ import {
   loadHiloHistory,
   loadHiloLatest,
   saveHiloLatest,
+  toHiloDailyRecord,
+  toHiloLatestSnapshot,
   upsertHiloHistoryRecords,
   type HiloDailyRecord,
   type HiloLatestSnapshot,
@@ -242,5 +244,39 @@ describe('HILO Stage 2: Persistence & Interrupt/Resume', () => {
     assert.equal(lock2.acquire(), true);
     lock2.release();
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('keeps summary counts, stock lists, and historical record identical for the same collection run', () => {
+    const calcResult = {
+      asOfDate: '2026-12-16',
+      feed: 'sip' as const,
+      adjustment: 'split' as const,
+      eligibleUniverseCount: 3,
+      sufficientHistoryCount: 3,
+      evaluatedCount: 3,
+      skippedCount: 0,
+      insufficientHistoryCount: 0,
+      missingOrInvalidCount: 0,
+      coverage: 1,
+      isComplete: true,
+      intraday: { newHighs: 1, newLows: 1, netNewHighs: 0, highLowRatio: 1 },
+      closing: { newHighs: 1, newLows: 0, netNewHighs: 1, highLowRatio: null },
+      approachingHighCount: 0,
+      approachingLowCount: 0,
+      rows: [
+        { symbol: 'AAPL', status: 'evaluated' as const, barCount: 252, isNewIntradayHigh: true, isNewIntradayLow: false, isNewClosingHigh: true, isNewClosingLow: false, isApproachingHigh: false, isApproachingLow: false },
+        { symbol: 'NVDA', status: 'evaluated' as const, barCount: 252, isNewIntradayHigh: false, isNewIntradayLow: true, isNewClosingHigh: false, isNewClosingLow: false, isApproachingHigh: false, isApproachingLow: false },
+        { symbol: 'MSFT', status: 'evaluated' as const, barCount: 252, isNewIntradayHigh: false, isNewIntradayLow: false, isNewClosingHigh: false, isNewClosingLow: false, isApproachingHigh: false, isApproachingLow: false },
+      ],
+      benchmarkStats: { requestCount: 1, retryCount: 0, rateLimitCount: 0, totalBarsRetrieved: 756, responseBytes: 100, elapsedMs: 10 },
+    };
+    const runId = 'test-run-123';
+    const snap = toHiloLatestSnapshot(calcResult, runId);
+    const rec = toHiloDailyRecord(calcResult, runId);
+    assert.equal(snap.runId, rec.runId);
+    assert.equal(snap.intraday.newHighs, rec.intradayHighSymbols.length);
+    assert.equal(snap.intraday.newLows, rec.intradayLowSymbols.length);
+    assert.equal(snap.closing.newHighs, rec.closingHighSymbols.length);
+    assert.equal(snap.closing.newLows, rec.closingLowSymbols.length);
   });
 });

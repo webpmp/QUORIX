@@ -343,10 +343,11 @@ export async function runHiloNightlyRefresh(options: {
       config: options.config,
       fetchImpl: options.fetchImpl,
     });
-    const latest = toHiloLatestSnapshot(res);
+    const runId = `hilo-${Date.now()}`;
+    const latest = toHiloLatestSnapshot(res, runId);
     saveHiloLatest(latest, options.latestPath ?? HILO_LATEST_PATH);
 
-    const dailyRec = toHiloDailyRecord(res);
+    const dailyRec = toHiloDailyRecord(res, runId);
     if (dailyRec) {
       upsertHiloHistoryRecords([dailyRec], options.historyPath ?? HILO_HISTORY_PATH);
     }

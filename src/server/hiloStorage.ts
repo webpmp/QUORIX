@@ -20,6 +20,7 @@ export const HILO_LOCK_PATH = path.join(HILO_SNAPSHOT_DIR, '.hilo_build.lock');
 
 export interface HiloLatestSnapshot {
   schemaVersion: number;
+  runId?: string;
   filterRuleVersion: string;
   generatedAt: string;
   asOfDate: string | null;
@@ -40,6 +41,7 @@ export interface HiloLatestSnapshot {
 
 export interface HiloDailyRecord {
   date: string;
+  runId?: string;
   filterRuleVersion: string;
   provenance: 'backfilled' | 'prospective';
   eligibleCount: number;
@@ -135,9 +137,10 @@ export class HiloBuildLock {
   }
 }
 
-export function toHiloLatestSnapshot(res: HiloCalculationResult): HiloLatestSnapshot {
+export function toHiloLatestSnapshot(res: HiloCalculationResult, runId = `hilo-${Date.now()}`): HiloLatestSnapshot {
   return {
     schemaVersion: 1,
+    runId,
     filterRuleVersion: HILO_FILTER_RULE_VERSION,
     generatedAt: new Date().toISOString(),
     asOfDate: res.asOfDate,
@@ -157,7 +160,7 @@ export function toHiloLatestSnapshot(res: HiloCalculationResult): HiloLatestSnap
   };
 }
 
-export function toHiloDailyRecord(res: HiloCalculationResult): HiloDailyRecord | null {
+export function toHiloDailyRecord(res: HiloCalculationResult, runId = `hilo-${Date.now()}`): HiloDailyRecord | null {
   if (!res.asOfDate) return null;
   const intradayHighSymbols: string[] = [];
   const intradayLowSymbols: string[] = [];
@@ -178,6 +181,7 @@ export function toHiloDailyRecord(res: HiloCalculationResult): HiloDailyRecord |
 
   return {
     date: res.asOfDate,
+    runId,
     filterRuleVersion: HILO_FILTER_RULE_VERSION,
     provenance: 'prospective',
     eligibleCount: res.eligibleUniverseCount,
