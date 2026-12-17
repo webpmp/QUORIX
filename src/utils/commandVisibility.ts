@@ -187,13 +187,15 @@ export function hideAllSidebarCommands(
 
 export interface SidebarScreenTarget {
   screen: string;
-  newsTab?: 'TV';
+  newsTab?: 'LATEST' | 'TV';
   instTab?: 'HOLDINGS' | 'CONGRESS';
   desTab?: 'FUNDAMENTALS';
 }
 
 export function resolveSidebarScreenTarget(screenCode: string): SidebarScreenTarget {
   switch (screenCode) {
+    case 'NEWS':
+      return { screen: 'NEWS', newsTab: 'LATEST' };
     case 'QTV':
       return { screen: 'NEWS', newsTab: 'TV' };
     case 'INST':

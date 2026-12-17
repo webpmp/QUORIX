@@ -273,3 +273,23 @@ test('resolveSelectedSidebarCommand keeps CON, QTV, and FND selected on their pa
   assert.equal(resolveSelectedSidebarCommand('DES', { desTab: 'OVERVIEW' }), 'DES');
   assert.equal(resolveSelectedSidebarCommand('SETTINGS'), 'SETT');
 });
+
+test('NEWS HUB and QTV sidebar selection switches cleanly in both directions', () => {
+  let activeScreen = 'NEWS';
+  let newsTab: 'LATEST' | 'TV' = 'TV';
+
+  const selectSidebar = (code: string) => {
+    const target = resolveSidebarScreenTarget(code);
+    activeScreen = target.screen;
+    if (target.newsTab) {
+      newsTab = target.newsTab;
+    }
+    return resolveSelectedSidebarCommand(activeScreen, { newsTab });
+  };
+
+  assert.equal(resolveSelectedSidebarCommand(activeScreen, { newsTab }), 'QTV');
+  assert.equal(selectSidebar('NEWS'), 'NEWS');
+  assert.equal(selectSidebar('QTV'), 'QTV');
+  assert.equal(selectSidebar('NEWS'), 'NEWS');
+  assert.equal(selectSidebar('QTV'), 'QTV');
+});
