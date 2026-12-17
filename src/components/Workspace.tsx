@@ -4927,6 +4927,7 @@ export default function Workspace({
             }}
             onChangeChartPeriod={makeChartPeriodHandler(entry.message)}
             onOpenInGp={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`GP ${sym}`)}
+            onOpenCommand={(cmd) => (onRunTerminalCommand ?? onExecuteCommand)(cmd)}
             onChangeFundamentalsPeriod={makeFundamentalsPeriodHandler(entry.message)}
             onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
             onOpenInAnr={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`ANR ${sym}`)}
@@ -5018,6 +5019,7 @@ export default function Workspace({
           onChangeFundamentalsPeriod={entry.answer ? makeFundamentalsPeriodHandler(entry.answer) : async () => {}}
           onOpenInFnd={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`FND ${sym}`)}
           onOpenInAnr={(sym) => (onRunTerminalCommand ?? onExecuteCommand)(`ANR ${sym}`)}
+          onOpenCommand={(cmd) => (onRunTerminalCommand ?? onExecuteCommand)(cmd)}
           onRefreshNews={async (q) => {
             try {
               const res = await fetch('/api/terminal/analyze', {

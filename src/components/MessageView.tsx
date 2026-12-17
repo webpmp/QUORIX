@@ -182,6 +182,7 @@ export interface MessageViewProps {
   onChangeFundamentalsPeriod: (ticker: string, periodType: QiFundamentalsPeriod) => Promise<void>;
   onOpenInFnd: (ticker: string) => void;
   onOpenInAnr?: (ticker: string) => void;
+  onOpenCommand?: (cmd: string) => void;
 }
 
 const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fundamentals' }> = ({ shape }) => (
@@ -260,6 +261,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
   onChangeFundamentalsPeriod,
   onOpenInFnd,
   onOpenInAnr,
+  onOpenCommand,
 }) => {
   const [sourcesExpanded, setSourcesExpanded] = useState(false);
   const [traceExpanded, setTraceExpanded] = useState(false);
@@ -389,7 +391,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiMarketSessionPayload}
                 onRefresh={onRefreshMarketSession}
               />
-              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
                   <SourcesSection
                     links={answer.links}
@@ -525,11 +527,25 @@ export const MessageView: React.FC<MessageViewProps> = ({
           ) : (
             <>
               {answer.format === 'markdown' ? (
-                <QiMarkdown
-                  text={stripInlineCitations(answer.text)}
-                  sourceCount={safeLinks.length}
-                  onCitationClick={handleCitationClick}
-                />
+                <div
+                  onClick={(e) => {
+                    const anchor = (e.target as HTMLElement | null)?.closest?.('a');
+                    const href = anchor?.getAttribute('href');
+                    if (href && href.startsWith('?cmd=') && onOpenCommand) {
+                      const cmd = new URLSearchParams(href.slice(1)).get('cmd');
+                      if (cmd) {
+                        e.preventDefault();
+                        onOpenCommand(cmd);
+                      }
+                    }
+                  }}
+                >
+                  <QiMarkdown
+                    text={stripInlineCitations(answer.text)}
+                    sourceCount={safeLinks.length}
+                    onCitationClick={handleCitationClick}
+                  />
+                </div>
               ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
             <>
               <QiAnalystBlock
@@ -562,7 +578,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   {answer.text}
                 </div>
               )}
-              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
                   <SourcesSection
                     links={answer.links}

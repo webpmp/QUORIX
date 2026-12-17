@@ -1,12 +1,13 @@
 import type { HiloBreadthHistoryFile, HiloDailyRecord } from './hiloStorage';
 
-export type HiloHistoryPeriod = '1M' | '3M' | '6M' | '1Y';
+export type HiloHistoryPeriod = '1M' | '3M' | '6M' | '1Y' | '2Y';
 
 export const HILO_PERIOD_SESSIONS: Record<HiloHistoryPeriod, number> = {
   '1M': 21,
   '3M': 63,
   '6M': 126,
   '1Y': 252,
+  '2Y': 504,
 };
 
 export interface HiloHistoryPoint {

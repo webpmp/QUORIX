@@ -55,7 +55,7 @@ import {
   buildQiDataPlan,
   checkNumericGrounding,
 } from "./src/server/qiData";
-import { buildAskFinancialContext } from "./src/server/askFinancialContext";
+import { buildAskFinancialContext, buildHiloDeterministicAnswer } from "./src/server/askFinancialContext";
 import { qiStatusTracker } from "./src/server/qiStatusTracker";
 import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
@@ -77,6 +77,10 @@ import {
   parseFundamentalsQuery,
   shouldRouteToNews,
   classifyMarketSessionQuery,
+  classifyMarketBreadthQuery,
+  isSingleStockHiloQuery,
+  extractSingleStockHiloSubject,
+  classifyUnsupportedHiloScope,
 } from "./src/utils/qiQueryClassifier";
 import {
   getMarketSessionSnapshot,
@@ -2091,6 +2095,83 @@ app.post("/api/terminal/analyze", async (req, res) => {
   }
 
   // Inline price chart query (no model call)
+  // Deterministic unsupported HILO scope guard (sector rankings & stock lists)
+  const unsupportedHiloScope = classifyUnsupportedHiloScope(cmdStr);
+  if (unsupportedHiloScope) {
+    const msg =
+      unsupportedHiloScope === "sector_ranking"
+        ? "ASK does not support HILO sector rankings yet."
+        : "ASK does not support HILO stock lists yet.";
+    return res.json({
+      success: true,
+      output: `${msg}\n\n[HILO](?cmd=HILO)`,
+      format: "markdown",
+      links: [],
+      headlines: [],
+      resolvedTickers: [],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // Deterministic single-stock HILO-style question guard (before market-wide HILO routing)
+  if (isSingleStockHiloQuery(cmdStr)) {
+    const subject = extractSingleStockHiloSubject(cmdStr) || cmdStr;
+    const explicitSingle = await resolveTickersWithLowercaseSearch(subject, ticker);
+    const { tickers: singleTickers } = resolveQueryTickers(
+      subject,
+      explicitSingle,
+      Array.isArray(activeTickers) ? activeTickers : []
+    );
+    const nonTickerWords = /^(HIT|LOW|HIGH|NEW|AT|DID|HAS|IS|ARE|WAS|WERE|WEEK)$/i;
+    const filteredSingle = singleTickers.filter((t) => !nonTickerWords.test(t));
+    const filteredExplicit = explicitSingle.filter((t) => !nonTickerWords.test(t));
+    const explicitUpper =
+      /^[A-Z]{1,5}$/.test(subject) && !nonTickerWords.test(subject) ? subject : null;
+    const targetSym = filteredSingle[0] || filteredExplicit[0] || explicitUpper || "<ticker>";
+    const hasResolved = targetSym !== "<ticker>";
+    return res.json({
+      success: true,
+      output: hasResolved
+        ? `ASK cannot check an individual stock's HILO status yet; try [GP ${targetSym}](?cmd=GP%20${encodeURIComponent(targetSym)}).`
+        : `ASK cannot check an individual stock's HILO status yet; try GP ${targetSym}.`,
+      format: hasResolved ? "markdown" : "plain",
+      links: [],
+      headlines: [],
+      resolvedTickers: hasResolved ? [targetSym] : [],
+      provider: "fallback",
+      grounded: false,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  // Deterministic HILO market-breadth path (must run before chart/fundamentals/ticker-clarification handlers)
+  const hiloAnswer = buildHiloDeterministicAnswer(cmdStr);
+  if (hiloAnswer) {
+    return res.json({
+      success: true,
+      output: hiloAnswer.output,
+      format: "markdown",
+      links: [
+        {
+          title: "HILO · 52-WEEK MARKET BREADTH",
+          domain: hiloAnswer.date ? `As of ${hiloAnswer.date}` : "As of N/A",
+        },
+      ],
+      headlines: [],
+      resolvedTickers: [],
+      provider: "fallback",
+      grounded: true,
+      dataProviders: [
+        hiloAnswer.date
+          ? `HILO market breadth (as of ${hiloAnswer.date})`
+          : "HILO market breadth",
+      ],
+      timestamp: new Date().toISOString(),
+    });
+  }
+
   const chartQuery = parseChartQuery(cmdStr);
   if (chartQuery.isChart) {
     const explicitChartTickers = extractTickersFromCommand(cmdStr, ticker);
@@ -2366,7 +2447,8 @@ app.post("/api/terminal/analyze", async (req, res) => {
   if (needsLocalContext) {
     qiStatusTracker.emit(requestId, "RETRIEVING FINANCIAL DATA");
     try {
-      if (cmdTickers.length > 0 && !dataPlan.includes("macro")) {
+      const isBreadthQuery = classifyMarketBreadthQuery(cmdStr || "").isBreadthQuery;
+      if ((cmdTickers.length > 0 && !dataPlan.includes("macro")) || isBreadthQuery) {
         const askCtx = await buildAskFinancialContext({
           command: cmdStr || ticker || "",
           tickers: cmdTickers,

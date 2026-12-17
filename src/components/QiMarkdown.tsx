@@ -1,6 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { isSafeHttpUrl } from './MessageView';
 
+const COMMAND_CHIP_CLASS =
+  'inline-block bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold text-center shrink-0 hover:border-[#ff9900] transition-colors';
+
 export interface QiMarkdownProps {
   text: string;
   sourceCount?: number;
@@ -65,7 +68,42 @@ function renderInline(
       // Markdown link [label](url)
       const label = match[3];
       const url = match[4];
-      if (isSafeHttpUrl(url)) {
+      if (url.startsWith('?cmd=')) {
+        const isHiloChip = label === 'HILO';
+        const gpMatch = /^GP\s+([A-Z0-9.-]+)$/.exec(label);
+        if (isHiloChip) {
+          nodes.push(
+            <a
+              key={key}
+              href={url}
+              className={`${COMMAND_CHIP_CLASS} w-16`}
+            >
+              {label}
+            </a>
+          );
+        } else if (gpMatch) {
+          nodes.push(
+            <a
+              key={key}
+              href={url}
+              className="inline-flex items-center gap-1.5 group"
+            >
+              <span className={COMMAND_CHIP_CLASS}>GP</span>
+              <span className="text-[#00ff00] font-bold">{gpMatch[1]}</span>
+            </a>
+          );
+        } else {
+          nodes.push(
+            <a
+              key={key}
+              href={url}
+              className="text-[#3498db] hover:underline"
+            >
+              {label}
+            </a>
+          );
+        }
+      } else if (isSafeHttpUrl(url)) {
         nodes.push(
           <a
             key={key}

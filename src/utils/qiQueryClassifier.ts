@@ -321,6 +321,102 @@ export function classifyMarketSessionQuery(
   };
 }
 
+export interface MarketBreadthIntent {
+  isBreadthQuery: boolean;
+  isHistoricalQuery: boolean;
+  isImprovementQuery: boolean;
+  isSentimentQuestion: boolean;
+  isUnsupportedSubset: boolean;
+  period: '1M' | '3M' | '6M' | '1Y' | '2Y';
+}
+
+const BREADTH_SINGLE_TICKER_SUBJECT_RE =
+  /\b(?:[Ii]s|[Aa]re|[Hh]as|[Dd]oes|[Dd]id)\s+(?!the\s+[Mm]arket\b|[Ss]tocks\b|[Ee]quities\b|[Mm]arket\b|[Bb]readth\b|the\s+[Rr]ally\b)(?:[A-Z]{1,5}|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:making|hitting|hit|at|near|approaching)\b/;
+const BREADTH_POSSESSIVE_TICKER_RE = /\b(?!Today\b)(?:[A-Z]{1,5}|[A-Z][a-z]+)'s\s+breadth\b/;
+const BREADTH_DOLLAR_TICKER_RE = /\$[A-Z]{1,5}\b/;
+const BREADTH_EDUCATIONAL_RE = /^\s*(explain|what\s+does|define)\b.*\b52[- ]week\b/i;
+const BREADTH_TRIGGER_RE =
+  /\b(market\s+breadth|breadth|how\s+healthy\s+is\s+the\s+market|broad[- ]based|(?:new|at)\s+52[- ]week\s+highs?|new\s+highs?\s+and\s+lows?|high\/low\s+ratio|high[- ]low\s+ratio|net\s+new[- ]highs?|new\s+highs?\s+(?:vs\.?|versus|and|increasing|decreasing)|intraday\s+and\s+closing\s+market\s+breadth|are\s+stocks\s+bullish)\b/i;
+const BREADTH_HISTORICAL_RE =
+  /\b(changed|trending|improved|over\s+the\s+(?:last|past)|(?:past|last)\s+(?:month|6\s*months?|six\s+months?|year|2\s*years?|two\s+years?))\b/i;
+const BREADTH_IMPROVEMENT_RE =
+  /\b(?:improv(?:ing|ed)|weakening|getting\s+better|getting\s+worse)\b/i;
+
+export function classifyUnsupportedHiloScope(
+  command: string
+): 'sector_ranking' | 'stock_list' | null {
+  const trimmed = command.trim();
+  if (!trimmed) return null;
+  if (
+    /\b(?:which|what)\s+sectors?\b.*\b(?:new|52[- ]week)\s+(?:highs?|lows?)\b/i.test(trimmed) ||
+    /\bsector\s+(?:rankings?|leaders?)\b.*\b(?:highs?|lows?)\b/i.test(trimmed)
+  ) {
+    return 'sector_ranking';
+  }
+  if (
+    /\b(?:which\s+stocks|show\s+me\s+stocks|list\s+stocks|stocks?\s+(?:making|at))\b.*\b(?:new\s+highs?|new\s+lows?|52[- ]week\s+(?:highs?|lows?))\b/i.test(
+      trimmed
+    )
+  ) {
+    return 'stock_list';
+  }
+  return null;
+}
+
+export function extractSingleStockHiloSubject(command: string): string | null {
+  const trimmed = command.trim();
+  if (!trimmed || BREADTH_EDUCATIONAL_RE.test(trimmed)) return null;
+  const subjMatch =
+    /\b(?:[Ii]s|[Aa]re|[Hh]as|[Dd]oes|[Dd]id)\s+(?!the\s+[Mm]arket\b|[Ss]tocks\b|[Ee]quities\b|[Mm]arket\b|[Bb]readth\b|the\s+[Rr]ally\b)([A-Z]{1,5}|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)\s+(?:making|hitting|hit|at|near|approaching)\b/.exec(
+      trimmed
+    );
+  if (subjMatch) return subjMatch[1];
+  const possMatch = /\b(?!Today\b)([A-Z]{1,5}|[A-Z][a-z]+)'s\s+breadth\b/.exec(trimmed);
+  if (possMatch) return possMatch[1];
+  const dollarMatch = /\$([A-Z]{1,5})\b/.exec(trimmed);
+  if (dollarMatch && /\b52[- ]week\b/i.test(trimmed)) return dollarMatch[1];
+  return null;
+}
+
+export function isSingleStockHiloQuery(command: string): boolean {
+  return extractSingleStockHiloSubject(command) !== null;
+}
+
+export function classifyMarketBreadthQuery(
+  command: string,
+  tickers: string[] = []
+): MarketBreadthIntent {
+  const trimmed = command.trim();
+  if (!trimmed || tickers.length > 0 || BREADTH_EDUCATIONAL_RE.test(trimmed)) {
+    return { isBreadthQuery: false, isHistoricalQuery: false, isImprovementQuery: false, isSentimentQuestion: false, isUnsupportedSubset: false, period: '3M' };
+  }
+  if (
+    BREADTH_DOLLAR_TICKER_RE.test(trimmed) ||
+    BREADTH_SINGLE_TICKER_SUBJECT_RE.test(trimmed) ||
+    BREADTH_POSSESSIVE_TICKER_RE.test(trimmed)
+  ) {
+    return { isBreadthQuery: false, isHistoricalQuery: false, isImprovementQuery: false, isSentimentQuestion: false, isUnsupportedSubset: false, period: '3M' };
+  }
+  if (!BREADTH_TRIGGER_RE.test(trimmed)) {
+    return { isBreadthQuery: false, isHistoricalQuery: false, isImprovementQuery: false, isSentimentQuestion: false, isUnsupportedSubset: false, period: '3M' };
+  }
+
+  let period: '1M' | '3M' | '6M' | '1Y' | '2Y' = '3M';
+  if (/\b(?:(?:past|last)\s+month|1\s*month|1m)\b/i.test(trimmed)) period = '1M';
+  else if (/\b(?:(?:past|last)\s+(?:6|six)\s+months?|6\s*months?|6m)\b/i.test(trimmed)) period = '6M';
+  else if (/\b(?:(?:past|last)\s+year|1\s*year|1y|12\s*months?)\b/i.test(trimmed)) period = '1Y';
+  else if (/\b(?:(?:past|last)\s+(?:2|two)\s+years?|2\s*years?|2y|24\s*months?)\b/i.test(trimmed)) period = '2Y';
+
+  return {
+    isBreadthQuery: true,
+    isHistoricalQuery: BREADTH_HISTORICAL_RE.test(trimmed),
+    isImprovementQuery: BREADTH_IMPROVEMENT_RE.test(trimmed),
+    isSentimentQuestion: /\bare\s+stocks\s+bullish\b/i.test(trimmed),
+    isUnsupportedSubset: /\b(sector[- ]level|sector\s+participation|which\s+sectors|stock\s+lists?|s&p\s*500\s+(?:constituents?|stocks?)|momentum|relative\s+strength|streaks?)\b/i.test(trimmed),
+    period,
+  };
+}
+
 export function classifyQiQuery(
   command: string,
   equityTickersCount: number,

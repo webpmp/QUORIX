@@ -1,3 +1,7 @@
+import { classifyMarketBreadthQuery } from '../utils/qiQueryClassifier';
+import { loadHiloHistory, type HiloBreadthHistoryFile } from './hiloStorage';
+import { buildHiloHistorySeries } from './hiloHistoryService';
+import { computeHiloTakeaway } from '../utils/hiloTakeaway';
 import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
 import { QiDataResilience, DATA_TOOL_TTL_MS } from './qiData/index';
 import { fetchCompanyFundamentals, isThreeSpreadConfigured } from './threeSpreadService';
@@ -177,6 +181,177 @@ function extractPeriodMetrics(
   pushNum('ROA', p.roa, true);
 
   return metrics;
+}
+
+export function buildHiloBreadthContextBlock(
+  command: string,
+  historyOverride?: HiloBreadthHistoryFile
+): string | null {
+  const intent = classifyMarketBreadthQuery(command);
+  if (!intent.isBreadthQuery) return null;
+
+  const history = historyOverride ?? loadHiloHistory();
+  if (!history || history.records.length === 0) {
+    return [
+      '[HILO MARKET BREADTH CONTEXT]',
+      'Status: UNAVAILABLE (No persisted HILO breadth history found).',
+      'Instruction: State clearly that HILO market-breadth data is currently unavailable. Do not fabricate values. Direct the user to HILO.',
+    ].join('\n');
+  }
+
+  const latestRec = history.records[history.records.length - 1];
+  const takeaway = computeHiloTakeaway({
+    evaluatedCount: latestRec.evaluatedCount,
+    isComplete: latestRec.isComplete,
+    isMature: latestRec.isMature,
+    intraday: latestRec.intraday,
+    closing: latestRec.closing,
+  });
+  const lines: string[] = [
+    '[HILO MARKET BREADTH CONTEXT]',
+    `Latest available session (as-of date): ${latestRec.date}`,
+    `Overview Headline (breadth label: ${takeaway.sentiment ?? 'NEUTRAL'}): ${takeaway.headline}${takeaway.supportingSentence ? ` — ${takeaway.supportingSentence}` : ''}`,
+    `Universe: ${latestRec.evaluatedCount} evaluated / ${latestRec.eligibleCount} eligible US common stocks (Coverage: ${(latestRec.coverage * 100).toFixed(2)}%, Complete: ${latestRec.isComplete}, Mature: ${latestRec.isMature}, Filter v${latestRec.filterRuleVersion})`,
+    `Intraday (session high/low broke prior 251-session range; NOT real-time): New Highs=${latestRec.intraday.newHighs}, New Lows=${latestRec.intraday.newLows}, Net New Highs=${latestRec.intraday.netNewHighs}, H/L Ratio=${latestRec.intraday.highLowRatio !== null ? latestRec.intraday.highLowRatio.toFixed(2) : 'N/A (0 lows)'}`,
+    `Closing: New Highs=${latestRec.closing.newHighs}, New Lows=${latestRec.closing.newLows}, Net New Highs=${latestRec.closing.netNewHighs}, H/L Ratio=${latestRec.closing.highLowRatio !== null ? latestRec.closing.highLowRatio.toFixed(2) : 'N/A (0 lows)'}`,
+    `Approaching (within 3% of 52W): High=${latestRec.approachingHighCount}, Low=${latestRec.approachingLowCount}`,
+  ];
+
+  if (!latestRec.isComplete || !latestRec.isMature) {
+    lines.push('Data Quality Warning: Latest session is incomplete or low-maturity. State this limitation explicitly.');
+  }
+
+  try {
+    const seriesRes = buildHiloHistorySeries(history, null, intent.period);
+    if (seriesRes.series.length > 0) {
+      const firstPt = seriesRes.series[0];
+      const lastPt = seriesRes.series[seriesRes.series.length - 1];
+      lines.push(
+        `Historical Trend (${intent.period}, ${seriesRes.returnedSessions} sessions): Start=${firstPt.date} (Intraday Net=${firstPt.intradayNetNewHighs ?? 'N/A'}, Closing Net=${firstPt.closingNetNewHighs ?? 'N/A'}) -> End=${lastPt.date} (Intraday Net=${lastPt.intradayNetNewHighs ?? 'N/A'}, Closing Net=${lastPt.closingNetNewHighs ?? 'N/A'})`
+      );
+    }
+  } catch (err: any) {
+    lines.push(`Historical Trend Unavailable: ${err?.message || 'Mixed filter versions'}`);
+  }
+
+  lines.push('Breadth vs. Sentiment: HILO measures 52-week highs and lows, not investor sentiment. A bullish or bearish breadth reading must not be described as proof that investors are bullish or bearish.');
+  if (intent.isUnsupportedSubset) {
+    lines.push('Unsupported Scope: ASK Phase 1 does not support sector rankings, S&P 500 constituent filtering, stock lists, or momentum streaks. State this clearly and direct the user to HILO.');
+  }
+
+  lines.push('Caveats: Historical records use today\'s eligible HILO universe. Explain the supplied figures without recalculating. Include a link/reference to HILO.');
+  return lines.join('\n');
+}
+
+export function buildHiloDeterministicAnswer(
+  command: string,
+  historyOverride?: HiloBreadthHistoryFile
+): { output: string; date: string | null } | null {
+  const intent = classifyMarketBreadthQuery(command);
+  if (!intent.isBreadthQuery) return null;
+
+  const history = historyOverride ?? loadHiloHistory();
+  if (!history || history.records.length === 0) {
+    return {
+      output: [
+        'HILO market-breadth data is currently unavailable (no persisted HILO breadth history found).',
+        '',
+        '[Open HILO](?cmd=HILO)',
+      ].join('\n'),
+      date: null,
+    };
+  }
+
+  const latestRec = history.records[history.records.length - 1];
+  const takeaway = computeHiloTakeaway({
+    evaluatedCount: latestRec.evaluatedCount,
+    isComplete: latestRec.isComplete,
+    isMature: latestRec.isMature,
+    intraday: latestRec.intraday,
+    closing: latestRec.closing,
+  });
+
+  const lines: string[] = [];
+  if (intent.isImprovementQuery) {
+    const validRecords = history.records.filter(
+      (r) => r.isComplete && r.isMature && r.evaluatedCount > 0
+    );
+    if (validRecords.length < 40) {
+      lines.push(
+        `Market breadth improvement comparison is unavailable: at least 40 complete, mature sessions are required (currently ${validRecords.length} available).`
+      );
+      lines.push(
+        'Note: HILO measures 52-week highs and lows (market breadth), not investor sentiment.'
+      );
+      lines.push('');
+      lines.push('[HILO](?cmd=HILO)');
+      return { output: lines.join('\n'), date: latestRec.date };
+    }
+    const prev20 = validRecords.slice(-40, -20);
+    const latest20 = validRecords.slice(-20);
+    const prevAvg = prev20.reduce((sum, r) => sum + r.closing.netNewHighs, 0) / 20;
+    const latestAvg = latest20.reduce((sum, r) => sum + r.closing.netNewHighs, 0) / 20;
+    const verdict =
+      latestAvg > prevAvg ? 'Improved' : latestAvg < prevAvg ? 'Weakened' : 'Unchanged';
+    lines.push(
+      `**${verdict}** — 20-session average of daily closing net readings:`
+    );
+    lines.push(
+      `- Latest 20 sessions (${latest20[0].date} to ${latest20[19].date}): **${latestAvg.toFixed(1)}**`
+    );
+    lines.push(
+      `- Preceding 20 sessions (${prev20[0].date} to ${prev20[19].date}): **${prevAvg.toFixed(1)}**`
+    );
+    lines.push(
+      'Note: HILO measures 52-week highs and lows (market breadth), not investor sentiment. A bullish or bearish breadth reading is not proof that investors are bullish or bearish.'
+    );
+    lines.push('');
+    lines.push('[HILO](?cmd=HILO)');
+    return { output: lines.join('\n'), date: latestRec.date };
+  }
+
+  if (intent.isUnsupportedSubset) {
+    lines.push(
+      'HILO covers the full eligible US common-stock universe and does not provide S&P 500 constituent-level filtering, sector rankings, or momentum streaks.'
+    );
+    lines.push('');
+  }
+
+  lines.push(`**${takeaway.headline}**`);
+  if (takeaway.supportingSentence) {
+    lines.push(takeaway.supportingSentence);
+  }
+  lines.push('');
+  lines.push(
+    `Latest available session (${latestRec.date}): **${latestRec.closing.newHighs} closing highs** and **${latestRec.closing.newLows} closing lows** (net ${latestRec.closing.netNewHighs}) across ${latestRec.evaluatedCount} evaluated / ${latestRec.eligibleCount} eligible US common stocks.`
+  );
+
+  if (intent.isHistoricalQuery) {
+    try {
+      const seriesRes = buildHiloHistorySeries(history, null, intent.period);
+      const validPoints = seriesRes.series.filter((p) => p.closingNetNewHighs !== null);
+      if (validPoints.length > 0) {
+        const startPt = validPoints[0];
+        const endPt = validPoints[validPoints.length - 1];
+        const startNet = startPt.closingNetNewHighs as number;
+        const endNet = endPt.closingNetNewHighs as number;
+        const delta = endNet - startNet;
+        const deltaStr = delta >= 0 ? `+${delta}` : `${delta}`;
+        lines.push(
+          `**${intent.period} Historical Breadth (${seriesRes.returnedSessions} sessions, latest ${latestRec.date})**: Start **${startPt.date}** (closing net ${startNet}) → End **${endPt.date}** (closing net ${endNet}), change **${deltaStr}**.`
+        );
+      }
+    } catch (err: any) {
+      lines.push(`Historical ${intent.period} trend unavailable: ${err?.message || 'Mixed filter versions'}.`);
+    }
+  }
+
+  lines.push(
+    'Note: HILO measures 52-week highs and lows (market breadth), not investor sentiment. A bullish or bearish breadth reading is not proof that investors are bullish or bearish.'
+  );
+  lines.push('');
+  lines.push('[HILO](?cmd=HILO)');
+  return { output: lines.join('\n'), date: latestRec.date };
 }
 
 export async function buildAskFinancialContext(params: {
@@ -570,6 +745,12 @@ export async function buildAskFinancialContext(params: {
 
     blocks.push(lines.join('\n'));
     allSources.push(...c.sources);
+  }
+
+  const hiloBlock = buildHiloBreadthContextBlock(command);
+  if (hiloBlock) {
+    blocks.unshift(hiloBlock);
+    providersSet.add('HILO');
   }
 
   const promptBlock = blocks.join('\n\n');
