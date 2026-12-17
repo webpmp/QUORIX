@@ -4183,15 +4183,20 @@ export default function Workspace({
                         return (
                           <div className="bg-[#050505] rounded-xl px-3.5 py-2 space-y-2">
                             <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#1f2329] font-mono">
-                              <div className="min-w-0">
-                                <div className="text-lg font-bold text-white tracking-wide leading-tight">
-                                  {activeTickerSymbol}
-                                </div>
-                                {filteredCompanyName && (
-                                  <div className="text-xs text-zinc-400 font-sans truncate">
-                                    {filteredCompanyName}
-                                  </div>
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                {isCompanyEquitySymbol(activeTickerSymbol) && (
+                                  <CompanyLogo symbol={activeTickerSymbol} size={34} className="shrink-0" />
                                 )}
+                                <div className="min-w-0">
+                                  <div className="text-lg font-bold text-white tracking-wide leading-tight">
+                                    {activeTickerSymbol}
+                                  </div>
+                                  {filteredCompanyName && (
+                                    <div className="text-xs text-zinc-400 font-sans truncate">
+                                      {filteredCompanyName}
+                                    </div>
+                                  )}
+                                </div>
                               </div>
                               {(hasFilteredChange || hasFilteredSparkline) && (
                                 <div className="flex items-center gap-3 shrink-0 text-[13px]">
