@@ -16,6 +16,7 @@ import {
   type HiloLatestSnapshot,
 } from '../src/server/hiloStorage';
 import { runHiloBackfill, isSessionEligibleForRefresh, HiloScheduler } from '../src/server/hiloScheduler';
+import { calculateHiloSnapshot } from '../src/server/hiloService';
 import { HiloBuildLock } from '../src/server/hiloStorage';
 import type { AlpacaBar } from '../src/server/alpacaService';
 
@@ -278,5 +279,65 @@ describe('HILO Stage 2: Persistence & Interrupt/Resume', () => {
     assert.equal(snap.intraday.newLows, rec.intradayLowSymbols.length);
     assert.equal(snap.closing.newHighs, rec.closingHighSymbols.length);
     assert.equal(snap.closing.newLows, rec.closingLowSymbols.length);
+  });
+
+  it('proves nightly (calculateHiloSnapshot) and backfill (runHiloBackfill) produce identical results for identical inputs including stale bars', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hilo-parity-'));
+    const historyPath = path.join(tmpDir, 'history.json');
+    const checkpointPath = path.join(tmpDir, 'ckpt.json');
+
+    const symbols = ['AAPL', 'NVDA', 'STALE'];
+    const barsBySym: Record<string, AlpacaBar[]> = {
+      AAPL: makeBars(260, 100), // New intraday & closing high on last bar
+      NVDA: makeBars(260, 100).map((b, i) => (i === 259 ? { ...b, h: 101, l: 80, c: 80 } : b)), // New intraday & closing low
+      STALE: makeBars(259, 100), // Missing latest session (ends 1 day earlier)
+    };
+
+    const mockFetch = (async (url: string) => {
+      const u = new URL(String(url));
+      const syms = (u.searchParams.get('symbols') || '').split(',');
+      const bars: Record<string, AlpacaBar[]> = {};
+      for (const s of syms) {
+        if (barsBySym[s]) bars[s] = barsBySym[s];
+      }
+      return new Response(JSON.stringify({ bars, next_page_token: null }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    const cfg = { apiKey: 'k', apiSecret: 's', dataUrl: 'https://data.alpaca.markets/v2' };
+
+    const nightly = await calculateHiloSnapshot({ symbols, config: cfg, fetchImpl: mockFetch });
+    const bf = await runHiloBackfill({
+      symbols,
+      batchSize: 10,
+      maxTargetDates: 10,
+      historyPath,
+      checkpointPath,
+      config: cfg,
+      fetchImpl: mockFetch,
+    });
+    assert.equal(bf.success, true);
+
+    const hist = loadHiloHistory(historyPath);
+    const lastRec = hist.records.find((r) => r.date === nightly.asOfDate)!;
+    assert.ok(lastRec);
+    assert.equal(nightly.evaluatedCount, 2);
+    assert.equal(lastRec.evaluatedCount, nightly.evaluatedCount);
+    assert.equal(lastRec.intraday.newHighs, nightly.intraday.newHighs);
+    assert.equal(lastRec.intraday.newLows, nightly.intraday.newLows);
+    assert.equal(lastRec.closing.newHighs, nightly.closing.newHighs);
+    assert.equal(lastRec.closing.newLows, nightly.closing.newLows);
+    assert.deepEqual(
+      lastRec.intradayHighSymbols.sort(),
+      nightly.rows.filter((r) => r.isNewIntradayHigh).map((r) => r.symbol).sort()
+    );
+    assert.deepEqual(
+      lastRec.intradayLowSymbols.sort(),
+      nightly.rows.filter((r) => r.isNewIntradayLow).map((r) => r.symbol).sort()
+    );
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
