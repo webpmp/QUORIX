@@ -265,7 +265,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           href={item.url || 'https://www.reuters.com'}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-[#f4f4f5] hover:text-[#38bdf8] text-[15px] leading-[1.4] font-serif font-normal hover:underline break-words"
+          className="text-zinc-100 hover:text-[#38bdf8] text-[15px] leading-[1.4] font-serif font-normal no-underline break-words"
         >
           {cleanedTitle}
         </a>
