@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { InfoTooltipIcon } from './TerminalTooltip';
 
 export interface HiloChartSeries {
   label: string;
@@ -11,6 +12,8 @@ export interface HiloChartSeries {
 
 interface HiloTrendChartProps {
   title: string;
+  subtitle?: string;
+  helpText?: string;
   dates: string[];
   series: HiloChartSeries[];
   capOutliers?: boolean;
@@ -44,6 +47,8 @@ function buildGapPaths(
 
 export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
   title,
+  subtitle,
+  helpText,
   dates,
   series,
   capOutliers = false,
@@ -127,7 +132,15 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
   return (
     <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="font-bold text-zinc-200 tracking-wider uppercase">{title}</span>
+        <div>
+          <span className="font-bold text-zinc-200 tracking-wider uppercase">{title}</span>
+          {helpText && (
+            <span className="ml-1.5 inline-flex items-center align-middle">
+              <InfoTooltipIcon content={helpText} title={title} />
+            </span>
+          )}
+          {subtitle && <p className="text-[11px] text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           {hoverIdx !== null && dates[hoverIdx] ? (
             <span className="text-zinc-300 font-semibold">

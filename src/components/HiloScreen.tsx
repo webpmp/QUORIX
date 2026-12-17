@@ -4,6 +4,8 @@ import { Skeleton } from './Skeleton';
 import StickyScreenHeader from './StickyScreenHeader';
 import { SortableTh } from './SortableTh';
 import { HiloTrendChart } from './HiloTrendChart';
+import { computeHiloTakeaway, formatHiloSessionDate } from '../utils/hiloTakeaway';
+import { InfoTooltipIcon } from './TerminalTooltip';
 import type { HiloHistoryPeriod, HiloHistoryResponse } from '../server/hiloHistoryService';
 
 interface HiloBreadthMetrics {
@@ -69,6 +71,9 @@ export default function HiloScreen({
   const [sectorsLoading, setSectorsLoading] = useState(false);
   const [sectorsError, setSectorsError] = useState<string | null>(null);
   const [selectedSector, setSelectedSector] = useState<string>('TECHNOLOGY');
+  const [showOverviewSource, setShowOverviewSource] = useState(false);
+  const [showTrendingSource, setShowTrendingSource] = useState(false);
+  const [showSectorsSource, setShowSectorsSource] = useState(false);
   const [sectorPeriod, setSectorPeriod] = useState<HiloHistoryPeriod>('3M');
   const [sectorHistory, setSectorHistory] = useState<any>(null);
   const [sectorHistoryLoading, setSectorHistoryLoading] = useState(false);
@@ -569,33 +574,92 @@ export default function HiloScreen({
           </div>
         ) : activeTab === 'overview' ? (
           <>
-            {/* Data Quality & Completeness Banner */}
-            <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-4">
-                <div>
-                  <span className="text-zinc-400">COMPLETENESS:</span>{' '}
-                  <span className={summary.isComplete ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                    {summary.isComplete ? 'COMPLETE' : 'INCOMPLETE'} ({(summary.coverage * 100).toFixed(2)}%)
-                  </span>
+            {/* Deterministic Market Takeaway */}
+            {(() => {
+              const takeaway = computeHiloTakeaway({
+                evaluatedCount: summary.evaluatedCount,
+                isComplete: summary.isComplete,
+                isMature: summary.isMature,
+                intraday: summary.intraday,
+                closing: summary.closing,
+              });
+              return (
+                <div className="p-5 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-4 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <span className="text-sm md:text-base font-bold text-[#38bdf8] tracking-wider uppercase">
+                        MARKET TAKEAWAY
+                      </span>
+                      <span className="text-zinc-400 font-medium">
+                        {formatHiloSessionDate(summary.asOfDate)}
+                      </span>
+                    </div>
+                    {takeaway.sentiment && (
+                      <span
+                        className={`text-lg md:text-xl font-bold tracking-wider uppercase ${
+                          takeaway.sentiment === 'BULLISH'
+                            ? 'text-[#22c55e]'
+                            : takeaway.sentiment === 'BEARISH'
+                              ? 'text-[#ef4444]'
+                              : takeaway.sentiment === 'MIXED'
+                                ? 'text-[#f59e0b]'
+                                : 'text-zinc-400'
+                        }`}
+                      >
+                        {takeaway.sentiment}
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <p className="text-lg font-semibold text-zinc-100 leading-snug">{takeaway.headline}</p>
+                    {takeaway.supportingSentence && (
+                      <p className="text-xs text-zinc-300 max-w-2xl leading-relaxed">{takeaway.supportingSentence}</p>
+                    )}
+                  </div>
+                  {takeaway.ruleId !== '1' &&
+                    takeaway.ruleId !== '2' &&
+                    takeaway.ruleId !== '3' &&
+                    summary.intraday &&
+                    summary.closing && (() => {
+                      const maxCount = Math.max(
+                        1,
+                        summary.intraday.newHighs,
+                        summary.intraday.newLows,
+                        summary.closing.newHighs,
+                        summary.closing.newLows
+                      );
+                      const renderBarRow = (label: string, count: number, colorClass: string) => (
+                        <div className="flex items-center gap-3 text-xs">
+                          <span className="w-20 text-zinc-400 shrink-0">{label}</span>
+                          <div className="flex-1 h-2 bg-zinc-900 rounded overflow-hidden">
+                            <div
+                              className={`h-full ${colorClass}`}
+                              style={{ width: `${Math.max(2, (count / maxCount) * 100)}%` }}
+                            />
+                          </div>
+                          <span className="w-12 text-right font-semibold text-zinc-200 tabular-nums">
+                            {count.toLocaleString()}
+                          </span>
+                        </div>
+                      );
+                      return (
+                        <div className="pt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
+                          <div className="space-y-2.5">
+                            <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2 mb-3">INTRADAY</div>
+                            {renderBarRow('New Highs', summary.intraday.newHighs, 'bg-[#00ff00]')}
+                            {renderBarRow('New Lows', summary.intraday.newLows, 'bg-[#ff4444]')}
+                          </div>
+                          <div className="space-y-2.5">
+                            <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2 mb-3">CLOSING</div>
+                            {renderBarRow('New Highs', summary.closing.newHighs, 'bg-[#00ff00]')}
+                            {renderBarRow('New Lows', summary.closing.newLows, 'bg-[#ff4444]')}
+                          </div>
+                        </div>
+                      );
+                    })()}
                 </div>
-                <div>
-                  <span className="text-zinc-400">MATURITY:</span>{' '}
-                  <span className={summary.isMature ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                    {summary.isMature ? 'MATURE' : 'LOW MATURITY'} ({(summary.maturity * 100).toFixed(1)}%)
-                  </span>
-                </div>
-                <div>
-                  <span className="text-zinc-400">EVALUATED:</span>{' '}
-                  <span className="text-zinc-200 font-semibold">
-                    {summary.evaluatedCount.toLocaleString()} / {summary.eligibleCount.toLocaleString()}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-3 text-zinc-400">
-                <span>PROVENANCE: <span className="text-zinc-200 uppercase">{summary.provenance}</span></span>
-                <span>RULES: <span className="text-zinc-200">v{summary.filterRuleVersion}</span></span>
-              </div>
-            </div>
+              );
+            })()}
 
             {/* Intraday vs Closing Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -669,7 +733,7 @@ export default function HiloScreen({
         ) : activeTab === 'trending' ? (
           <div className="space-y-4">
             {/* Period Selector & Data Quality */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
               <div className="flex items-center gap-1">
                 {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
                   <button
@@ -688,9 +752,16 @@ export default function HiloScreen({
               </div>
               {historyData && (
                 <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-                  <span>SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span></span>
-                  <span>GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span></span>
-                  <span>RULES: <span className="text-zinc-200">v{historyData.filterRuleVersion}</span></span>
+                  <span title="Number of trading sessions returned for the selected period.">
+                    SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span>
+                    <InfoTooltipIcon
+                      title="Gaps"
+                      content={`Missing sessions (${historyData.missingSessions}) + incomplete or immature sessions (${historyData.incompleteOrImmatureSessions}).`}
+                    />
+                  </span>
                 </div>
               )}
             </div>
@@ -711,24 +782,6 @@ export default function HiloScreen({
               </div>
             ) : (
               <>
-                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span>
-                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
-                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
-                    </span>
-                    <span>
-                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
-                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
-                      </span>
-                    </span>
-                  </div>
-                  {sectorsData.workerStatus?.isRunning && (
-                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
-                  )}
-                </div>
-
                 <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -742,24 +795,43 @@ export default function HiloScreen({
                       </tr>
                     </thead>
                     <tbody>
-                      {sectorsData.rows.map((r: any) => (
-                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
-                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
-                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                        </tr>
-                      ))}
+                      {sectorsData.rows.map((r: any) => {
+                        const isSelected = selectedSector === r.sectorId;
+                        return (
+                          <tr
+                            key={r.sectorId}
+                            className={`border-b border-[#2e2e2e] transition-colors ${
+                              isSelected ? 'bg-[#38bdf8]/10' : 'hover:bg-zinc-900/50'
+                            }`}
+                          >
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSector(r.sectorId)}
+                                aria-pressed={isSelected}
+                                className={`text-left font-semibold transition-colors focus:outline-none focus:underline cursor-pointer ${
+                                  isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 hover:text-[#38bdf8]'
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -817,8 +889,32 @@ export default function HiloScreen({
                   ) : null}
                 </div>
 
-                <div className="text-xs text-zinc-400 px-1">
-                  Historical sector trends use current sector classifications, not historical sector membership.
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSectorsSource((v) => !v)}
+                    aria-expanded={showSectorsSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showSectorsSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showSectorsSource && (
+                    <div className="mt-2 space-y-1.5 text-xs text-zinc-400 leading-relaxed">
+                      <p>Sector classifications are sourced from Yahoo Finance and mapped to HILO sector categories.</p>
+                      <p>
+                        <span className="text-zinc-300 font-semibold">STOCKS WITH SECTOR ASSIGNMENTS:</span>{' '}
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated.toLocaleString()} / {sectorsData.totalEvaluated.toLocaleString()}).
+                        Unclassified represents eligible stocks with no sector assignment available.
+                      </p>
+                      <p>
+                        Historical sector trends use current sector classifications, not historical sector membership.
+                      </p>
+                      <p>
+                        Historical sector results use today&apos;s sector assignments. Companies that changed sectors may therefore appear under their current sector in earlier periods.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -826,7 +922,8 @@ export default function HiloScreen({
         ) : (
               <>
                 <HiloTrendChart
-                  title="Intraday Breadth (Highs / Lows / Net)"
+                  title="Intraday Highs & Lows"
+                  helpText="Stocks making new 52-week highs or lows during the session. Net = highs minus lows."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -836,7 +933,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Closing Breadth (Highs / Lows / Net)"
+                  title="Closing Highs & Lows"
+                  helpText="Stocks closing at new 52-week highs or lows. Net = highs minus lows."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -846,7 +944,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Intraday Net New Highs & Moving Averages"
+                  title="Intraday Net Trend"
+                  helpText="Daily intraday highs minus lows. Moving averages show the longer-term direction."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -857,7 +956,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Closing Net New Highs & Moving Averages"
+                  title="Closing Net Trend"
+                  helpText="Daily closing highs minus lows. Moving averages show the longer-term direction."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -869,7 +969,8 @@ export default function HiloScreen({
                 />
 
                 <HiloTrendChart
-                  title="High / Low Ratio (Intraday vs Closing)"
+                  title="Highs / Lows Ratio"
+                  helpText="Above 1 means more highs; below 1 means more lows. Large swings can occur when counts are small."
                   dates={historyData.series.map((d) => d.date)}
                   capOutliers
                   series={[
@@ -878,8 +979,23 @@ export default function HiloScreen({
                   ]}
                 />
 
-                <div className="text-xs text-zinc-400 px-1">
-                  {historyData.survivorshipNote}
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTrendingSource((v) => !v)}
+                    aria-expanded={showTrendingSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showTrendingSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showTrendingSource && (
+                    <div className="mt-2 text-xs text-zinc-400 space-y-1">
+                      <p>
+                        Historical results apply today&apos;s eligible HILO universe to earlier periods. They do not reconstruct historical index membership or the universe of securities eligible at each past date.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -894,24 +1010,6 @@ export default function HiloScreen({
               </div>
             ) : (
               <>
-                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span>
-                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
-                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
-                    </span>
-                    <span>
-                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
-                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
-                      </span>
-                    </span>
-                  </div>
-                  {sectorsData.workerStatus?.isRunning && (
-                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
-                  )}
-                </div>
-
                 <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -925,24 +1023,43 @@ export default function HiloScreen({
                       </tr>
                     </thead>
                     <tbody>
-                      {sectorsData.rows.map((r: any) => (
-                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
-                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
-                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                        </tr>
-                      ))}
+                      {sectorsData.rows.map((r: any) => {
+                        const isSelected = selectedSector === r.sectorId;
+                        return (
+                          <tr
+                            key={r.sectorId}
+                            className={`border-b border-[#2e2e2e] transition-colors ${
+                              isSelected ? 'bg-[#38bdf8]/10' : 'hover:bg-zinc-900/50'
+                            }`}
+                          >
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSector(r.sectorId)}
+                                aria-pressed={isSelected}
+                                className={`text-left font-semibold transition-colors focus:outline-none focus:underline cursor-pointer ${
+                                  isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 hover:text-[#38bdf8]'
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1000,8 +1117,32 @@ export default function HiloScreen({
                   ) : null}
                 </div>
 
-                <div className="text-xs text-zinc-400 px-1">
-                  Historical sector trends use current sector classifications, not historical sector membership.
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSectorsSource((v) => !v)}
+                    aria-expanded={showSectorsSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showSectorsSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showSectorsSource && (
+                    <div className="mt-2 space-y-1.5 text-xs text-zinc-400 leading-relaxed">
+                      <p>Sector classifications are sourced from Yahoo Finance and mapped to HILO sector categories.</p>
+                      <p>
+                        <span className="text-zinc-300 font-semibold">STOCKS WITH SECTOR ASSIGNMENTS:</span>{' '}
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated.toLocaleString()} / {sectorsData.totalEvaluated.toLocaleString()}).
+                        Unclassified represents eligible stocks with no sector assignment available.
+                      </p>
+                      <p>
+                        Historical sector trends use current sector classifications, not historical sector membership.
+                      </p>
+                      <p>
+                        Historical sector results use today&apos;s sector assignments. Companies that changed sectors may therefore appear under their current sector in earlier periods.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1061,7 +1202,7 @@ export default function HiloScreen({
             ) : activeTab === 'trending' ? (
           <div className="space-y-4">
             {/* Period Selector & Data Quality */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+            <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
               <div className="flex items-center gap-1">
                 {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
                   <button
@@ -1080,9 +1221,16 @@ export default function HiloScreen({
               </div>
               {historyData && (
                 <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-                  <span>SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span></span>
-                  <span>GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span></span>
-                  <span>RULES: <span className="text-zinc-200">v{historyData.filterRuleVersion}</span></span>
+                  <span title="Number of trading sessions returned for the selected period.">
+                    SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span>
+                    <InfoTooltipIcon
+                      title="Gaps"
+                      content={`Missing sessions (${historyData.missingSessions}) + incomplete or immature sessions (${historyData.incompleteOrImmatureSessions}).`}
+                    />
+                  </span>
                 </div>
               )}
             </div>
@@ -1103,24 +1251,6 @@ export default function HiloScreen({
               </div>
             ) : (
               <>
-                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span>
-                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
-                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
-                    </span>
-                    <span>
-                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
-                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
-                      </span>
-                    </span>
-                  </div>
-                  {sectorsData.workerStatus?.isRunning && (
-                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
-                  )}
-                </div>
-
                 <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -1134,24 +1264,43 @@ export default function HiloScreen({
                       </tr>
                     </thead>
                     <tbody>
-                      {sectorsData.rows.map((r: any) => (
-                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
-                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
-                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                        </tr>
-                      ))}
+                      {sectorsData.rows.map((r: any) => {
+                        const isSelected = selectedSector === r.sectorId;
+                        return (
+                          <tr
+                            key={r.sectorId}
+                            className={`border-b border-[#2e2e2e] transition-colors ${
+                              isSelected ? 'bg-[#38bdf8]/10' : 'hover:bg-zinc-900/50'
+                            }`}
+                          >
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSector(r.sectorId)}
+                                aria-pressed={isSelected}
+                                className={`text-left font-semibold transition-colors focus:outline-none focus:underline cursor-pointer ${
+                                  isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 hover:text-[#38bdf8]'
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1209,8 +1358,32 @@ export default function HiloScreen({
                   ) : null}
                 </div>
 
-                <div className="text-xs text-zinc-400 px-1">
-                  Historical sector trends use current sector classifications, not historical sector membership.
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSectorsSource((v) => !v)}
+                    aria-expanded={showSectorsSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showSectorsSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showSectorsSource && (
+                    <div className="mt-2 space-y-1.5 text-xs text-zinc-400 leading-relaxed">
+                      <p>Sector classifications are sourced from Yahoo Finance and mapped to HILO sector categories.</p>
+                      <p>
+                        <span className="text-zinc-300 font-semibold">STOCKS WITH SECTOR ASSIGNMENTS:</span>{' '}
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated.toLocaleString()} / {sectorsData.totalEvaluated.toLocaleString()}).
+                        Unclassified represents eligible stocks with no sector assignment available.
+                      </p>
+                      <p>
+                        Historical sector trends use current sector classifications, not historical sector membership.
+                      </p>
+                      <p>
+                        Historical sector results use today&apos;s sector assignments. Companies that changed sectors may therefore appear under their current sector in earlier periods.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1218,7 +1391,8 @@ export default function HiloScreen({
         ) : (
               <>
                 <HiloTrendChart
-                  title="Intraday Breadth (Highs / Lows / Net)"
+                  title="Intraday Highs & Lows"
+                  helpText="Stocks making new 52-week highs or lows during the session. Net = highs minus lows."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -1228,7 +1402,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Closing Breadth (Highs / Lows / Net)"
+                  title="Closing Highs & Lows"
+                  helpText="Stocks closing at new 52-week highs or lows. Net = highs minus lows."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -1238,7 +1413,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Intraday Net New Highs & Moving Averages"
+                  title="Intraday Net Trend"
+                  helpText="Daily intraday highs minus lows. Moving averages show the longer-term direction."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -1249,7 +1425,8 @@ export default function HiloScreen({
                   ]}
                 />
                 <HiloTrendChart
-                  title="Closing Net New Highs & Moving Averages"
+                  title="Closing Net Trend"
+                  helpText="Daily closing highs minus lows. Moving averages show the longer-term direction."
                   dates={historyData.series.map((d) => d.date)}
                   alwaysShowZeroLine
                   series={[
@@ -1261,7 +1438,8 @@ export default function HiloScreen({
                 />
 
                 <HiloTrendChart
-                  title="High / Low Ratio (Intraday vs Closing)"
+                  title="Highs / Lows Ratio"
+                  helpText="Above 1 means more highs; below 1 means more lows. Large swings can occur when counts are small."
                   dates={historyData.series.map((d) => d.date)}
                   capOutliers
                   series={[
@@ -1270,8 +1448,23 @@ export default function HiloScreen({
                   ]}
                 />
 
-                <div className="text-xs text-zinc-400 px-1">
-                  {historyData.survivorshipNote}
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowTrendingSource((v) => !v)}
+                    aria-expanded={showTrendingSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showTrendingSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showTrendingSource && (
+                    <div className="mt-2 text-xs text-zinc-400 space-y-1">
+                      <p>
+                        Historical results apply today&apos;s eligible HILO universe to earlier periods. They do not reconstruct historical index membership or the universe of securities eligible at each past date.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1286,24 +1479,6 @@ export default function HiloScreen({
               </div>
             ) : (
               <>
-                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <span>
-                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
-                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
-                    </span>
-                    <span>
-                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
-                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
-                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
-                      </span>
-                    </span>
-                  </div>
-                  {sectorsData.workerStatus?.isRunning && (
-                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
-                  )}
-                </div>
-
                 <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -1317,24 +1492,43 @@ export default function HiloScreen({
                       </tr>
                     </thead>
                     <tbody>
-                      {sectorsData.rows.map((r: any) => (
-                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
-                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
-                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
-                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
-                          </td>
-                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
-                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
-                          </td>
-                        </tr>
-                      ))}
+                      {sectorsData.rows.map((r: any) => {
+                        const isSelected = selectedSector === r.sectorId;
+                        return (
+                          <tr
+                            key={r.sectorId}
+                            className={`border-b border-[#2e2e2e] transition-colors ${
+                              isSelected ? 'bg-[#38bdf8]/10' : 'hover:bg-zinc-900/50'
+                            }`}
+                          >
+                            <td className="py-2 px-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSector(r.sectorId)}
+                                aria-pressed={isSelected}
+                                className={`text-left font-semibold transition-colors focus:outline-none focus:underline cursor-pointer ${
+                                  isSelected ? 'text-[#38bdf8]' : 'text-zinc-200 hover:text-[#38bdf8]'
+                                }`}
+                              >
+                                {r.label}
+                              </button>
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                              {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                            </td>
+                            <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                              {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1392,8 +1586,32 @@ export default function HiloScreen({
                   ) : null}
                 </div>
 
-                <div className="text-xs text-zinc-400 px-1">
-                  Historical sector trends use current sector classifications, not historical sector membership.
+                <div className="mt-3 border-t border-[#222] pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSectorsSource((v) => !v)}
+                    aria-expanded={showSectorsSource}
+                    className="text-xs text-zinc-400 hover:text-zinc-200 font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer select-none"
+                  >
+                    <span className="text-[#ff9900]">{showSectorsSource ? '▼' : '▶'}</span>
+                    <span>SOURCES</span>
+                  </button>
+                  {showSectorsSource && (
+                    <div className="mt-2 space-y-1.5 text-xs text-zinc-400 leading-relaxed">
+                      <p>Sector classifications are sourced from Yahoo Finance and mapped to HILO sector categories.</p>
+                      <p>
+                        <span className="text-zinc-300 font-semibold">STOCKS WITH SECTOR ASSIGNMENTS:</span>{' '}
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated.toLocaleString()} / {sectorsData.totalEvaluated.toLocaleString()}).
+                        Unclassified represents eligible stocks with no sector assignment available.
+                      </p>
+                      <p>
+                        Historical sector trends use current sector classifications, not historical sector membership.
+                      </p>
+                      <p>
+                        Historical sector results use today&apos;s sector assignments. Companies that changed sectors may therefore appear under their current sector in earlier periods.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1403,12 +1621,12 @@ export default function HiloScreen({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
                     <tr className="border-b border-[#2e2e2e] bg-black">
-                      <SortableTh label="SYMBOL" sortKey="symbol" currentSort={sort} onSort={handleSort} />
+                      <SortableTh label="SYMBOL" sortKey="symbol" currentSort={sort} onSort={handleSort} align="left" />
                       <SortableTh label="CLOSE" sortKey="close" currentSort={sort} onSort={handleSort} align="right" />
                       <SortableTh label="DAY HIGH" sortKey="high" currentSort={sort} onSort={handleSort} align="right" />
                       <SortableTh label="DAY LOW" sortKey="low" currentSort={sort} onSort={handleSort} align="right" />
-                      <SortableTh label="PRIOR 251H" sortKey="priorHigh251" currentSort={sort} onSort={handleSort} align="right" />
-                      <SortableTh label="PRIOR 251L" sortKey="priorLow251" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="PRIOR 52-WEEK HIGH" sortKey="priorHigh251" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="PRIOR 52-WEEK LOW" sortKey="priorLow251" currentSort={sort} onSort={handleSort} align="right" />
                     </tr>
                   </thead>
                   <tbody>

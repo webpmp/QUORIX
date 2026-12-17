@@ -43,7 +43,7 @@ export function SortableTh<K extends string>({
       >
         <span>{label}</span>
         {isActive && (
-          <span className="text-xs">{currentSort.dir === 'asc' ? '▲' : '▼'}</span>
+          <span className="text-xs inline-flex items-center leading-none">{currentSort.dir === 'asc' ? '▲' : '▼'}</span>
         )}
       </button>
     </th>

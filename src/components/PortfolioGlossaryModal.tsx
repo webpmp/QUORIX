@@ -111,6 +111,96 @@ export interface TerminalGlossaryEntry {
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
 
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  {
+    id: 'hilo' as any,
+    term: 'HILO',
+    category: 'HILO' as any,
+    definition: 'Market-breadth tool tracking how many eligible US stocks are making new 52-week highs or lows, using a 251-trading-session reference window.',
+  },
+  {
+    id: 'market-breadth' as any,
+    term: 'Market Breadth',
+    category: 'HILO' as any,
+    definition: 'How widely new highs and new lows are spread across stocks. It helps show whether market strength or weakness is shared by many stocks or concentrated in fewer names.',
+  },
+  {
+    id: 'new-high' as any,
+    term: 'New High',
+    category: 'HILO' as any,
+    definition: 'An intraday new high occurs when a stock\'s session high exceeds its highest intraday high over the prior 251 trading sessions. A closing new high occurs when its session close exceeds its highest close over those sessions.',
+  },
+  {
+    id: 'new-low' as any,
+    term: 'New Low',
+    category: 'HILO' as any,
+    definition: 'An intraday new low occurs when a stock\'s session low falls below its lowest intraday low over the prior 251 trading sessions. A closing new low occurs when its session close falls below its lowest close over those sessions.',
+  },
+  {
+    id: 'net-new-highs' as any,
+    term: 'Net New Highs',
+    category: 'HILO' as any,
+    definition: 'The number of new highs minus the number of new lows for a session. A positive value means highs outnumber lows; a negative value means lows outnumber highs.',
+  },
+  {
+    id: 'approaching-high' as any,
+    term: 'Approaching High',
+    category: 'HILO' as any,
+    definition: 'A stock whose close is within 3% of its highest price reference from the prior 251 trading sessions, without making a new intraday high that day.',
+  },
+  {
+    id: 'approaching-low' as any,
+    term: 'Approaching Low',
+    category: 'HILO' as any,
+    definition: 'A stock whose close is within 3% of its lowest price reference from the prior 251 trading sessions, without making a new intraday low that day.',
+  },
+  {
+    id: '52-week-high' as any,
+    term: '52-Week High',
+    category: 'HILO' as any,
+    definition: 'The highest price reference over the prior 251 trading sessions, excluding the current session. Intraday comparisons use prior intraday highs; closing comparisons use prior closes.',
+  },
+  {
+    id: '52-week-low' as any,
+    term: '52-Week Low',
+    category: 'HILO' as any,
+    definition: 'The lowest price reference over the prior 251 trading sessions, excluding the current session. Intraday comparisons use prior intraday lows; closing comparisons use prior closes.',
+  },
+  {
+    id: 'trading-session' as any,
+    term: 'Trading Session',
+    category: 'HILO' as any,
+    definition: 'A market trading day. HILO\'s 251-session reference window and 20-, 50-, and 200-session moving averages count trading sessions rather than calendar days.',
+  },
+  {
+    id: 'evaluated-stocks' as any,
+    term: 'Evaluated Stocks',
+    category: 'HILO' as any,
+    definition: 'Eligible stocks with sufficient prior trading history and valid current-session price data that can be included in HILO\'s calculations.',
+  },
+  {
+    id: 'data-coverage' as any,
+    term: 'Data Coverage',
+    category: 'HILO' as any,
+    definition: 'The percentage of stocks with at least 251 prior trading sessions that were successfully evaluated. Calculated as evaluated stocks divided by stocks with sufficient history.',
+  },
+  {
+    id: 'sector-participation' as any,
+    term: 'Sector Participation',
+    category: 'HILO' as any,
+    definition: 'A breakdown of HILO new-high and new-low activity across its Yahoo Finance-derived sector categories.',
+  },
+  {
+    id: 'unclassified' as any,
+    term: 'Unclassified',
+    category: 'HILO' as any,
+    definition: 'Eligible stocks for which no sector assignment is available.',
+  },
+  {
+    id: 'moving-average' as any,
+    term: 'Moving Average',
+    category: 'HILO' as any,
+    definition: 'A rolling average of daily net new highs over 20, 50, or 200 usable trading sessions. It helps show whether breadth is improving or weakening over time.',
+  },
   // --- PRM OVERVIEW TERMS ---
   {
     id: 'portfolio-overview',
@@ -726,6 +816,7 @@ export type TerminalGlossaryCode =
   | 'SCR'
   | 'CRNC'
   | 'ECO'
+  | 'HILO'
   | 'POLY'
   | 'SETT'
   | 'HELP';
@@ -735,8 +826,9 @@ export interface TerminalGlossaryTabConfig {
   category?: TerminalGlossaryEntry['category'];
 }
 
-export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = [
+export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = ([
   { code: 'GP', category: 'GP' },
+  { code: 'HILO', category: 'HILO' as any },
   { code: 'NEWS', category: 'NEWS' },
   { code: 'CORR', category: 'CORR' },
   { code: 'PRM', category: 'PORTFOLIO' },
@@ -751,7 +843,7 @@ export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = [
   { code: 'POLY', category: 'POLY' },
   { code: 'SETT', category: 'SETT' },
   { code: 'HELP', category: 'HELP' },
-];
+] as TerminalGlossaryTabConfig[]).sort((a, b) => a.code.localeCompare(b.code));
 
 const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
   GP: 'GP',
@@ -772,6 +864,7 @@ const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
   SCREENER: 'SCR',
   CRNC: 'CRNC',
   ECO: 'ECO',
+  HILO: 'HILO',
   POLY: 'POLY',
   SETT: 'SETT',
   HELP: 'HELP',
