@@ -183,12 +183,15 @@ export function isAlpacaConfigured(config: AlpacaProviderConfig = getAlpacaConfi
  * Executes an authenticated Alpaca Market Data request with timeout,
  * request ID capture, and sensitive credential redaction.
  */
+export type AlpacaAdjustment = 'raw' | 'split' | 'dividend' | 'all';
+
 export async function fetchAlpacaEndpoint<T>(
   endpointPath: string,
   config: AlpacaProviderConfig = getAlpacaConfig(),
   options: {
     timeoutMs?: number;
     fetchImpl?: typeof fetch;
+    maxRetries?: number;
   } = {}
 ): Promise<AlpacaFetchResult<T>> {
   const { apiKey, apiSecret, dataUrl } = config;
@@ -213,9 +216,10 @@ export async function fetchAlpacaEndpoint<T>(
     url = `${dataUrl}${cleanPath}`;
   }
 
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch } = options;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, fetchImpl = fetch, maxRetries = 0 } = options;
   const secretsToRedact = [apiKey, apiSecret];
 
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
   try {
     const response = await fetchImpl(url, {
       method: 'GET',
@@ -231,6 +235,15 @@ export async function fetchAlpacaEndpoint<T>(
     const statusCode = response.status;
 
     if (statusCode === 429) {
+      if (attempt < maxRetries) {
+        const retryAfterRaw = response.headers.get('retry-after');
+        const retryAfterSec = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+        const delayMs = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+          ? Math.min(retryAfterSec * 1000, 30_000)
+          : Math.min(1000 * Math.pow(2, attempt), 15_000);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
+      }
       return {
         success: false,
         requestId,
@@ -287,6 +300,13 @@ export async function fetchAlpacaEndpoint<T>(
       error: isTimeout ? 'Alpaca request timed out.' : safeError,
     };
   }
+  }
+  return {
+    success: false,
+    requestId: null,
+    isRateLimited: true,
+    error: 'Alpaca rate limit exceeded after retries.',
+  };
 }
 
 function secretKeyHeader(secret: string): string {
@@ -335,9 +355,10 @@ export async function getAlpacaHistoricalBars(
     end?: string;
     limit?: number;
     feed?: 'iex' | 'sip';
+    adjustment?: AlpacaAdjustment;
   } = {},
   config: AlpacaProviderConfig = getAlpacaConfig(),
-  options?: { fetchImpl?: typeof fetch }
+  options?: { fetchImpl?: typeof fetch; maxRetries?: number }
 ): Promise<AlpacaFetchResult<{ bars: AlpacaBar[] | null; symbol: string; next_page_token: string | null }>> {
   const sym = encodeURIComponent(symbol.toUpperCase().trim());
   const queryParts: string[] = [];
@@ -346,6 +367,7 @@ export async function getAlpacaHistoricalBars(
   if (params.end) queryParts.push(`end=${encodeURIComponent(params.end)}`);
   if (params.limit) queryParts.push(`limit=${params.limit}`);
   if (params.feed) queryParts.push(`feed=${encodeURIComponent(params.feed)}`);
+  if (params.adjustment) queryParts.push(`adjustment=${encodeURIComponent(params.adjustment)}`);
 
   const qs = queryParts.length > 0 ? `?${queryParts.join('&')}` : '';
   return fetchAlpacaEndpoint(`/stocks/${sym}/bars${qs}`, config, options);
@@ -390,6 +412,46 @@ export async function getAlpacaActiveAssets(
   }
 }
 
+export interface AlpacaCalendarDay {
+  date: string; // YYYY-MM-DD
+  open: string; // HH:MM
+  close: string; // HH:MM
+  session_open?: string;
+  session_close?: string;
+}
+
+/**
+ * Retrieves official market calendar from Alpaca Trading API.
+ */
+export async function getAlpacaMarketCalendar(
+  start: string,
+  end: string,
+  config: AlpacaProviderConfig = getAlpacaConfig(),
+  options?: { fetchImpl?: typeof fetch }
+): Promise<AlpacaFetchResult<AlpacaCalendarDay[]>> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+  if (!config.apiKey || !config.apiSecret) {
+    return { success: false, data: null, requestId: null, error: 'Alpaca credentials not configured' };
+  }
+  try {
+    const qs = `start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`;
+    const res = await fetchFn(`https://paper-api.alpaca.markets/v2/calendar?${qs}`, {
+      headers: {
+        'APCA-API-KEY-ID': config.apiKey,
+        'APCA-API-SECRET-KEY': secretKeyHeader(config.apiSecret),
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) {
+      return { success: false, data: null, requestId: null, error: `HTTP ${res.status}` };
+    }
+    const data = (await res.json()) as AlpacaCalendarDay[];
+    return { success: true, data, requestId: null };
+  } catch (err: any) {
+    return { success: false, data: null, requestId: null, error: err?.message || 'Calendar fetch failed' };
+  }
+}
+
 /**
  * Retrieves historical bars for multiple symbols in a single Alpaca request.
  */
@@ -401,10 +463,11 @@ export async function getAlpacaMultiHistoricalBars(
     end?: string;
     limit?: number;
     feed?: 'iex' | 'sip';
+    adjustment?: AlpacaAdjustment;
     page_token?: string;
   } = {},
   config: AlpacaProviderConfig = getAlpacaConfig(),
-  options?: { fetchImpl?: typeof fetch }
+  options?: { fetchImpl?: typeof fetch; maxRetries?: number }
 ): Promise<AlpacaFetchResult<{ bars: Record<string, AlpacaBar[]>; next_page_token: string | null }>> {
   if (symbols.length === 0) {
     return { success: true, data: { bars: {}, next_page_token: null }, requestId: null };
@@ -416,6 +479,7 @@ export async function getAlpacaMultiHistoricalBars(
   if (params.end) queryParts.push(`end=${encodeURIComponent(params.end)}`);
   if (params.limit) queryParts.push(`limit=${params.limit}`);
   if (params.feed) queryParts.push(`feed=${encodeURIComponent(params.feed)}`);
+  if (params.adjustment) queryParts.push(`adjustment=${encodeURIComponent(params.adjustment)}`);
   if (params.page_token) queryParts.push(`page_token=${encodeURIComponent(params.page_token)}`);
 
   return fetchAlpacaEndpoint(`/stocks/bars?${queryParts.join('&')}`, config, options);

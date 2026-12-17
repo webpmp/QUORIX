@@ -105,6 +105,14 @@ export const TERMINAL_COMMANDS: TerminalCommandEntry[] = [
     collidesWithTicker: 'UA (Under Armour Inc., NYSE)',
   },
   {
+    code: 'HILO',
+    name: 'MARKET HIGHS & LOWS',
+    description: '52-week highs, lows & breadth',
+    category: 'Equities',
+    aliases: ['HIGHS', 'LOWS', 'BREADTH'],
+    argumentSpec: 'none',
+  },
+  {
     code: 'INST',
     name: 'INSTITUTIONAL ACTIVITY',
     description: '13F Holdings & Accumulation',

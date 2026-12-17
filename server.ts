@@ -2,6 +2,10 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import express from "express";
+import { loadHiloHistory, loadHiloLatest } from "./src/server/hiloStorage";
+import { hiloScheduler } from "./src/server/hiloScheduler";
+import { buildHiloHistorySeries, type HiloHistoryPeriod } from "./src/server/hiloHistoryService";
+import { getAlpacaMarketCalendar } from "./src/server/alpacaService";
 import path from "path";
 import { getQuorixTvVideos, getQuorixTvTickerVideos, getQuorixTvRelatedVideos, getQuorixTvChannelAvatarUrl } from "./src/server/quorixTvService";
 import { getQuorixTvVideoAssets, getQuorixTvTitleAssets, getQuorixTvProgressiveTranscriptAssets, fetchAssetQuoteAndSparkline, type AssetCategory } from "./src/server/quorixTvAssetService";
@@ -7317,6 +7321,110 @@ app.get("/api/financials/fundamentals", async (req, res) => {
       periods: [],
       error: "Unable to retrieve company fundamentals.",
     });
+  }
+});
+
+// HILO (Market Highs & Lows) Endpoints
+app.get("/api/hilo/summary", (_req, res) => {
+  try {
+    const history = loadHiloHistory();
+    const latestRec = history.records.length > 0 ? history.records[history.records.length - 1] : null;
+    if (!latestRec) {
+      return res.status(404).json({ success: false, error: "No HILO breadth history available." });
+    }
+    return res.json({
+      success: true,
+      record: {
+        date: latestRec.date,
+        filterRuleVersion: latestRec.filterRuleVersion,
+        provenance: latestRec.provenance,
+        eligibleCount: latestRec.eligibleCount,
+        validBarCount: latestRec.validBarCount,
+        sufficientHistoryCount: latestRec.sufficientHistoryCount,
+        evaluatedCount: latestRec.evaluatedCount,
+        coverage: latestRec.coverage,
+        isComplete: latestRec.isComplete,
+        maturity: latestRec.maturity,
+        isMature: latestRec.isMature,
+        intraday: latestRec.intraday,
+        closing: latestRec.closing,
+        approachingHighCount: latestRec.approachingHighCount,
+        approachingLowCount: latestRec.approachingLowCount,
+      },
+      survivorshipNote: history.survivorshipNote,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load HILO summary" });
+  }
+});
+
+app.get("/api/hilo/stocks", (req, res) => {
+  try {
+    const latest = loadHiloLatest();
+    if (!latest) {
+      return res.status(404).json({ success: false, error: "No HILO stock snapshot available." });
+    }
+    const category = String(req.query.category || "intraday_highs").toLowerCase();
+    const q = String(req.query.q || "").trim().toUpperCase();
+
+    const evaluated = latest.rows.filter((r) => r.status === "evaluated");
+    let filtered = evaluated;
+    if (category === "intraday_highs") filtered = evaluated.filter((r) => r.isNewIntradayHigh);
+    else if (category === "intraday_lows") filtered = evaluated.filter((r) => r.isNewIntradayLow);
+    else if (category === "closing_highs") filtered = evaluated.filter((r) => r.isNewClosingHigh);
+    else if (category === "closing_lows") filtered = evaluated.filter((r) => r.isNewClosingLow);
+    else if (category === "approaching_highs") filtered = evaluated.filter((r) => r.isApproachingHigh);
+    else if (category === "approaching_lows") filtered = evaluated.filter((r) => r.isApproachingLow);
+
+    if (q) {
+      filtered = filtered.filter((r) => r.symbol.includes(q));
+    }
+
+    return res.json({
+      success: true,
+      asOfDate: latest.asOfDate,
+      filterRuleVersion: latest.filterRuleVersion,
+      isComplete: latest.isComplete,
+      coverage: latest.coverage,
+      totalCount: filtered.length,
+      rows: filtered,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load HILO stocks" });
+  }
+});
+
+let hiloCalendarCache: { key: string; dates: string[]; expiresAt: number } | null = null;
+
+app.get("/api/hilo/history", async (req, res) => {
+  try {
+    const rawPeriod = String(req.query.period || "3M").toUpperCase();
+    const period: HiloHistoryPeriod =
+      rawPeriod === "1M" || rawPeriod === "3M" || rawPeriod === "6M" || rawPeriod === "1Y"
+        ? rawPeriod
+        : "3M";
+
+    const history = loadHiloHistory();
+    let calendarDates: string[] | null = null;
+    if (history.records.length > 0) {
+      const start = history.records[0].date;
+      const end = history.records[history.records.length - 1].date;
+      const cacheKey = `${start}:${end}`;
+      if (hiloCalendarCache && hiloCalendarCache.key === cacheKey && hiloCalendarCache.expiresAt > Date.now()) {
+        calendarDates = hiloCalendarCache.dates;
+      } else {
+        const calRes = await getAlpacaMarketCalendar(start, end);
+        if (calRes.success && Array.isArray(calRes.data)) {
+          calendarDates = calRes.data.map((d) => d.date);
+          hiloCalendarCache = { key: cacheKey, dates: calendarDates, expiresAt: Date.now() + 60 * 60 * 1000 };
+        }
+      }
+    }
+
+    const result = buildHiloHistorySeries(history, calendarDates, period);
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || "Failed to build HILO history" });
   }
 });
 

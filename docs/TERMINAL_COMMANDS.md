@@ -24,6 +24,7 @@
 | `DES` | ANALYTICS, SECURITY | Core Info & Bio | `optional_ticker` | Use $DES for Despegar.com |
 | `ANR` | ANALYST, RECS, RECOMMENDATIONS | Consensus estimates | `optional_ticker` | Use $RECS for RECS |
 | `UA` | UNUSUAL, ACTIVITY SCANNER, SCANNER | Market momentum & vol scanner | `optional_ticker` | UA (Under Armour Inc., NYSE) |
+| `HILO` | HIGHS, LOWS, BREADTH | 52-week highs, lows & breadth | `none` | — |
 | `INST` | 13F, INSTITUTIONAL, ACTIVITY | 13F Holdings & Accumulation | `optional_ticker` | — |
 | `CON` | — | House member trades filter | `free_text` | Use $CON for CON |
 | `FND` | FUNDAMENTALS | DES Financial Health & Cash Flow | `optional_ticker` | Use $FND for FND |

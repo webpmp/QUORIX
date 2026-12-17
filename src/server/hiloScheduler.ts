@@ -1,0 +1,528 @@
+import fs from 'node:fs';
+import {
+  getAlpacaConfig,
+  getAlpacaMarketCalendar,
+  getAlpacaMultiHistoricalBars,
+  type AlpacaBar,
+  type AlpacaCalendarDay,
+  type AlpacaProviderConfig,
+} from './alpacaService';
+import {
+  calculateHiloSnapshot,
+  evaluateSymbolBars,
+  getHiloEligibleUniverse,
+  HILO_COMPLETENESS_THRESHOLD,
+  HILO_MIN_TOTAL_SESSIONS,
+} from './hiloService';
+import {
+  clearBackfillCheckpoint,
+  HILO_BACKFILL_CHECKPOINT_PATH,
+  HILO_FILTER_RULE_VERSION,
+  HILO_HISTORY_PATH,
+  HILO_LATEST_PATH,
+  HILO_MATURITY_THRESHOLD,
+  HiloBuildLock,
+  loadBackfillCheckpoint,
+  loadHiloHistory,
+  loadHiloLatest,
+  saveBackfillCheckpoint,
+  saveHiloLatest,
+  toHiloDailyRecord,
+  toHiloLatestSnapshot,
+  upsertHiloHistoryRecords,
+  type HiloDailyRecord,
+} from './hiloStorage';
+
+export const HILO_BACKFILL_BATCH_SIZE = 12; // 12 * ~756 bars = ~9,072 < 10,000 limit
+export const HILO_BACKFILL_CONCURRENCY = 4;
+
+export interface BackfillOptions {
+  symbols?: string[];
+  historyPath?: string;
+  checkpointPath?: string;
+  batchSize?: number;
+  maxTargetDates?: number;
+  stopAfterBatches?: number;
+  forceRebuild?: boolean;
+  config?: AlpacaProviderConfig;
+  fetchImpl?: typeof fetch;
+}
+
+export interface BackfillResult {
+  success: boolean;
+  interrupted: boolean;
+  totalBatches: number;
+  completedBatches: number;
+  datesWritten: number;
+  requestCount: number;
+  retryCount: number;
+  elapsedMs: number;
+  error?: string;
+}
+
+interface DateAccumulator {
+  intradayHighs: Set<string>;
+  intradayLows: Set<string>;
+  closingHighs: Set<string>;
+  closingLows: Set<string>;
+  evaluated: Set<string>;
+  approachingHigh: number;
+  approachingLow: number;
+}
+
+export async function runHiloBackfill(options: BackfillOptions = {}): Promise<BackfillResult> {
+  const startTime = Date.now();
+  const lock = new HiloBuildLock();
+  if (!lock.acquire()) {
+    return {
+      success: false,
+      interrupted: false,
+      totalBatches: 0,
+      completedBatches: 0,
+      datesWritten: 0,
+      requestCount: 0,
+      retryCount: 0,
+      elapsedMs: Date.now() - startTime,
+      error: 'HILO build lock is already held by another process.',
+    };
+  }
+
+  try {
+    const config = options.config ?? getAlpacaConfig();
+    const historyPath = options.historyPath ?? HILO_HISTORY_PATH;
+    const checkpointPath = options.checkpointPath ?? HILO_BACKFILL_CHECKPOINT_PATH;
+    const batchSize = options.batchSize ?? HILO_BACKFILL_BATCH_SIZE;
+    const maxTargetDates = options.maxTargetDates ?? 504; // ~2 years of trading days
+
+    let targetSymbols = options.symbols;
+    if (!targetSymbols) {
+      const univ = await getHiloEligibleUniverse({ fetchImpl: options.fetchImpl });
+      targetSymbols = univ.retained.map((r) => r.symbol);
+    }
+
+    const eligibleCount = targetSymbols.length;
+    const batches: string[][] = [];
+    for (let i = 0; i < targetSymbols.length; i += batchSize) {
+      batches.push(targetSymbols.slice(i, i + batchSize));
+    }
+
+    let checkpoint = options.forceRebuild ? null : loadBackfillCheckpoint(checkpointPath);
+    if (checkpoint && checkpoint.filterRuleVersion !== HILO_FILTER_RULE_VERSION) {
+      checkpoint = null;
+    }
+
+    const completedSet = new Set<number>(checkpoint?.completedBatches || []);
+    const existingHistory = loadHiloHistory(historyPath);
+    const dateAccMap = new Map<string, DateAccumulator>();
+
+    // Seed accumulators from existing records if resuming under same filter version
+    if (!options.forceRebuild) {
+      for (const rec of existingHistory.records) {
+        if (rec.filterRuleVersion !== HILO_FILTER_RULE_VERSION) continue;
+        dateAccMap.set(rec.date, {
+          intradayHighs: new Set(rec.intradayHighSymbols),
+          intradayLows: new Set(rec.intradayLowSymbols),
+          closingHighs: new Set(rec.closingHighSymbols),
+          closingLows: new Set(rec.closingLowSymbols),
+          evaluated: new Set(rec.evaluatedSymbols),
+          approachingHigh: rec.approachingHighCount,
+          approachingLow: rec.approachingLowCount,
+        });
+      }
+    }
+
+    const targetHistoryPath = options.forceRebuild ? `${historyPath}.rebuild.tmp` : historyPath;
+    // ~3.15 years of calendar days (1150) to support 251 warmup + 504 output trading sessions
+    const startIso = new Date(Date.now() - 1150 * 24 * 3600 * 1000).toISOString();
+    let requestCount = 0;
+    let retryCount = 0;
+    let batchesRunThisCall = 0;
+    let interrupted = false;
+
+    for (let bIdx = 0; bIdx < batches.length; bIdx++) {
+      if (completedSet.has(bIdx)) continue;
+      if (options.stopAfterBatches !== undefined && batchesRunThisCall >= options.stopAfterBatches) {
+        interrupted = true;
+        break;
+      }
+
+      const batch = batches[bIdx];
+      const barsBySymbol = new Map<string, AlpacaBar[]>();
+      let pageToken: string | undefined;
+
+      do {
+        requestCount++;
+        const res = await getAlpacaMultiHistoricalBars(
+          batch,
+          {
+            timeframe: '1Day',
+            start: startIso,
+            limit: 10000,
+            feed: 'sip',
+            adjustment: 'split',
+            page_token: pageToken,
+          },
+          config,
+          { fetchImpl: options.fetchImpl, maxRetries: 3 }
+        );
+        if (res.isRateLimited) retryCount++;
+        if (!res.success || !res.data?.bars) break;
+
+        for (const [sym, bars] of Object.entries(res.data.bars)) {
+          if (!Array.isArray(bars)) continue;
+          const arr = barsBySymbol.get(sym) || [];
+          arr.push(...bars);
+          barsBySymbol.set(sym, arr);
+        }
+        pageToken = res.data.next_page_token || undefined;
+      } while (pageToken);
+
+      // Evaluate each symbol across its historical dates (sliding 252-session window)
+      for (const sym of batch) {
+        const bars = barsBySymbol.get(sym);
+        if (!bars || bars.length < HILO_MIN_TOTAL_SESSIONS) continue;
+
+        const firstEvalIdx = HILO_MIN_TOTAL_SESSIONS - 1;
+
+        for (let idx = firstEvalIdx; idx < bars.length; idx++) {
+          const windowSlice = bars.slice(idx - (HILO_MIN_TOTAL_SESSIONS - 1), idx + 1);
+          const ev = evaluateSymbolBars(sym, windowSlice);
+          if (ev.status !== 'evaluated' || !ev.sessionDate) continue;
+
+          let acc = dateAccMap.get(ev.sessionDate);
+          if (!acc) {
+            acc = {
+              intradayHighs: new Set(),
+              intradayLows: new Set(),
+              closingHighs: new Set(),
+              closingLows: new Set(),
+              evaluated: new Set(),
+              approachingHigh: 0,
+              approachingLow: 0,
+            };
+            dateAccMap.set(ev.sessionDate, acc);
+          }
+          if (!acc.evaluated.has(sym)) {
+            acc.evaluated.add(sym);
+            if (ev.isNewIntradayHigh) acc.intradayHighs.add(sym);
+            if (ev.isNewIntradayLow) acc.intradayLows.add(sym);
+            if (ev.isNewClosingHigh) acc.closingHighs.add(sym);
+            if (ev.isNewClosingLow) acc.closingLows.add(sym);
+            if (ev.isApproachingHigh) acc.approachingHigh++;
+            if (ev.isApproachingLow) acc.approachingLow++;
+          }
+        }
+      }
+
+      // Release batch bars immediately before next batch
+      barsBySymbol.clear();
+      completedSet.add(bIdx);
+      batchesRunThisCall++;
+
+      // Persist checkpoint & incremental history every 10 batches or on last/stop batch
+      const isLast = bIdx === batches.length - 1;
+      const isStop =
+        options.stopAfterBatches !== undefined && batchesRunThisCall >= options.stopAfterBatches;
+      if (batchesRunThisCall % 10 === 0 || isLast || isStop) {
+        const allDates = Array.from(dateAccMap.keys()).sort();
+        const targetDates = allDates.slice(Math.max(0, allDates.length - maxTargetDates));
+        const records: HiloDailyRecord[] = [];
+        for (const date of targetDates) {
+          const acc = dateAccMap.get(date)!;
+          const evaluatedCount = acc.evaluated.size;
+          const sufficientHistoryCount = evaluatedCount;
+          const coverage = sufficientHistoryCount > 0 ? evaluatedCount / sufficientHistoryCount : 0;
+          const maturity = eligibleCount > 0 ? evaluatedCount / eligibleCount : 0;
+          const isComplete =
+            completedSet.size === batches.length &&
+            sufficientHistoryCount > 0 &&
+            coverage >= HILO_COMPLETENESS_THRESHOLD;
+
+          const iH = acc.intradayHighs.size;
+          const iL = acc.intradayLows.size;
+          const cH = acc.closingHighs.size;
+          const cL = acc.closingLows.size;
+
+          records.push({
+            date,
+            filterRuleVersion: HILO_FILTER_RULE_VERSION,
+            provenance: 'backfilled',
+            eligibleCount,
+            validBarCount: evaluatedCount,
+            sufficientHistoryCount,
+            evaluatedCount,
+            coverage,
+            isComplete,
+            maturity,
+            isMature: maturity >= HILO_MATURITY_THRESHOLD,
+            intraday: {
+              newHighs: iH,
+              newLows: iL,
+              netNewHighs: iH - iL,
+              highLowRatio: iL > 0 ? iH / iL : null,
+            },
+            closing: {
+              newHighs: cH,
+              newLows: cL,
+              netNewHighs: cH - cL,
+              highLowRatio: cL > 0 ? cH / cL : null,
+            },
+            approachingHighCount: acc.approachingHigh,
+            approachingLowCount: acc.approachingLow,
+            intradayHighSymbols: Array.from(acc.intradayHighs),
+            intradayLowSymbols: Array.from(acc.intradayLows),
+            closingHighSymbols: Array.from(acc.closingHighs),
+            closingLowSymbols: Array.from(acc.closingLows),
+            evaluatedSymbols: Array.from(acc.evaluated),
+          });
+        }
+        upsertHiloHistoryRecords(records, targetHistoryPath, { force: true });
+        saveBackfillCheckpoint(
+          {
+            filterRuleVersion: HILO_FILTER_RULE_VERSION,
+            startedAt: checkpoint?.startedAt ?? new Date(startTime).toISOString(),
+            updatedAt: new Date().toISOString(),
+            totalBatches: batches.length,
+            completedBatches: Array.from(completedSet).sort((a, b) => a - b),
+            symbolsProcessed: Math.min(eligibleCount, completedSet.size * batchSize),
+          },
+          checkpointPath
+        );
+      }
+    }
+
+    if (!interrupted && completedSet.size === batches.length) {
+      if (options.forceRebuild && fs.existsSync(targetHistoryPath)) {
+        const rebuilt = loadHiloHistory(targetHistoryPath);
+        if (rebuilt.records.length > 0) {
+          fs.renameSync(targetHistoryPath, historyPath);
+        }
+      }
+      clearBackfillCheckpoint(checkpointPath);
+    }
+
+    return {
+      success: true,
+      interrupted,
+      totalBatches: batches.length,
+      completedBatches: completedSet.size,
+      datesWritten: dateAccMap.size,
+      requestCount,
+      retryCount,
+      elapsedMs: Date.now() - startTime,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      interrupted: true,
+      totalBatches: 0,
+      completedBatches: 0,
+      datesWritten: 0,
+      requestCount: 0,
+      retryCount: 0,
+      elapsedMs: Date.now() - startTime,
+      error: err?.message || 'Backfill failed',
+    };
+  } finally {
+    lock.release();
+  }
+}
+
+export async function runHiloNightlyRefresh(options: {
+  latestPath?: string;
+  historyPath?: string;
+  config?: AlpacaProviderConfig;
+  fetchImpl?: typeof fetch;
+} = {}): Promise<{ success: boolean; asOfDate: string | null; isComplete: boolean; error?: string }> {
+  const lock = new HiloBuildLock();
+  if (!lock.acquire()) {
+    return { success: false, asOfDate: null, isComplete: false, error: 'Build lock held' };
+  }
+  try {
+    const res = await calculateHiloSnapshot({
+      config: options.config,
+      fetchImpl: options.fetchImpl,
+    });
+    const latest = toHiloLatestSnapshot(res);
+    saveHiloLatest(latest, options.latestPath ?? HILO_LATEST_PATH);
+
+    const dailyRec = toHiloDailyRecord(res);
+    if (dailyRec) {
+      upsertHiloHistoryRecords([dailyRec], options.historyPath ?? HILO_HISTORY_PATH);
+    }
+    return {
+      success: true,
+      asOfDate: res.asOfDate,
+      isComplete: res.isComplete,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      asOfDate: null,
+      isComplete: false,
+      error: err?.message || 'Nightly refresh failed',
+    };
+  } finally {
+    lock.release();
+  }
+}
+
+export function getEasternTimeParts(now = new Date()): { dateStr: string; minutesOfDay: number } {
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = fmt.formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '00';
+  const dateStr = `${get('year')}-${get('month')}-${get('day')}`;
+  const hour = Number(get('hour')) % 24;
+  const minute = Number(get('minute'));
+  return { dateStr, minutesOfDay: hour * 60 + minute };
+}
+
+export function isSessionEligibleForRefresh(
+  calDay: AlpacaCalendarDay | undefined,
+  minutesOfDayEt: number
+): boolean {
+  if (!calDay) return false;
+  const [closeH, closeM] = calDay.close.split(':').map(Number);
+  if (!Number.isFinite(closeH) || !Number.isFinite(closeM)) return false;
+  // Refresh 30 minutes after actual market close (handles early closes like 13:00 -> 13:30 ET)
+  const refreshAfterMins = closeH * 60 + closeM + 30;
+  return minutesOfDayEt >= refreshAfterMins;
+}
+
+export class HiloScheduler {
+  private timer: NodeJS.Timeout | null = null;
+  private isRunning = false;
+  private checkIntervalMs: number;
+
+  constructor(checkIntervalMs = 15 * 60 * 1000) {
+    this.checkIntervalMs = checkIntervalMs;
+  }
+
+  public start(): void {
+    const latest = loadHiloLatest();
+    const history = loadHiloHistory();
+    console.log(
+      `[HILO Scheduler] Initialized (latest=${latest?.asOfDate ?? 'none'}, historyDays=${history.records.length}).`
+    );
+
+    // Non-blocking startup gap recovery
+    this.recoverMissedDates().catch((err) => {
+      console.error('[HILO Scheduler] Startup recovery error:', err);
+    });
+
+    if (!this.timer) {
+      this.timer = setInterval(() => {
+        this.checkAndRefresh().catch((err) => {
+          console.error('[HILO Scheduler] Periodic check error:', err);
+        });
+      }, this.checkIntervalMs);
+      if (typeof this.timer.unref === 'function') {
+        this.timer.unref();
+      }
+    }
+  }
+
+  public stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  public async recoverMissedDates(options: {
+    historyPath?: string;
+    config?: AlpacaProviderConfig;
+    fetchImpl?: typeof fetch;
+    now?: Date;
+  } = {}): Promise<{ recoveredDates: string[]; skipped: boolean }> {
+    if (this.isRunning) return { recoveredDates: [], skipped: true };
+    const historyPath = options.historyPath ?? HILO_HISTORY_PATH;
+    const history = loadHiloHistory(historyPath);
+    if (history.records.length === 0) return { recoveredDates: [], skipped: false };
+
+    const { dateStr: todayEt, minutesOfDay } = getEasternTimeParts(options.now);
+    const lastValid = [...history.records]
+      .reverse()
+      .find((r) => r.isComplete && r.filterRuleVersion === HILO_FILTER_RULE_VERSION);
+    const startCal = lastValid ? lastValid.date : history.records[0].date;
+
+    const calRes = await getAlpacaMarketCalendar(startCal, todayEt, options.config, {
+      fetchImpl: options.fetchImpl,
+    });
+    if (!calRes.success || !Array.isArray(calRes.data)) {
+      return { recoveredDates: [], skipped: false };
+    }
+
+    const existingMap = new Map(history.records.map((r) => [r.date, r]));
+    const missed: string[] = [];
+    for (const calDay of calRes.data) {
+      if (calDay.date === todayEt && !isSessionEligibleForRefresh(calDay, minutesOfDay)) {
+        continue;
+      }
+      const existing = existingMap.get(calDay.date);
+      if (!existing || !existing.isComplete || existing.filterRuleVersion !== HILO_FILTER_RULE_VERSION) {
+        missed.push(calDay.date);
+      }
+    }
+
+    if (missed.length === 0) return { recoveredDates: [], skipped: false };
+
+    this.isRunning = true;
+    try {
+      await runHiloBackfill({
+        historyPath,
+        maxTargetDates: Math.max(504, missed.length + 10),
+        config: options.config,
+        fetchImpl: options.fetchImpl,
+      });
+      return { recoveredDates: missed, skipped: false };
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  public async checkAndRefresh(options: {
+    historyPath?: string;
+    latestPath?: string;
+    config?: AlpacaProviderConfig;
+    fetchImpl?: typeof fetch;
+    now?: Date;
+  } = {}): Promise<void> {
+    if (this.isRunning) return;
+    const { dateStr: todayEt, minutesOfDay } = getEasternTimeParts(options.now);
+    const calRes = await getAlpacaMarketCalendar(todayEt, todayEt, options.config, {
+      fetchImpl: options.fetchImpl,
+    });
+    if (!calRes.success || !Array.isArray(calRes.data)) return;
+    const calDay = calRes.data.find((d) => d.date === todayEt);
+    if (!isSessionEligibleForRefresh(calDay, minutesOfDay)) return;
+
+    const history = loadHiloHistory(options.historyPath ?? HILO_HISTORY_PATH);
+    const existingToday = history.records.find((r) => r.date === todayEt);
+    if (existingToday?.isComplete && existingToday.filterRuleVersion === HILO_FILTER_RULE_VERSION) {
+      return;
+    }
+
+    this.isRunning = true;
+    try {
+      await runHiloNightlyRefresh({
+        historyPath: options.historyPath,
+        latestPath: options.latestPath,
+        config: options.config,
+        fetchImpl: options.fetchImpl,
+      });
+    } finally {
+      this.isRunning = false;
+    }
+  }
+}
+
+export const hiloScheduler = new HiloScheduler();

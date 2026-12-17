@@ -49,6 +49,7 @@ import PolymarketScreen from './PolymarketScreen';
 import InstitutionalActivityScreen from './InstitutionalActivityScreen';
 import PortfolioRiskMonitorScreen from './PortfolioRiskMonitorScreen';
 import UnusualActivityScreen from './UnusualActivityScreen';
+import HiloScreen from './HiloScreen';
 import {
   countDistinctTradingDays,
   deduplicateAndSortHistoricalBars,
@@ -5104,6 +5105,11 @@ export default function Workspace({
           onActiveTabChange={onActiveInstTabChange}
           onPoliticianSearchChange={onCongressPoliticianSearchChange}
         />
+      )}
+
+      {/* 9.65 HILO: MARKET HIGHS & LOWS */}
+      {activeScreen === 'HILO' && (
+        <HiloScreen onSelectTicker={onSelectTicker} />
       )}
 
       {/* 9.7 UA: UNUSUAL ACTIVITY (ALPACA CONSOLIDATED SIP SCANNER) */}

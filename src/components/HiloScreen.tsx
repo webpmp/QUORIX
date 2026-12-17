@@ -1,0 +1,673 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Search } from 'lucide-react';
+import { Skeleton } from './Skeleton';
+import StickyScreenHeader from './StickyScreenHeader';
+import { SortableTh } from './SortableTh';
+import { HiloTrendChart } from './HiloTrendChart';
+import type { HiloHistoryPeriod, HiloHistoryResponse } from '../server/hiloHistoryService';
+
+interface HiloBreadthMetrics {
+  newHighs: number;
+  newLows: number;
+  netNewHighs: number;
+  highLowRatio: number | null;
+}
+
+interface HiloSummaryRecord {
+  date: string;
+  filterRuleVersion: string;
+  provenance: 'backfilled' | 'prospective';
+  eligibleCount: number;
+  validBarCount: number;
+  sufficientHistoryCount: number;
+  evaluatedCount: number;
+  coverage: number;
+  isComplete: boolean;
+  maturity: number;
+  isMature: boolean;
+  intraday: HiloBreadthMetrics;
+  closing: HiloBreadthMetrics;
+  approachingHighCount: number;
+  approachingLowCount: number;
+}
+
+interface HiloStockRow {
+  symbol: string;
+  sessionDate?: string;
+  close?: number;
+  high?: number;
+  low?: number;
+  priorHigh251?: number;
+  priorLow251?: number;
+  priorCloseHigh251?: number;
+  priorCloseLow251?: number;
+  isNewIntradayHigh: boolean;
+  isNewIntradayLow: boolean;
+  isNewClosingHigh: boolean;
+  isNewClosingLow: boolean;
+  isApproachingHigh: boolean;
+  isApproachingLow: boolean;
+}
+
+type StockCategory =
+  | 'intraday_highs'
+  | 'intraday_lows'
+  | 'closing_highs'
+  | 'closing_lows'
+  | 'approaching_highs'
+  | 'approaching_lows';
+
+type SortKey = 'symbol' | 'close' | 'high' | 'low' | 'priorHigh251' | 'priorLow251';
+
+export default function HiloScreen({
+  onSelectTicker,
+}: {
+  onSelectTicker?: (symbol: string) => void;
+}) {
+  const [activeTab, setActiveTab] = useState<'overview' | 'trending' | 'stocks'>('overview');
+  const [period, setPeriod] = useState<HiloHistoryPeriod>('3M');
+  const [historyData, setHistoryData] = useState<HiloHistoryResponse | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<HiloSummaryRecord | null>(null);
+  const [survivorshipNote, setSurvivorshipNote] = useState<string>('');
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+
+  const [category, setCategory] = useState<StockCategory>('intraday_highs');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stocks, setStocks] = useState<HiloStockRow[]>([]);
+  const [stocksLoading, setStocksLoading] = useState(false);
+  const [stocksError, setStocksError] = useState<string | null>(null);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 'asc' | 'desc' }>({
+    key: 'symbol',
+    dir: 'asc',
+  });
+
+  useEffect(() => {
+    if (activeTab !== 'trending') return;
+    let cancelled = false;
+    setHistoryLoading(true);
+    fetch(`/api/hilo/history?period=${period}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.series)) {
+          setHistoryData(data as HiloHistoryResponse);
+          setHistoryError(null);
+        } else {
+          setHistoryError(data.error || 'Failed to load HILO history.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setHistoryError(err?.message || 'Failed to load HILO history.');
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, period]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSummaryLoading(true);
+    fetch('/api/hilo/summary')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && data.record) {
+          setSummary(data.record);
+          setSurvivorshipNote(data.survivorshipNote || '');
+          setSummaryError(null);
+        } else {
+          setSummaryError(data.error || 'Failed to load HILO summary.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSummaryError(err?.message || 'Failed to load HILO summary.');
+      })
+      .finally(() => {
+        if (!cancelled) setSummaryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'trending') return;
+    let cancelled = false;
+    setHistoryLoading(true);
+    fetch(`/api/hilo/history?period=${period}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.series)) {
+          setHistoryData(data as HiloHistoryResponse);
+          setHistoryError(null);
+        } else {
+          setHistoryError(data.error || 'Failed to load HILO history.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setHistoryError(err?.message || 'Failed to load HILO history.');
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, period]);
+
+  useEffect(() => {
+    if (activeTab !== 'stocks') return;
+    let cancelled = false;
+    setStocksLoading(true);
+    const params = new URLSearchParams({ category });
+    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    fetch(`/api/hilo/stocks?${params.toString()}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.rows)) {
+          setStocks(data.rows);
+          setStocksError(null);
+        } else {
+          setStocksError(data.error || 'Failed to load HILO stocks.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setStocksError(err?.message || 'Failed to load HILO stocks.');
+      })
+      .finally(() => {
+        if (!cancelled) setStocksLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, category, searchQuery]);
+
+  const sortedStocks = useMemo(() => {
+    const copy = [...stocks];
+    copy.sort((a, b) => {
+      const av = a[sort.key];
+      const bv = b[sort.key];
+      if (typeof av === 'string' && typeof bv === 'string') {
+        return sort.dir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      }
+      const an = typeof av === 'number' ? av : -Infinity;
+      const bn = typeof bv === 'number' ? bv : -Infinity;
+      return sort.dir === 'asc' ? an - bn : bn - an;
+    });
+    return copy;
+  }, [stocks, sort]);
+
+  const handleSort = (key: SortKey) => {
+    setSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: key === 'symbol' ? 'asc' : 'desc' }
+    );
+  };
+
+  const fmtRatio = (r: number | null) => (r === null ? 'N/A (0 lows)' : r.toFixed(2));
+  const fmtPrice = (v?: number) => (typeof v === 'number' ? `$${v.toFixed(2)}` : '—');
+
+  return (
+    <div className="flex-1 flex flex-col h-full bg-[#050505] text-zinc-200 font-mono text-xs select-none overflow-hidden">
+      <StickyScreenHeader>
+        <div className="shrink-0 border-b border-zinc-800 pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
+          <span className="text-white text-base font-bold uppercase tracking-wider">
+            MARKET HIGHS &amp; LOWS
+          </span>
+
+          <div
+            role="tablist"
+            aria-label="HILO views"
+            className="inline-flex items-center gap-1.5 shrink-0 overflow-x-auto scrollbar-none"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'overview'}
+              onClick={() => setActiveTab('overview')}
+              className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+              }`}
+            >
+              <span>OVERVIEW</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'trending'}
+              onClick={() => setActiveTab('trending')}
+              className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                activeTab === 'trending'
+                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+              }`}
+            >
+              <span>TRENDING</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'stocks'}
+              onClick={() => setActiveTab('stocks')}
+              className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                activeTab === 'stocks'
+                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+              }`}
+            >
+              <span>STOCKS</span>
+            </button>
+          </div>
+        </div>
+      </StickyScreenHeader>
+
+      {/* Body */}
+      <div className="flex-1 overflow-y-auto space-y-4">
+        {summaryLoading ? (
+          <div className="space-y-3">
+            <Skeleton className="h-20 w-full" />
+            <Skeleton className="h-36 w-full" />
+          </div>
+        ) : summaryError || !summary ? (
+          <div className="p-4 border border-rose-500/40 bg-rose-950/20 text-xs text-rose-300">
+            {summaryError || 'No HILO data available.'}
+          </div>
+        ) : activeTab === 'overview' ? (
+          <>
+            {/* Data Quality & Completeness Banner */}
+            <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-4">
+                <div>
+                  <span className="text-zinc-400">COMPLETENESS:</span>{' '}
+                  <span className={summary.isComplete ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                    {summary.isComplete ? 'COMPLETE' : 'INCOMPLETE'} ({(summary.coverage * 100).toFixed(2)}%)
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-400">MATURITY:</span>{' '}
+                  <span className={summary.isMature ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                    {summary.isMature ? 'MATURE' : 'LOW MATURITY'} ({(summary.maturity * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div>
+                  <span className="text-zinc-400">EVALUATED:</span>{' '}
+                  <span className="text-zinc-200 font-semibold">
+                    {summary.evaluatedCount.toLocaleString()} / {summary.eligibleCount.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 text-zinc-400">
+                <span>PROVENANCE: <span className="text-zinc-200 uppercase">{summary.provenance}</span></span>
+                <span>RULES: <span className="text-zinc-200">v{summary.filterRuleVersion}</span></span>
+              </div>
+            </div>
+
+            {/* Intraday vs Closing Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
+                <div className="text-xs font-bold text-zinc-200 tracking-wider">INTRADAY 52-WEEK RECORDS</div>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NEW HIGHS</div>
+                    <div className="text-lg font-bold text-[#00ff00]">{summary.intraday.newHighs}</div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NEW LOWS</div>
+                    <div className="text-lg font-bold text-[#ff4444]">{summary.intraday.newLows}</div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NET NEW HIGHS</div>
+                    <div className={`text-base font-bold ${summary.intraday.netNewHighs >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
+                      {summary.intraday.netNewHighs}
+                    </div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">HIGH / LOW RATIO</div>
+                    <div className="text-base font-bold text-zinc-200">{fmtRatio(summary.intraday.highLowRatio)}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
+                <div className="text-xs font-bold text-zinc-200 tracking-wider">CLOSING 52-WEEK RECORDS</div>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NEW HIGHS</div>
+                    <div className="text-lg font-bold text-[#00ff00]">{summary.closing.newHighs}</div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NEW LOWS</div>
+                    <div className="text-lg font-bold text-[#ff4444]">{summary.closing.newLows}</div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">NET NEW HIGHS</div>
+                    <div className={`text-base font-bold ${summary.closing.netNewHighs >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
+                      {summary.closing.netNewHighs}
+                    </div>
+                  </div>
+                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
+                    <div className="text-zinc-400">HIGH / LOW RATIO</div>
+                    <div className="text-base font-bold text-zinc-200">{fmtRatio(summary.closing.highLowRatio)}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Approaching 52W */}
+            <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="flex items-center justify-between p-2.5 bg-black border border-[#2e2e2e] rounded">
+                <span className="text-zinc-400">APPROACHING 52W HIGH (WITHIN 3%)</span>
+                <span className="text-base font-bold text-[#00ff00]">{summary.approachingHighCount}</span>
+              </div>
+              <div className="flex items-center justify-between p-2.5 bg-black border border-[#2e2e2e] rounded">
+                <span className="text-zinc-400">APPROACHING 52W LOW (WITHIN 3%)</span>
+                <span className="text-base font-bold text-[#ff4444]">{summary.approachingLowCount}</span>
+              </div>
+            </div>
+
+            {survivorshipNote && (
+              <div className="text-xs text-zinc-400 px-1">
+                Note: {survivorshipNote}
+              </div>
+            )}
+          </>
+        ) : activeTab === 'trending' ? (
+          <div className="space-y-4">
+            {/* Period Selector & Data Quality */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+              <div className="flex items-center gap-1">
+                {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPeriod(p)}
+                    className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                      period === p
+                        ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                        : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+              {historyData && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+                  <span>SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span></span>
+                  <span>GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span></span>
+                  <span>RULES: <span className="text-zinc-200">v{historyData.filterRuleVersion}</span></span>
+                </div>
+              )}
+            </div>
+
+            {historyLoading ? (
+              <Skeleton className="h-72 w-full" />
+            ) : historyError || !historyData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {historyError || 'No historical breadth data available.'}
+              </div>
+            ) : (
+              <>
+                <HiloTrendChart
+                  title="Intraday Breadth (Highs / Lows / Net)"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'New Highs', color: '#00ff00', values: historyData.series.map((d) => d.intradayNewHighs) },
+                    { label: 'New Lows', color: '#ff4444', values: historyData.series.map((d) => d.intradayNewLows) },
+                    { label: 'Net New Highs', color: '#38bdf8', values: historyData.series.map((d) => d.intradayNetNewHighs) },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Closing Breadth (Highs / Lows / Net)"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'New Highs', color: '#00ff00', values: historyData.series.map((d) => d.closingNewHighs) },
+                    { label: 'New Lows', color: '#ff4444', values: historyData.series.map((d) => d.closingNewLows) },
+                    { label: 'Net New Highs', color: '#38bdf8', values: historyData.series.map((d) => d.closingNetNewHighs) },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Intraday Net New Highs & Moving Averages"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'Daily Net', color: '#38bdf8', values: historyData.series.map((d) => d.intradayNetNewHighs), opacity: 0.5, strokeWidth: 1.25 },
+                    { label: '20D MA', color: '#ff9900', values: historyData.series.map((d) => d.intradayMa20), strokeWidth: 2.25 },
+                    { label: '50D MA', color: '#00ff00', values: historyData.series.map((d) => d.intradayMa50), strokeWidth: 2.25 },
+                    { label: '200D MA', color: '#a855f7', values: historyData.series.map((d) => d.intradayMa200), strokeWidth: 2.25 },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Closing Net New Highs & Moving Averages"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'Daily Net', color: '#38bdf8', values: historyData.series.map((d) => d.closingNetNewHighs), opacity: 0.5, strokeWidth: 1.25 },
+                    { label: '20D MA', color: '#ff9900', values: historyData.series.map((d) => d.closingMa20), strokeWidth: 2.25 },
+                    { label: '50D MA', color: '#00ff00', values: historyData.series.map((d) => d.closingMa50), strokeWidth: 2.25 },
+                    { label: '200D MA', color: '#a855f7', values: historyData.series.map((d) => d.closingMa200), strokeWidth: 2.25 },
+                  ]}
+                />
+
+                <HiloTrendChart
+                  title="High / Low Ratio (Intraday vs Closing)"
+                  dates={historyData.series.map((d) => d.date)}
+                  capOutliers
+                  series={[
+                    { label: 'Intraday H/L Ratio', color: '#38bdf8', values: historyData.series.map((d) => d.intradayHighLowRatio) },
+                    { label: 'Closing H/L Ratio', color: '#ff9900', values: historyData.series.map((d) => d.closingHighLowRatio) },
+                  ]}
+                />
+
+                <div className="text-xs text-zinc-400 px-1">
+                  {historyData.survivorshipNote}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          /* STOCKS TAB */
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ['intraday_highs', 'Intraday Highs'],
+                    ['intraday_lows', 'Intraday Lows'],
+                    ['closing_highs', 'Closing Highs'],
+                    ['closing_lows', 'Closing Lows'],
+                    ['approaching_highs', 'Approaching Highs'],
+                    ['approaching_lows', 'Approaching Lows'],
+                  ] as [StockCategory, string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCategory(key)}
+                    className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                      category === key
+                        ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                        : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter ticker..."
+                  className="min-h-7 w-48 sm:w-60 pl-8 pr-3 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-white placeholder-zinc-400 focus:outline-none focus:border-[#ff9900]"
+                />
+              </div>
+            </div>
+
+            {stocksLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : stocksError ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {stocksError}
+              </div>
+            ) : sortedStocks.length === 0 ? (
+              <div className="p-8 text-center border border-[#3a3a3a] bg-[#0a0a0a] rounded text-xs text-zinc-400">
+                No stocks match the selected category and filter.
+              </div>
+            ) : activeTab === 'trending' ? (
+          <div className="space-y-4">
+            {/* Period Selector & Data Quality */}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+              <div className="flex items-center gap-1">
+                {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPeriod(p)}
+                    className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                      period === p
+                        ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                        : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+              {historyData && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+                  <span>SESSIONS: <span className="text-zinc-200">{historyData.returnedSessions}</span></span>
+                  <span>GAPS: <span className="text-zinc-200">{historyData.missingSessions + historyData.incompleteOrImmatureSessions}</span></span>
+                  <span>RULES: <span className="text-zinc-200">v{historyData.filterRuleVersion}</span></span>
+                </div>
+              )}
+            </div>
+
+            {historyLoading ? (
+              <Skeleton className="h-72 w-full" />
+            ) : historyError || !historyData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {historyError || 'No historical breadth data available.'}
+              </div>
+            ) : (
+              <>
+                <HiloTrendChart
+                  title="Intraday Breadth (Highs / Lows / Net)"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'New Highs', color: '#00ff00', values: historyData.series.map((d) => d.intradayNewHighs) },
+                    { label: 'New Lows', color: '#ff4444', values: historyData.series.map((d) => d.intradayNewLows) },
+                    { label: 'Net New Highs', color: '#38bdf8', values: historyData.series.map((d) => d.intradayNetNewHighs) },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Closing Breadth (Highs / Lows / Net)"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'New Highs', color: '#00ff00', values: historyData.series.map((d) => d.closingNewHighs) },
+                    { label: 'New Lows', color: '#ff4444', values: historyData.series.map((d) => d.closingNewLows) },
+                    { label: 'Net New Highs', color: '#38bdf8', values: historyData.series.map((d) => d.closingNetNewHighs) },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Intraday Net New Highs & Moving Averages"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'Daily Net', color: '#38bdf8', values: historyData.series.map((d) => d.intradayNetNewHighs), opacity: 0.5, strokeWidth: 1.25 },
+                    { label: '20D MA', color: '#ff9900', values: historyData.series.map((d) => d.intradayMa20), strokeWidth: 2.25 },
+                    { label: '50D MA', color: '#00ff00', values: historyData.series.map((d) => d.intradayMa50), strokeWidth: 2.25 },
+                    { label: '200D MA', color: '#a855f7', values: historyData.series.map((d) => d.intradayMa200), strokeWidth: 2.25 },
+                  ]}
+                />
+                <HiloTrendChart
+                  title="Closing Net New Highs & Moving Averages"
+                  dates={historyData.series.map((d) => d.date)}
+                  alwaysShowZeroLine
+                  series={[
+                    { label: 'Daily Net', color: '#38bdf8', values: historyData.series.map((d) => d.closingNetNewHighs), opacity: 0.5, strokeWidth: 1.25 },
+                    { label: '20D MA', color: '#ff9900', values: historyData.series.map((d) => d.closingMa20), strokeWidth: 2.25 },
+                    { label: '50D MA', color: '#00ff00', values: historyData.series.map((d) => d.closingMa50), strokeWidth: 2.25 },
+                    { label: '200D MA', color: '#a855f7', values: historyData.series.map((d) => d.closingMa200), strokeWidth: 2.25 },
+                  ]}
+                />
+
+                <HiloTrendChart
+                  title="High / Low Ratio (Intraday vs Closing)"
+                  dates={historyData.series.map((d) => d.date)}
+                  capOutliers
+                  series={[
+                    { label: 'Intraday H/L Ratio', color: '#38bdf8', values: historyData.series.map((d) => d.intradayHighLowRatio) },
+                    { label: 'Closing H/L Ratio', color: '#ff9900', values: historyData.series.map((d) => d.closingHighLowRatio) },
+                  ]}
+                />
+
+                <div className="text-xs text-zinc-400 px-1">
+                  {historyData.survivorshipNote}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+              <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#2e2e2e] bg-black">
+                      <SortableTh label="SYMBOL" sortKey="symbol" currentSort={sort} onSort={handleSort} />
+                      <SortableTh label="CLOSE" sortKey="close" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="DAY HIGH" sortKey="high" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="DAY LOW" sortKey="low" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="PRIOR 251H" sortKey="priorHigh251" currentSort={sort} onSort={handleSort} align="right" />
+                      <SortableTh label="PRIOR 251L" sortKey="priorLow251" currentSort={sort} onSort={handleSort} align="right" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sortedStocks.map((row) => (
+                      <tr
+                        key={row.symbol}
+                        className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors"
+                      >
+                        <td className="py-2 px-2.5 font-bold">
+                          <button
+                            type="button"
+                            onClick={() => onSelectTicker?.(row.symbol)}
+                            className="text-[#38bdf8] hover:underline cursor-pointer"
+                          >
+                            {row.symbol}
+                          </button>
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-zinc-200">{fmtPrice(row.close)}</td>
+                        <td className="py-2 px-2.5 text-right text-zinc-300">{fmtPrice(row.high)}</td>
+                        <td className="py-2 px-2.5 text-right text-zinc-300">{fmtPrice(row.low)}</td>
+                        <td className="py-2 px-2.5 text-right text-zinc-400">{fmtPrice(row.priorHigh251)}</td>
+                        <td className="py-2 px-2.5 text-right text-zinc-400">{fmtPrice(row.priorLow251)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
