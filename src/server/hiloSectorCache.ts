@@ -54,10 +54,27 @@ export interface HiloSectorEntry {
   schemaVersion: number;
 }
 
+export interface HiloSectorRunStats {
+  runId: string;
+  startedAt: string;
+  endedAt: string;
+  cacheHitsClassified: number;
+  cacheHitsUnclassified: number;
+  symbolsRequiringLookup: number;
+  httpRequests: number;
+  normalizationRequests: number;
+  retries: number;
+  successfulResponses: number;
+  unclassifiedResponses: number;
+  rateLimit429s: number;
+  transientErrors: number;
+}
+
 export interface HiloSectorMapFile {
   schemaVersion: number;
   taxonomy: 'gics_aligned';
   updatedAt: string;
+  lastRunStats?: HiloSectorRunStats;
   entries: Record<string, HiloSectorEntry>;
 }
 
@@ -104,13 +121,19 @@ export function isSectorEntryFresh(entry: HiloSectorEntry | undefined, nowMs = D
 
 export async function fetchYahooSectorForSymbol(
   symbol: string,
-  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number; stats?: HiloSectorRunStats } = {}
 ): Promise<{ status: HiloSectorStatus; sector: SectorId | null; reason?: string; rateLimited?: boolean }> {
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 8000;
+  const stats = options.stats;
   const candidates = symbol.includes('.') ? [symbol, symbol.replace(/\./g, '-')] : [symbol];
 
-  for (const querySym of candidates) {
+  for (let idx = 0; idx < candidates.length; idx++) {
+    const querySym = candidates[idx];
+    if (stats) {
+      stats.httpRequests++;
+      if (idx > 0) stats.normalizationRequests++;
+    }
     try {
       const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(querySym)}&quotesCount=8&newsCount=0`;
       const res = await fetchFn(url, {
@@ -118,12 +141,15 @@ export async function fetchYahooSectorForSymbol(
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (res.status === 429) {
+        if (stats) stats.rateLimit429s++;
         return { status: 'error', sector: null, reason: 'HTTP 429 rate limited', rateLimited: true };
       }
       if (res.status >= 500) {
+        if (stats) stats.transientErrors++;
         return { status: 'error', sector: null, reason: `HTTP ${res.status}` };
       }
       if (!res.ok) {
+        if (stats) stats.transientErrors++;
         return { status: 'error', sector: null, reason: `HTTP ${res.status}` };
       }
       const data = (await res.json()) as any;
@@ -134,14 +160,18 @@ export async function fetchYahooSectorForSymbol(
       if (match?.sector) {
         const mapped = mapMarketSectorToGicsSector(match.sector);
         if (mapped) {
+          if (stats) stats.successfulResponses++;
           return { status: 'classified', sector: mapped };
         }
+        if (stats) stats.unclassifiedResponses++;
         return { status: 'unclassified', sector: null, reason: `Unsupported sector: ${match.sector}` };
       }
     } catch (err: any) {
+      if (stats) stats.transientErrors++;
       return { status: 'error', sector: null, reason: err?.message || 'Network error' };
     }
   }
+  if (stats) stats.unclassifiedResponses++;
   return { status: 'unclassified', sector: null, reason: 'No sector returned by Yahoo search' };
 }
 
@@ -211,9 +241,39 @@ export function getHiloSectorWorkerStatus(
 
 export async function runHiloSectorBatch(
   items: { symbol: string; name: string; exchange?: string }[],
-  options: { filePath?: string; fetchImpl?: typeof fetch; concurrency?: number } = {}
-): Promise<{ processed: number; classified: number; errors: number }> {
-  if (sectorWorkerRunning) return { processed: 0, classified: 0, errors: 0 };
+  options: {
+    filePath?: string;
+    fetchImpl?: typeof fetch;
+    concurrency?: number;
+    stopAfterBatches?: number;
+  } = {}
+): Promise<{
+  processed: number;
+  classified: number;
+  errors: number;
+  interrupted: boolean;
+  stats: HiloSectorRunStats;
+}> {
+  const startedAt = new Date().toISOString();
+  const stats: HiloSectorRunStats = {
+    runId: `sector-${Date.now()}`,
+    startedAt,
+    endedAt: startedAt,
+    cacheHitsClassified: 0,
+    cacheHitsUnclassified: 0,
+    symbolsRequiringLookup: 0,
+    httpRequests: 0,
+    normalizationRequests: 0,
+    retries: 0,
+    successfulResponses: 0,
+    unclassifiedResponses: 0,
+    rateLimit429s: 0,
+    transientErrors: 0,
+  };
+
+  if (sectorWorkerRunning) {
+    return { processed: 0, classified: 0, errors: 0, interrupted: false, stats };
+  }
   sectorWorkerRunning = true;
   const filePath = options.filePath ?? HILO_SECTOR_MAP_PATH;
   const concurrency = options.concurrency ?? 5;
@@ -222,14 +282,35 @@ export async function runHiloSectorBatch(
   let processed = 0;
   let classified = 0;
   let errors = 0;
+  let interrupted = false;
+  let batchesRun = 0;
 
   try {
-    const staleItems = items.filter((it) => !isSectorEntryFresh(mapFile.entries[it.symbol]));
+    const staleItems: typeof items = [];
+    for (const it of items) {
+      const existing = mapFile.entries[it.symbol];
+      if (isSectorEntryFresh(existing)) {
+        if (existing.status === 'classified') stats.cacheHitsClassified++;
+        else stats.cacheHitsUnclassified++;
+      } else {
+        if (existing?.status === 'error') stats.retries++;
+        stats.symbolsRequiringLookup++;
+        staleItems.push(it);
+      }
+    }
+
     for (let i = 0; i < staleItems.length; i += concurrency) {
+      if (options.stopAfterBatches !== undefined && batchesRun >= options.stopAfterBatches) {
+        interrupted = true;
+        break;
+      }
       const chunk = staleItems.slice(i, i + concurrency);
       await Promise.all(
         chunk.map(async (it) => {
-          const res = await fetchYahooSectorForSymbol(it.symbol, { fetchImpl: options.fetchImpl });
+          const res = await fetchYahooSectorForSymbol(it.symbol, {
+            fetchImpl: options.fetchImpl,
+            stats,
+          });
           mapFile.entries[it.symbol] = mergeSectorEntry(
             mapFile.entries[it.symbol],
             it.symbol,
@@ -242,12 +323,17 @@ export async function runHiloSectorBatch(
           if (res.status === 'error') errors++;
         })
       );
-      if (i % 50 === 0) {
+      batchesRun++;
+      if (batchesRun % 10 === 0) {
+        stats.endedAt = new Date().toISOString();
+        mapFile.lastRunStats = stats;
         saveHiloSectorMap(mapFile, filePath);
       }
     }
+    stats.endedAt = new Date().toISOString();
+    mapFile.lastRunStats = stats;
     saveHiloSectorMap(mapFile, filePath);
-    lastSectorRunIso = new Date().toISOString();
+    lastSectorRunIso = stats.endedAt;
     lastSectorError = null;
   } catch (err: any) {
     lastSectorError = err?.message || 'Sector worker failed';
@@ -255,7 +341,7 @@ export async function runHiloSectorBatch(
     sectorWorkerRunning = false;
   }
 
-  return { processed, classified, errors };
+  return { processed, classified, errors, interrupted, stats };
 }
 
 export interface HiloSectorRow {

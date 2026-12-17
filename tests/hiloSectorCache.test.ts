@@ -12,6 +12,7 @@ import {
   isSectorEntryFresh,
   loadHiloSectorMap,
   mergeSectorEntry,
+  runHiloSectorBatch,
   saveHiloSectorMap,
   type HiloSectorEntry,
 } from '../src/server/hiloSectorCache';
@@ -214,5 +215,98 @@ describe('HILO Stage 5: Sector cache & aggregation', () => {
     const energyRes = buildHiloSectorHistory(hist, ['2026-12-15'], mapFile, 'ENERGY', '1M');
     assert.equal(energyRes.series[0].evaluatedCount, 0);
     assert.equal(energyRes.series[0].netNewHighsPct, null); // 0 evaluated -> null
+  });
+
+  it('tracks lastRunStats accurately including normalization and 429 retries', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hilo-stats-'));
+    const cachePath = path.join(tmpDir, 'sectors.json');
+
+    let attempt429 = 0;
+    const mockFetch = (async (url: string) => {
+      const q = new URL(String(url)).searchParams.get('q') || '';
+      if (q === 'CIG.C') return new Response(JSON.stringify({ quotes: [] }), { status: 200 });
+      if (q === 'CIG-C') return new Response(JSON.stringify({ quotes: [{ symbol: 'CIG-C', sector: 'Utilities' }] }), { status: 200 });
+      if (q === 'RATE') {
+        attempt429++;
+        if (attempt429 === 1) return new Response('rate limited', { status: 429 });
+        return new Response(JSON.stringify({ quotes: [{ symbol: 'RATE', sector: 'Technology' }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ quotes: [{ symbol: 'AAPL', sector: 'Technology' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const items = [
+      { symbol: 'AAPL', name: 'Apple' },
+      { symbol: 'CIG.C', name: 'Cemig' },
+      { symbol: 'RATE', name: 'RateCo' },
+    ];
+
+    const run1 = await runHiloSectorBatch(items, { filePath: cachePath, fetchImpl: mockFetch, concurrency: 5 });
+    assert.equal(run1.stats.symbolsRequiringLookup, 3);
+    assert.equal(run1.stats.httpRequests, 4); // AAPL (1) + CIG.C (1) + CIG-C (1) + RATE (1)
+    assert.equal(run1.stats.normalizationRequests, 1);
+    assert.equal(run1.stats.rateLimit429s, 1);
+    assert.equal(run1.stats.successfulResponses, 2);
+
+    const run2 = await runHiloSectorBatch(items, { filePath: cachePath, fetchImpl: mockFetch, concurrency: 5 });
+    assert.equal(run2.stats.cacheHitsClassified, 2);
+    assert.equal(run2.stats.retries, 1);
+    assert.equal(run2.stats.httpRequests, 1);
+    assert.equal(run2.stats.successfulResponses, 1);
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('interrupts runHiloSectorBatch after 1 batch and resumes without refetching completed symbols', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hilo-sec-resume-'));
+    const cleanPath = path.join(tmpDir, 'clean.json');
+    const resPath = path.join(tmpDir, 'resumed.json');
+
+    const fetchCounts = new Map<string, number>();
+    const mockFetch = (async (url: string) => {
+      const q = new URL(String(url)).searchParams.get('q') || '';
+      fetchCounts.set(q, (fetchCounts.get(q) || 0) + 1);
+      return new Response(JSON.stringify({ quotes: [{ symbol: q, sector: 'Technology' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const items = [
+      { symbol: 'AAPL', name: 'Apple' },
+      { symbol: 'MSFT', name: 'Microsoft' },
+      { symbol: 'NVDA', name: 'Nvidia' },
+      { symbol: 'TSLA', name: 'Tesla' },
+    ];
+
+    await runHiloSectorBatch(items, { filePath: cleanPath, fetchImpl: mockFetch, concurrency: 2 });
+    fetchCounts.clear();
+
+    const part1 = await runHiloSectorBatch(items, {
+      filePath: resPath,
+      fetchImpl: mockFetch,
+      concurrency: 2,
+      stopAfterBatches: 1,
+    });
+    assert.equal(part1.interrupted, true);
+    assert.equal(part1.processed, 2);
+    assert.equal(fetchCounts.get('AAPL'), 1);
+    assert.equal(fetchCounts.get('MSFT'), 1);
+    assert.equal(fetchCounts.get('NVDA'), undefined);
+
+    const part2 = await runHiloSectorBatch(items, {
+      filePath: resPath,
+      fetchImpl: mockFetch,
+      concurrency: 2,
+    });
+    assert.equal(part2.interrupted, false);
+    assert.equal(part2.processed, 2);
+    assert.equal(part2.stats.cacheHitsClassified, 2);
+    assert.equal(fetchCounts.get('AAPL'), 1); // Not refetched
+    assert.equal(fetchCounts.get('MSFT'), 1); // Not refetched
+    assert.equal(fetchCounts.get('NVDA'), 1);
+    assert.equal(fetchCounts.get('TSLA'), 1);
+
+    const cleanMap = loadHiloSectorMap(cleanPath);
+    const resMap = loadHiloSectorMap(resPath);
+    assert.deepEqual(Object.keys(resMap.entries).sort(), Object.keys(cleanMap.entries).sort());
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 });
