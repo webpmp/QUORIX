@@ -64,7 +64,14 @@ export default function HiloScreen({
 }: {
   onSelectTicker?: (symbol: string) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'overview' | 'trending' | 'stocks'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'trending' | 'stocks' | 'sectors'>('overview');
+  const [sectorsData, setSectorsData] = useState<any>(null);
+  const [sectorsLoading, setSectorsLoading] = useState(false);
+  const [sectorsError, setSectorsError] = useState<string | null>(null);
+  const [selectedSector, setSelectedSector] = useState<string>('TECHNOLOGY');
+  const [sectorPeriod, setSectorPeriod] = useState<HiloHistoryPeriod>('3M');
+  const [sectorHistory, setSectorHistory] = useState<any>(null);
+  const [sectorHistoryLoading, setSectorHistoryLoading] = useState(false);
   const [period, setPeriod] = useState<HiloHistoryPeriod>('3M');
   const [historyData, setHistoryData] = useState<HiloHistoryResponse | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -83,6 +90,72 @@ export default function HiloScreen({
     key: 'symbol',
     dir: 'asc',
   });
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorsLoading(true);
+    fetch('/api/hilo/sectors')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.rows)) {
+          setSectorsData(data);
+          setSectorsError(null);
+        } else {
+          setSectorsError(data.error || 'Failed to load HILO sectors.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSectorsError(err?.message || 'Failed to load HILO sectors.');
+      })
+      .finally(() => {
+        if (!cancelled) setSectorsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
 
   useEffect(() => {
     if (activeTab !== 'trending') return;
@@ -109,6 +182,72 @@ export default function HiloScreen({
       cancelled = true;
     };
   }, [activeTab, period]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorsLoading(true);
+    fetch('/api/hilo/sectors')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.rows)) {
+          setSectorsData(data);
+          setSectorsError(null);
+        } else {
+          setSectorsError(data.error || 'Failed to load HILO sectors.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSectorsError(err?.message || 'Failed to load HILO sectors.');
+      })
+      .finally(() => {
+        if (!cancelled) setSectorsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
 
   useEffect(() => {
     let cancelled = false;
@@ -137,6 +276,72 @@ export default function HiloScreen({
   }, []);
 
   useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorsLoading(true);
+    fetch('/api/hilo/sectors')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.rows)) {
+          setSectorsData(data);
+          setSectorsError(null);
+        } else {
+          setSectorsError(data.error || 'Failed to load HILO sectors.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSectorsError(err?.message || 'Failed to load HILO sectors.');
+      })
+      .finally(() => {
+        if (!cancelled) setSectorsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
+
+  useEffect(() => {
     if (activeTab !== 'trending') return;
     let cancelled = false;
     setHistoryLoading(true);
@@ -161,6 +366,72 @@ export default function HiloScreen({
       cancelled = true;
     };
   }, [activeTab, period]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorsLoading(true);
+    fetch('/api/hilo/sectors')
+      .then((r) => r.json())
+      .then((data) => {
+        if (cancelled) return;
+        if (data.success && Array.isArray(data.rows)) {
+          setSectorsData(data);
+          setSectorsError(null);
+        } else {
+          setSectorsError(data.error || 'Failed to load HILO sectors.');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setSectorsError(err?.message || 'Failed to load HILO sectors.');
+      })
+      .finally(() => {
+        if (!cancelled) setSectorsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'sectors') return;
+    let cancelled = false;
+    setSectorHistoryLoading(true);
+    fetch(`/api/hilo/sectors/history?sector=${encodeURIComponent(selectedSector)}&period=${sectorPeriod}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data.success && Array.isArray(data.series)) {
+          setSectorHistory(data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setSectorHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, selectedSector, sectorPeriod]);
 
   useEffect(() => {
     if (activeTab !== 'stocks') return;
@@ -267,6 +538,19 @@ export default function HiloScreen({
               }`}
             >
               <span>STOCKS</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'sectors'}
+              onClick={() => setActiveTab('sectors')}
+              className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
+                activeTab === 'sectors'
+                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                  : 'bg-black border-[#3a3a3a] text-zinc-300 hover:border-zinc-500 hover:text-zinc-100'
+              }`}
+            >
+              <span>SECTORS</span>
             </button>
           </div>
         </div>
@@ -417,7 +701,129 @@ export default function HiloScreen({
               <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
                 {historyError || 'No historical breadth data available.'}
               </div>
+            ) : activeTab === 'sectors' ? (
+          <div className="space-y-4">
+            {sectorsLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : sectorsError || !sectorsData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {sectorsError || 'No sector data available.'}
+              </div>
             ) : (
+              <>
+                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span>
+                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
+                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
+                    </span>
+                    <span>
+                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
+                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
+                      </span>
+                    </span>
+                  </div>
+                  {sectorsData.workerStatus?.isRunning && (
+                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
+                  )}
+                </div>
+
+                <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#2e2e2e] bg-black text-zinc-300 font-bold uppercase">
+                        <th className="py-2 px-2.5">SECTOR</th>
+                        <th className="py-2 px-2.5 text-right">EVALUATED</th>
+                        <th className="py-2 px-2.5 text-right">INTRA HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">INTRA LOWS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE LOWS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sectorsData.rows.map((r: any) => (
+                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
+                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
+                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Historical Sector Trends */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
+                      <select
+                        value={selectedSector}
+                        onChange={(e) => setSelectedSector(e.target.value)}
+                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
+                      >
+                        {sectorsData.rows.map((r: any) => (
+                          <option key={r.sectorId} value={r.sectorId}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSectorPeriod(p)}
+                          className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            sectorPeriod === p
+                              ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                              : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {sectorHistoryLoading ? (
+                    <Skeleton className="h-56 w-full" />
+                  ) : sectorHistory?.series ? (
+                    <HiloTrendChart
+                      title={`${sectorHistory.label} — Net New Highs (% of Evaluated Stocks)`}
+                      dates={sectorHistory.series.map((d: any) => d.date)}
+                      alwaysShowZeroLine
+                      series={[
+                        {
+                          label: 'Net New Highs %',
+                          color: '#38bdf8',
+                          values: sectorHistory.series.map((d: any) => d.netNewHighsPct),
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="text-xs text-zinc-400 px-1">
+                  Historical sector trends use current sector classifications, not historical sector membership.
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
               <>
                 <HiloTrendChart
                   title="Intraday Breadth (Highs / Lows / Net)"
@@ -474,6 +880,128 @@ export default function HiloScreen({
 
                 <div className="text-xs text-zinc-400 px-1">
                   {historyData.survivorshipNote}
+                </div>
+              </>
+            )}
+          </div>
+        ) : activeTab === 'sectors' ? (
+          <div className="space-y-4">
+            {sectorsLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : sectorsError || !sectorsData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {sectorsError || 'No sector data available.'}
+              </div>
+            ) : (
+              <>
+                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span>
+                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
+                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
+                    </span>
+                    <span>
+                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
+                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
+                      </span>
+                    </span>
+                  </div>
+                  {sectorsData.workerStatus?.isRunning && (
+                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
+                  )}
+                </div>
+
+                <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#2e2e2e] bg-black text-zinc-300 font-bold uppercase">
+                        <th className="py-2 px-2.5">SECTOR</th>
+                        <th className="py-2 px-2.5 text-right">EVALUATED</th>
+                        <th className="py-2 px-2.5 text-right">INTRA HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">INTRA LOWS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE LOWS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sectorsData.rows.map((r: any) => (
+                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
+                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
+                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Historical Sector Trends */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
+                      <select
+                        value={selectedSector}
+                        onChange={(e) => setSelectedSector(e.target.value)}
+                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
+                      >
+                        {sectorsData.rows.map((r: any) => (
+                          <option key={r.sectorId} value={r.sectorId}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSectorPeriod(p)}
+                          className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            sectorPeriod === p
+                              ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                              : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {sectorHistoryLoading ? (
+                    <Skeleton className="h-56 w-full" />
+                  ) : sectorHistory?.series ? (
+                    <HiloTrendChart
+                      title={`${sectorHistory.label} — Net New Highs (% of Evaluated Stocks)`}
+                      dates={sectorHistory.series.map((d: any) => d.date)}
+                      alwaysShowZeroLine
+                      series={[
+                        {
+                          label: 'Net New Highs %',
+                          color: '#38bdf8',
+                          values: sectorHistory.series.map((d: any) => d.netNewHighsPct),
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="text-xs text-zinc-400 px-1">
+                  Historical sector trends use current sector classifications, not historical sector membership.
                 </div>
               </>
             )}
@@ -565,7 +1093,129 @@ export default function HiloScreen({
               <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
                 {historyError || 'No historical breadth data available.'}
               </div>
+            ) : activeTab === 'sectors' ? (
+          <div className="space-y-4">
+            {sectorsLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : sectorsError || !sectorsData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {sectorsError || 'No sector data available.'}
+              </div>
             ) : (
+              <>
+                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span>
+                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
+                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
+                    </span>
+                    <span>
+                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
+                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
+                      </span>
+                    </span>
+                  </div>
+                  {sectorsData.workerStatus?.isRunning && (
+                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
+                  )}
+                </div>
+
+                <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#2e2e2e] bg-black text-zinc-300 font-bold uppercase">
+                        <th className="py-2 px-2.5">SECTOR</th>
+                        <th className="py-2 px-2.5 text-right">EVALUATED</th>
+                        <th className="py-2 px-2.5 text-right">INTRA HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">INTRA LOWS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE LOWS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sectorsData.rows.map((r: any) => (
+                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
+                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
+                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Historical Sector Trends */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
+                      <select
+                        value={selectedSector}
+                        onChange={(e) => setSelectedSector(e.target.value)}
+                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
+                      >
+                        {sectorsData.rows.map((r: any) => (
+                          <option key={r.sectorId} value={r.sectorId}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSectorPeriod(p)}
+                          className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            sectorPeriod === p
+                              ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                              : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {sectorHistoryLoading ? (
+                    <Skeleton className="h-56 w-full" />
+                  ) : sectorHistory?.series ? (
+                    <HiloTrendChart
+                      title={`${sectorHistory.label} — Net New Highs (% of Evaluated Stocks)`}
+                      dates={sectorHistory.series.map((d: any) => d.date)}
+                      alwaysShowZeroLine
+                      series={[
+                        {
+                          label: 'Net New Highs %',
+                          color: '#38bdf8',
+                          values: sectorHistory.series.map((d: any) => d.netNewHighsPct),
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="text-xs text-zinc-400 px-1">
+                  Historical sector trends use current sector classifications, not historical sector membership.
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
               <>
                 <HiloTrendChart
                   title="Intraday Breadth (Highs / Lows / Net)"
@@ -622,6 +1272,128 @@ export default function HiloScreen({
 
                 <div className="text-xs text-zinc-400 px-1">
                   {historyData.survivorshipNote}
+                </div>
+              </>
+            )}
+          </div>
+        ) : activeTab === 'sectors' ? (
+          <div className="space-y-4">
+            {sectorsLoading ? (
+              <Skeleton className="h-64 w-full" />
+            ) : sectorsError || !sectorsData ? (
+              <div className="p-4 border border-[#ff4444]/40 bg-black rounded text-xs text-[#ff4444]">
+                {sectorsError || 'No sector data available.'}
+              </div>
+            ) : (
+              <>
+                <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span>
+                      <span className="text-zinc-400">TAXONOMY:</span>{' '}
+                      <span className="text-zinc-200 font-semibold">{sectorsData.taxonomyLabel}</span>
+                    </span>
+                    <span>
+                      <span className="text-zinc-400">CLASSIFICATION COVERAGE:</span>{' '}
+                      <span className={sectorsData.classificationCoverage >= 0.9 ? 'text-zinc-200 font-semibold' : 'text-[#ff9900] font-semibold'}>
+                        {(sectorsData.classificationCoverage * 100).toFixed(1)}% ({sectorsData.classifiedEvaluated} / {sectorsData.totalEvaluated})
+                      </span>
+                    </span>
+                  </div>
+                  {sectorsData.workerStatus?.isRunning && (
+                    <span className="text-[#ff9900]">BACKGROUND CLASSIFICATION IN PROGRESS...</span>
+                  )}
+                </div>
+
+                <div className="border border-[#3a3a3a] rounded overflow-x-auto bg-[#0a0a0a]">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-[#2e2e2e] bg-black text-zinc-300 font-bold uppercase">
+                        <th className="py-2 px-2.5">SECTOR</th>
+                        <th className="py-2 px-2.5 text-right">EVALUATED</th>
+                        <th className="py-2 px-2.5 text-right">INTRA HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">INTRA LOWS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE HIGHS</th>
+                        <th className="py-2 px-2.5 text-right">CLOSE LOWS</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sectorsData.rows.map((r: any) => (
+                        <tr key={r.sectorId} className="border-b border-[#2e2e2e] hover:bg-zinc-900/50 transition-colors">
+                          <td className="py-2 px-2.5 font-semibold text-zinc-200">{r.label}</td>
+                          <td className="py-2 px-2.5 text-right text-zinc-300">{r.evaluatedCount}</td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.intradayHighs} {r.intradayHighPct !== null ? `(${r.intradayHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.intradayLows} {r.intradayLowPct !== null ? `(${r.intradayLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#00ff00]">
+                            {r.closingHighs} {r.closingHighPct !== null ? `(${r.closingHighPct.toFixed(1)}%)` : ''}
+                          </td>
+                          <td className="py-2 px-2.5 text-right text-[#ff4444]">
+                            {r.closingLows} {r.closingLowPct !== null ? `(${r.closingLowPct.toFixed(1)}%)` : ''}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Historical Sector Trends */}
+                <div className="space-y-3 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
+                      <select
+                        value={selectedSector}
+                        onChange={(e) => setSelectedSector(e.target.value)}
+                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
+                      >
+                        {sectorsData.rows.map((r: any) => (
+                          <option key={r.sectorId} value={r.sectorId}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setSectorPeriod(p)}
+                          className={`px-2.5 py-1 rounded text-xs font-bold uppercase tracking-wider border transition-colors cursor-pointer ${
+                            sectorPeriod === p
+                              ? 'bg-[#ff9900]/15 text-[#ff9900] border-[#ff9900]'
+                              : 'bg-black text-zinc-300 border-[#3a3a3a] hover:border-zinc-500 hover:text-zinc-100'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {sectorHistoryLoading ? (
+                    <Skeleton className="h-56 w-full" />
+                  ) : sectorHistory?.series ? (
+                    <HiloTrendChart
+                      title={`${sectorHistory.label} — Net New Highs (% of Evaluated Stocks)`}
+                      dates={sectorHistory.series.map((d: any) => d.date)}
+                      alwaysShowZeroLine
+                      series={[
+                        {
+                          label: 'Net New Highs %',
+                          color: '#38bdf8',
+                          values: sectorHistory.series.map((d: any) => d.netNewHighsPct),
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+
+                <div className="text-xs text-zinc-400 px-1">
+                  Historical sector trends use current sector classifications, not historical sector membership.
                 </div>
               </>
             )}

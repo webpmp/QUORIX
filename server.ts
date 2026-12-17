@@ -6,6 +6,15 @@ import { loadHiloHistory, loadHiloLatest } from "./src/server/hiloStorage";
 import { hiloScheduler } from "./src/server/hiloScheduler";
 import { buildHiloHistorySeries, type HiloHistoryPeriod } from "./src/server/hiloHistoryService";
 import { getAlpacaMarketCalendar } from "./src/server/alpacaService";
+import {
+  aggregateHiloSectors,
+  buildHiloSectorHistory,
+  getHiloSectorWorkerStatus,
+  loadHiloSectorMap,
+  runHiloSectorBatch,
+  type SectorId,
+} from "./src/server/hiloSectorCache";
+import { getHiloEligibleUniverse } from "./src/server/hiloService";
 import path from "path";
 import { getQuorixTvVideos, getQuorixTvTickerVideos, getQuorixTvRelatedVideos, getQuorixTvChannelAvatarUrl } from "./src/server/quorixTvService";
 import { getQuorixTvVideoAssets, getQuorixTvTitleAssets, getQuorixTvProgressiveTranscriptAssets, fetchAssetQuoteAndSparkline, type AssetCategory } from "./src/server/quorixTvAssetService";
@@ -7442,6 +7451,80 @@ app.get("/api/hilo/history", async (req, res) => {
     return res.json({ success: true, ...result });
   } catch (err: any) {
     return res.status(400).json({ success: false, error: err?.message || "Failed to build HILO history" });
+  }
+});
+
+app.get("/api/hilo/sectors", async (_req, res) => {
+  try {
+    const history = loadHiloHistory();
+    const latestRec = history.records.length > 0 ? history.records[history.records.length - 1] : null;
+    if (!latestRec) {
+      return res.status(404).json({ success: false, error: "No HILO breadth history available." });
+    }
+    const sectorMap = loadHiloSectorMap();
+    const agg = aggregateHiloSectors(latestRec, sectorMap);
+    const workerStatus = getHiloSectorWorkerStatus(latestRec.evaluatedSymbols);
+
+    // Trigger non-blocking background enrichment if not yet running and symbols remain unprocessed
+    if (!workerStatus.isRunning && workerStatus.notYetProcessed > 0) {
+      getHiloEligibleUniverse()
+        .then((u) => runHiloSectorBatch(u.retained))
+        .catch(() => {});
+    }
+
+    return res.json({
+      success: true,
+      asOfDate: latestRec.date,
+      runId: latestRec.runId,
+      filterRuleVersion: latestRec.filterRuleVersion,
+      taxonomy: "gics_aligned",
+      taxonomyLabel: "GICS-aligned (Yahoo provider-reported)",
+      historicalNote:
+        "Historical sector trends use current sector classifications and do not represent historical sector membership.",
+      workerStatus,
+      ...agg,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || "Failed to load HILO sectors" });
+  }
+});
+
+app.get("/api/hilo/sectors/history", async (req, res) => {
+  try {
+    const rawPeriod = String(req.query.period || "3M").toUpperCase();
+    const period: HiloHistoryPeriod =
+      rawPeriod === "1M" || rawPeriod === "3M" || rawPeriod === "6M" || rawPeriod === "1Y"
+        ? rawPeriod
+        : "3M";
+    const sectorId = String(req.query.sector || "TECHNOLOGY").toUpperCase() as SectorId | "UNCLASSIFIED";
+
+    const history = loadHiloHistory();
+    let calendarDates: string[] | null = null;
+    if (history.records.length > 0) {
+      const start = history.records[0].date;
+      const end = history.records[history.records.length - 1].date;
+      const cacheKey = `${start}:${end}`;
+      if (hiloCalendarCache && hiloCalendarCache.key === cacheKey && hiloCalendarCache.expiresAt > Date.now()) {
+        calendarDates = hiloCalendarCache.dates;
+      } else {
+        const calRes = await getAlpacaMarketCalendar(start, end);
+        if (calRes.success && Array.isArray(calRes.data)) {
+          calendarDates = calRes.data.map((d) => d.date);
+          hiloCalendarCache = { key: cacheKey, dates: calendarDates, expiresAt: Date.now() + 60 * 60 * 1000 };
+        }
+      }
+    }
+
+    const sectorMap = loadHiloSectorMap();
+    const result = buildHiloSectorHistory(history, calendarDates, sectorMap, sectorId, period);
+    return res.json({
+      success: true,
+      historicalNote:
+        "Historical sector trends use current sector classifications, not historical sector membership.",
+      ...result,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || "Failed to build HILO sector history" });
   }
 });
 
