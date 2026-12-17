@@ -277,4 +277,33 @@ describe('HILO Stage 1: Calculation engine', () => {
     assert.equal(res.evaluatedCount, 1);
     assert.equal(res.benchmarkStats.requestCount, 2);
   });
+
+  it('reclassifies stale-bar symbols as missing_data when sessionDate !== asOfDate', () => {
+    const current1 = evaluateSymbolBars('AAPL', makeBars(252, 100));
+    const current2 = evaluateSymbolBars('MSFT', makeBars(252, 100));
+    // Stale symbol: latest bar is 1 day earlier
+    const staleBars = makeBars(252, 100).slice(0, 251);
+    staleBars.unshift({ t: '2025-01-01T05:00:00Z', o: 90, h: 92, l: 88, c: 90, v: 1000 });
+    staleBars[251] = { ...staleBars[251], h: 200, c: 200 }; // Would be a new high if not stale
+    const staleEval = evaluateSymbolBars('DNMX', staleBars);
+    assert.notEqual(staleEval.sessionDate, current1.sessionDate);
+
+    const agg = aggregateHiloEvaluations([current1, current2, staleEval], 3, {
+      requestCount: 1,
+      retryCount: 0,
+      rateLimitCount: 0,
+      totalBarsRetrieved: 756,
+      responseBytes: 100,
+      elapsedMs: 10,
+    });
+
+    assert.equal(agg.asOfDate, current1.sessionDate);
+    assert.equal(agg.evaluatedCount, 2);
+    assert.equal(agg.missingOrInvalidCount, 1);
+    assert.equal(agg.intraday.newHighs, 0);
+    assert.equal(agg.coverage, 2 / 3);
+    const dnmxRow = agg.rows.find((r) => r.symbol === 'DNMX');
+    assert.equal(dnmxRow?.status, 'missing_data');
+    assert.equal(dnmxRow?.isNewIntradayHigh, false);
+  });
 });

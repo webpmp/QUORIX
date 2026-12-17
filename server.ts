@@ -7402,24 +7402,9 @@ app.get("/api/hilo/stocks", (req, res) => {
       });
     }
 
-    // Fallback to authoritative history symbol lists when hilo_latest.json is stale/mismatched
-    const rec = latestRec!;
-    let syms: string[] = [];
-    if (category === "intraday_highs") syms = rec.intradayHighSymbols;
-    else if (category === "intraday_lows") syms = rec.intradayLowSymbols;
-    else if (category === "closing_highs") syms = rec.closingHighSymbols;
-    else if (category === "closing_lows") syms = rec.closingLowSymbols;
-    if (q) syms = syms.filter((s) => s.includes(q));
-
-    return res.json({
-      success: true,
-      asOfDate: rec.date,
-      runId: rec.runId,
-      filterRuleVersion: rec.filterRuleVersion,
-      isComplete: rec.isComplete,
-      coverage: rec.coverage,
-      totalCount: syms.length,
-      rows: syms.map((symbol) => ({ symbol })),
+    return res.status(503).json({
+      success: false,
+      error: "HILO latest stock snapshot is stale or mismatched with authoritative history. Refresh required.",
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || "Failed to load HILO stocks" });

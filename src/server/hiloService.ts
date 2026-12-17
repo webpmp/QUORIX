@@ -588,6 +588,22 @@ export function aggregateHiloEvaluations(
   eligibleUniverseCount: number,
   benchmarkStats: HiloCalculationResult['benchmarkStats']
 ): HiloCalculationResult {
+  const dateCounts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.status === 'evaluated' && row.sessionDate) {
+      dateCounts.set(row.sessionDate, (dateCounts.get(row.sessionDate) || 0) + 1);
+    }
+  }
+
+  let asOfDate: string | null = null;
+  let maxDateCount = 0;
+  for (const [d, c] of dateCounts.entries()) {
+    if (c > maxDateCount || (c === maxDateCount && (!asOfDate || d > asOfDate))) {
+      maxDateCount = c;
+      asOfDate = d;
+    }
+  }
+
   let evaluatedCount = 0;
   let insufficientHistoryCount = 0;
   let missingOrInvalidCount = 0;
@@ -597,14 +613,24 @@ export function aggregateHiloEvaluations(
   let closingLows = 0;
   let approachingHighCount = 0;
   let approachingLowCount = 0;
-  const dateCounts = new Map<string, number>();
 
-  for (const row of rows) {
+  const normalizedRows: HiloSymbolEvaluation[] = rows.map((row) => {
     if (row.status === 'evaluated') {
-      evaluatedCount++;
-      if (row.sessionDate) {
-        dateCounts.set(row.sessionDate, (dateCounts.get(row.sessionDate) || 0) + 1);
+      if (asOfDate && row.sessionDate !== asOfDate) {
+        missingOrInvalidCount++;
+        return {
+          ...row,
+          status: 'missing_data',
+          skipReason: `Latest bar date (${row.sessionDate ?? 'unknown'}) does not match session ${asOfDate}`,
+          isNewIntradayHigh: false,
+          isNewIntradayLow: false,
+          isNewClosingHigh: false,
+          isNewClosingLow: false,
+          isApproachingHigh: false,
+          isApproachingLow: false,
+        };
       }
+      evaluatedCount++;
       if (row.isNewIntradayHigh) intradayHighs++;
       if (row.isNewIntradayLow) intradayLows++;
       if (row.isNewClosingHigh) closingHighs++;
@@ -616,21 +642,13 @@ export function aggregateHiloEvaluations(
     } else {
       missingOrInvalidCount++;
     }
-  }
+    return row;
+  });
 
   const sufficientHistoryCount = eligibleUniverseCount - insufficientHistoryCount;
   const skippedCount = insufficientHistoryCount + missingOrInvalidCount;
   const coverage = sufficientHistoryCount > 0 ? evaluatedCount / sufficientHistoryCount : 0;
   const isComplete = sufficientHistoryCount > 0 && coverage >= HILO_COMPLETENESS_THRESHOLD;
-
-  let asOfDate: string | null = null;
-  let maxDateCount = 0;
-  for (const [d, c] of dateCounts.entries()) {
-    if (c > maxDateCount) {
-      maxDateCount = c;
-      asOfDate = d;
-    }
-  }
 
   return {
     asOfDate,
@@ -658,7 +676,7 @@ export function aggregateHiloEvaluations(
     },
     approachingHighCount,
     approachingLowCount,
-    rows,
+    rows: normalizedRows,
     benchmarkStats,
   };
 }
