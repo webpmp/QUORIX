@@ -126,3 +126,73 @@ export function withAlpha(color: string, alpha: number): string {
   }
   return `rgba(${r}, ${g}, ${b}, ${clamped})`;
 }
+
+export type ChartPaletteName = 'CURRENT' | 'SOFT_PHOSPHOR' | 'DIAGNOSTIC';
+
+export const SOFT_PHOSPHOR_THEME: ChartTheme = {
+  ...CHART_THEME,
+  direction: {
+    ...CHART_THEME.direction,
+    up: '#2bff88',
+    down: '#ff5c5c',
+  },
+};
+
+function hashTokenPath(path: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < path.length; i += 1) {
+    h ^= path.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function buildDiagnosticHex(path: string, forbidden: Set<string>): string {
+  let salt = 0;
+  while (salt < 1000) {
+    const h = hashTokenPath(`${path}#${salt}`);
+    const r = 64 + (h & 0xbf);
+    const g = 64 + ((h >>> 8) & 0xbf);
+    const b = 64 + ((h >>> 16) & 0xbf);
+    const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+    if (!forbidden.has(hex.toLowerCase())) {
+      forbidden.add(hex.toLowerCase());
+      return hex;
+    }
+    salt += 1;
+  }
+  return '#ff00ff';
+}
+
+function buildDiagnosticTheme(base: ChartTheme): ChartTheme {
+  const forbidden = new Set<string>();
+  const collect = (obj: Record<string, unknown>) => {
+    for (const v of Object.values(obj)) {
+      if (typeof v === 'string') forbidden.add(v.toLowerCase());
+      else if (v && typeof v === 'object') collect(v as Record<string, unknown>);
+    }
+  };
+  collect(base as unknown as Record<string, unknown>);
+
+  const mapObj = (obj: Record<string, unknown>, prefix: string): Record<string, unknown> => {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      const p = `${prefix}.${k}`;
+      if (typeof v === 'string') out[k] = buildDiagnosticHex(p, forbidden);
+      else if (v && typeof v === 'object') out[k] = mapObj(v as Record<string, unknown>, p);
+    }
+    return out;
+  };
+  return mapObj(base as unknown as Record<string, unknown>, 'CHART_THEME') as unknown as ChartTheme;
+}
+
+export const DIAGNOSTIC_THEME: ChartTheme = buildDiagnosticTheme(CHART_THEME);
+
+export function getActiveChartTheme(): ChartTheme {
+  if (typeof window !== 'undefined' && (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
+    const param = new URLSearchParams(window.location.search).get('chartPalette');
+    if (param === 'SOFT_PHOSPHOR') return SOFT_PHOSPHOR_THEME;
+    if (param === 'DIAGNOSTIC') return DIAGNOSTIC_THEME;
+  }
+  return CHART_THEME;
+}
