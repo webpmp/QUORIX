@@ -12,7 +12,7 @@ import {
   getTimeZoneAbbreviation,
 } from '../utils/xAxisTicks';
 import { computeCappedVolumeMax } from '../utils/volumeScale';
-import { CHART_THEME } from './chart/chartTheme';
+import { CHART_THEME, withAlpha } from './chart/chartTheme';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -2681,16 +2681,16 @@ export default function ChartWidget({
               rx="2"
               fill={
                 isYAxisDragging
-                  ? 'rgba(255, 153, 0, 0.12)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.12)
                   : isYAxisHovered
-                  ? 'rgba(255, 153, 0, 0.06)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.06)
                   : 'transparent'
               }
               stroke={
                 isYAxisDragging
-                  ? 'rgba(255, 153, 0, 0.45)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.45)
                   : isYAxisHovered || isYZoomed
-                  ? 'rgba(255, 153, 0, 0.22)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.22)
                   : 'transparent'
               }
               strokeWidth="1"
@@ -2794,7 +2794,7 @@ export default function ChartWidget({
                         y1={hiLineY}
                         x2={plotRight}
                         y2={hiLineY}
-                        stroke="rgba(0, 255, 0, 0.45)"
+                        stroke={withAlpha(CHART_THEME.direction.up, 0.45)}
                         strokeWidth="1"
                         strokeDasharray="3,3"
                       />
@@ -2804,7 +2804,7 @@ export default function ChartWidget({
                           y1={hiLineY}
                           x2={plotRight + 2.5}
                           y2={hiLabel.labelY}
-                          stroke="rgba(0, 255, 0, 0.55)"
+                          stroke={withAlpha(CHART_THEME.direction.up, 0.55)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2830,7 +2830,7 @@ export default function ChartWidget({
                         y1={loLineY}
                         x2={plotRight}
                         y2={loLineY}
-                        stroke="rgba(255, 68, 68, 0.45)"
+                        stroke={withAlpha(CHART_THEME.direction.down, 0.45)}
                         strokeWidth="1"
                         strokeDasharray="3,3"
                       />
@@ -2840,7 +2840,7 @@ export default function ChartWidget({
                           y1={loLineY}
                           x2={plotRight + 2.5}
                           y2={loLabel.labelY}
-                          stroke="rgba(255, 68, 68, 0.55)"
+                          stroke={withAlpha(CHART_THEME.direction.down, 0.55)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2866,7 +2866,7 @@ export default function ChartWidget({
                         y1={pcLineY}
                         x2={plotRight}
                         y2={pcLineY}
-                        stroke="rgba(52, 152, 219, 0.65)"
+                        stroke={withAlpha(CHART_THEME.ui.action, 0.65)}
                         strokeWidth="1"
                         strokeDasharray="4,3"
                       />
@@ -2876,7 +2876,7 @@ export default function ChartWidget({
                           y1={pcLineY}
                           x2={plotRight + 2.5}
                           y2={pcLabel.labelY}
-                          stroke="rgba(52, 152, 219, 0.7)"
+                          stroke={withAlpha(CHART_THEME.ui.action, 0.7)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2908,7 +2908,7 @@ export default function ChartWidget({
                         height={offscaleBadge.layout.height}
                         rx="2"
                         fill="rgba(5, 16, 30, 0.88)"
-                        stroke="rgba(52, 152, 219, 0.6)"
+                        stroke={withAlpha(CHART_THEME.ui.action, 0.6)}
                         strokeWidth="0.9"
                       />
                       <text
@@ -2934,7 +2934,7 @@ export default function ChartWidget({
             {/* Bollinger Bands Envelope */}
             {showBb && (
               <g>
-                <path d={generateBollingerFillPath()} fill="rgba(96, 165, 250, 0.08)" />
+                <path d={generateBollingerFillPath()} fill={withAlpha(CHART_THEME.series.bb, 0.08)} />
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbUpper, getY)}
                   fill="none"
@@ -3098,7 +3098,7 @@ export default function ChartWidget({
                   y1={getY(anchorPrice)}
                   x2={width - paddingRight}
                   y2={getY(anchorPrice)}
-                  stroke="rgba(255, 153, 0, 0.35)"
+                  stroke={withAlpha(CHART_THEME.ui.select, 0.35)}
                   strokeWidth="1"
                   strokeDasharray="2,3"
                 />
@@ -3622,16 +3622,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isVolYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isVolYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isVolYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isVolYAxisHovered || isVolYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -3752,7 +3752,7 @@ export default function ChartWidget({
                         y={barY}
                         width={priceVolBarWidth}
                         height={barH}
-                        fill={isGreen ? `rgba(0, 255, 0, ${volFillAlpha})` : `rgba(255, 68, 68, ${volFillAlpha})`}
+                        fill={isGreen ? withAlpha(CHART_THEME.direction.up, volFillAlpha) : withAlpha(CHART_THEME.direction.down, volFillAlpha)}
                         stroke={barStroke}
                         strokeWidth={volStrokeWidth}
                       />
@@ -3968,16 +3968,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isRsiYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isRsiYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isRsiYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isRsiYAxisHovered || isRsiYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -3989,14 +3989,14 @@ export default function ChartWidget({
                   y={getRsiY(100)}
                   width={width - plotLeft - paddingRight}
                   height={Math.max(0, getRsiY(70) - getRsiY(100))}
-                  fill="rgba(239, 68, 68, 0.08)"
+                  fill={withAlpha(CHART_THEME.zones.overbought, 0.08)}
                 />
                 <rect
                   x={plotLeft}
                   y={getRsiY(30)}
                   width={width - plotLeft - paddingRight}
                   height={Math.max(0, getRsiY(0) - getRsiY(30))}
-                  fill="rgba(34, 197, 94, 0.08)"
+                  fill={withAlpha(CHART_THEME.zones.oversold, 0.08)}
                 />
               </g>
 
@@ -4047,7 +4047,7 @@ export default function ChartWidget({
               {visibleRefLevels.map((level) => {
                 const yVal = getRsiY(level);
                 const strokeColor =
-                  level === 50 ? '#333' : level === 70 ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.5)';
+                  level === 50 ? '#333' : level === 70 ? withAlpha(CHART_THEME.zones.overbought, 0.5) : withAlpha(CHART_THEME.zones.oversold, 0.5);
                 const textColor =
                   isRsiYAxisHovered || isRsiYAxisDragging
                     ? '#ff9900'
@@ -4280,16 +4280,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isMacdYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isMacdYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isMacdYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isMacdYAxisHovered || isMacdYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -4355,7 +4355,7 @@ export default function ChartWidget({
                       y={barTop}
                       width={macdBarWidth}
                       height={barH}
-                      fill={pos ? 'rgba(0, 255, 0, 0.35)' : 'rgba(255, 68, 68, 0.35)'}
+                      fill={pos ? withAlpha(CHART_THEME.series.macdHistUp, 0.35) : withAlpha(CHART_THEME.series.macdHistDown, 0.35)}
                     />
                   );
                 })}
@@ -4550,14 +4550,14 @@ export default function ChartWidget({
                 y={getStochY(100)}
                 width={width - plotLeft - paddingRight}
                 height={getStochY(80) - getStochY(100)}
-                fill="rgba(239, 68, 68, 0.08)"
+                fill={withAlpha(CHART_THEME.zones.overbought, 0.08)}
               />
               <rect
                 x={plotLeft}
                 y={getStochY(20)}
                 width={width - plotLeft - paddingRight}
                 height={getStochY(0) - getStochY(20)}
-                fill="rgba(34, 197, 94, 0.08)"
+                fill={withAlpha(CHART_THEME.zones.oversold, 0.08)}
               />
               {[20, 50, 80].map((lvl) => (
                 <g key={`stoch-lvl-${lvl}`}>
@@ -4566,7 +4566,7 @@ export default function ChartWidget({
                     y1={getStochY(lvl)}
                     x2={width - paddingRight}
                     y2={getStochY(lvl)}
-                    stroke={lvl === 50 ? '#333' : lvl === 80 ? 'rgba(239,68,68,0.5)' : 'rgba(34,197,94,0.5)'}
+                    stroke={lvl === 50 ? '#333' : lvl === 80 ? withAlpha(CHART_THEME.zones.overbought, 0.5) : withAlpha(CHART_THEME.zones.oversold, 0.5)}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -4644,7 +4644,7 @@ export default function ChartWidget({
                     y1={getCciY(lvl)}
                     x2={width - paddingRight}
                     y2={getCciY(lvl)}
-                    stroke={lvl === 0 ? '#333' : lvl === 100 ? 'rgba(239,68,68,0.45)' : 'rgba(34,197,94,0.45)'}
+                    stroke={lvl === 0 ? '#333' : lvl === 100 ? withAlpha(CHART_THEME.zones.overbought, 0.45) : withAlpha(CHART_THEME.zones.oversold, 0.45)}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -4803,16 +4803,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isAtrYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isAtrYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isAtrYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isAtrYAxisHovered || isAtrYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -4992,16 +4992,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isObvYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isObvYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isObvYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isObvYAxisHovered || isObvYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
