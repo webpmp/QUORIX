@@ -51,7 +51,7 @@ export interface ChartTheme {
   };
 }
 
-export const CHART_THEME: ChartTheme = {
+export const CURRENT_THEME: ChartTheme = {
   direction: {
     up: '#00ff00',
     down: '#ff4444',
@@ -130,9 +130,9 @@ export function withAlpha(color: string, alpha: number): string {
 export type ChartPaletteName = 'CURRENT' | 'SOFT_PHOSPHOR' | 'DIAGNOSTIC';
 
 export const SOFT_PHOSPHOR_THEME: ChartTheme = {
-  ...CHART_THEME,
+  ...CURRENT_THEME,
   direction: {
-    ...CHART_THEME.direction,
+    ...CURRENT_THEME.direction,
     up: '#2bff88',
     down: '#ff5c5c',
   },
@@ -186,7 +186,7 @@ function buildDiagnosticTheme(base: ChartTheme): ChartTheme {
   return mapObj(base as unknown as Record<string, unknown>, 'CHART_THEME') as unknown as ChartTheme;
 }
 
-export const DIAGNOSTIC_THEME: ChartTheme = buildDiagnosticTheme(CHART_THEME);
+export const DIAGNOSTIC_THEME: ChartTheme = buildDiagnosticTheme(CURRENT_THEME);
 
 export function getActiveChartTheme(): ChartTheme {
   if (typeof window !== 'undefined' && (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
@@ -194,5 +194,7 @@ export function getActiveChartTheme(): ChartTheme {
     if (param === 'SOFT_PHOSPHOR') return SOFT_PHOSPHOR_THEME;
     if (param === 'DIAGNOSTIC') return DIAGNOSTIC_THEME;
   }
-  return CHART_THEME;
+  return CURRENT_THEME;
 }
+
+export const CHART_THEME: ChartTheme = getActiveChartTheme();

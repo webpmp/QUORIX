@@ -3003,7 +3003,7 @@ export default function ChartWidget({
                 const lowY = getY(h.low);
 
                 const isUp = h.close >= h.open;
-                const color = isUp ? '#00ff00' : '#ff4444';
+                const color = isUp ? CHART_THEME.direction.up : CHART_THEME.direction.down;
 
                 const topCandle = Math.min(openY, closeY);
                 const botCandle = Math.max(openY, closeY);
@@ -3085,7 +3085,7 @@ export default function ChartWidget({
                     cx={getPriceVolX(i)}
                     cy={getY(h.psar)}
                     r={psarRadius}
-                    fill={h.psarUp ? '#00ff00' : '#ff4444'}
+                    fill={h.psarUp ? CHART_THEME.direction.up : CHART_THEME.direction.down}
                     opacity="0.9"
                   />
                 );
@@ -3411,7 +3411,7 @@ export default function ChartWidget({
                 />
               </clipPath>
               <linearGradient id="grad-chart" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#00ff00" stopOpacity="0.2" />
+                <stop offset="0%" stopColor={CHART_THEME.direction.up} stopOpacity="0.2" />
                 <stop offset="100%" stopColor="#000000" stopOpacity="0.0" />
               </linearGradient>
             </defs>
