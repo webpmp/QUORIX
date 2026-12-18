@@ -4,6 +4,7 @@ import { Info, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { getPlotClipRect } from '../utils/plotClip';
 import { pickIdleVolumeBar } from '../utils/volumeReadout';
+import { niceTicks, getNiceTickStep } from '../utils/axisTicks';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -1792,7 +1793,12 @@ export default function ChartWidget({
     setIsPlotPanning(true);
   };
 
-  const priceTickStep = priceRange / 4;
+  const priceTicks = niceTicks({
+    min: minPrice,
+    max: maxPrice,
+    heightPx: priceAdjHeight,
+  });
+  const priceTickStep = getNiceTickStep(priceTicks, priceRange / 4);
   const formatAxisPrice = (val: number) => {
     if (typeof val !== 'number' || !Number.isFinite(val)) return '--';
     if (priceTickStep < 0.01) return val.toFixed(4);
@@ -2658,9 +2664,8 @@ export default function ChartWidget({
             />
 
             {/* Horizontal Grid lines */}
-            {[0, 0.25, 0.5, 0.75, 1].map((pct, i) => {
-              const hVal = pricePaddingTop + pct * priceAdjHeight;
-              const priceVal = maxPrice - pct * priceRange;
+            {priceTicks.map((priceVal, i) => {
+              const hVal = getY(priceVal);
               return (
                 <g key={i}>
                   <line
