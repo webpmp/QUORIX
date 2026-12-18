@@ -11,12 +11,15 @@ function parseArg(name: string, fallback: string): string {
 
 interface StateSpec {
   id: string;
+  expectedPanels: number;
+  isHover?: boolean;
   setup: (page: Page) => Promise<void>;
 }
 
 const STATES: StateSpec[] = [
   {
     id: 'aapl-6m-vol-rsi-macd',
+    expectedPanels: 4,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -30,6 +33,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-1w',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '1W', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -37,6 +41,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-patterns',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -50,6 +55,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-line',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'LINE', exact: true }).click();
       await page.waitForTimeout(600);
@@ -57,6 +63,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-area',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'AREA', exact: true }).click();
       await page.waitForTimeout(600);
@@ -64,6 +71,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-1y',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'CANDLES', exact: true }).click();
       await page.getByRole('button', { name: '1Y', exact: true }).click();
@@ -72,6 +80,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'all-studies',
+    expectedPanels: 10,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
@@ -91,6 +100,8 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'hover',
+    expectedPanels: 3,
+    isHover: true,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
@@ -104,6 +115,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'intraday',
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '1D', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -119,13 +131,40 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   await page.waitForTimeout(1200);
   await state.setup(page);
 
-  // Locate the bordered chart box (parent of the price SVG, excluding the toolbar)
-  const priceSvg = page.locator('svg').filter({ hasText: /\.\d{2}/ }).first();
-  const box = await priceSvg.boundingBox();
-  if (!box) throw new Error(`Could not find chart SVG for ${state.id}`);
+  if (!state.isHover) {
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(100);
+  }
+
+  const panels = page.locator('[data-chart-panel]');
+  const panelCount = await panels.count();
+  if (panelCount !== state.expectedPanels) {
+    throw new Error(
+      `[${state.id}] Expected ${state.expectedPanels} [data-chart-panel] elements, got ${panelCount}`,
+    );
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < panelCount; i += 1) {
+    const b = await panels.nth(i).boundingBox();
+    if (!b) continue;
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  const width = Math.round(maxX - minX);
+  const height = Math.round(maxY - minY);
+  if (width <= 0 || height <= 0) {
+    throw new Error(`Invalid chart panel stack bounds for ${state.id}`);
+  }
+  console.log(`  [${state.id}] panels=${panelCount}, size=${width}x${height}`);
   await page.screenshot({
     path: outPath,
-    clip: { x: box.x, y: box.y, width: box.width, height: box.height },
+    clip: { x: minX, y: minY, width, height },
   });
 }
 
