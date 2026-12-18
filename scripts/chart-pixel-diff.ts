@@ -127,16 +127,18 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.addStyleTag({
-    content: `
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-      [style*="position: fixed"], .fixed { display: none !important; }
-    `,
+    content: `*, *::before, *::after { animation: none !important; transition: none !important; }`,
   });
   await page.waitForTimeout(1200);
   await page.fill('input[placeholder*="command" i], input[type="text"]', 'GP AAPL');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(1200);
   await state.setup(page);
+
+  await page.addStyleTag({
+    content: `[style*="position: fixed"], .fixed { display: none !important; }`,
+  });
+  await page.waitForTimeout(50);
 
   if (!state.isHover) {
     await page.mouse.move(0, 0);
