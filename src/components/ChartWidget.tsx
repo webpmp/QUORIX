@@ -2207,7 +2207,7 @@ export default function ChartWidget({
           y1={padTop}
           x2={getX(hoverIndex)}
           y2={padTop + adjH}
-          stroke="#ff9900"
+          stroke={CHART_THEME.ui.select}
           strokeWidth="0.8"
           strokeDasharray="2,2"
         />
@@ -2813,7 +2813,7 @@ export default function ChartWidget({
                           data-level-label="HI"
                           x={plotRight + 3}
                           y={hiLabel.labelY + 3}
-                          fill="#00ff00"
+                          fill={CHART_THEME.direction.up}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2849,7 +2849,7 @@ export default function ChartWidget({
                           data-level-label="LO"
                           x={plotRight + 3}
                           y={loLabel.labelY + 3}
-                          fill="#ff4444"
+                          fill={CHART_THEME.direction.down}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2885,7 +2885,7 @@ export default function ChartWidget({
                           data-level-label="PC"
                           x={plotRight + 3}
                           y={pcLabel.labelY + 3}
-                          fill="#3498db"
+                          fill={CHART_THEME.ui.action}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2915,7 +2915,7 @@ export default function ChartWidget({
                         x={offscaleBadge.layout.x + offscaleBadge.layout.width / 2}
                         y={offscaleBadge.layout.y + 9.5}
                         textAnchor="middle"
-                        fill="#3498db"
+                        fill={CHART_THEME.ui.action}
                         fontSize="8"
                         fontFamily="monospace"
                         fontWeight="bold"
@@ -2938,14 +2938,14 @@ export default function ChartWidget({
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbUpper, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1.1"
                   opacity="0.85"
                 />
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbMid, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1"
                   strokeDasharray="3,3"
                   opacity="0.65"
@@ -2953,7 +2953,7 @@ export default function ChartWidget({
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbLower, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1.1"
                   opacity="0.85"
                 />
@@ -2965,7 +2965,7 @@ export default function ChartWidget({
               <path
                 d={generateAreaPath()}
                 fill="url(#grad-chart)"
-                stroke="#00ff00"
+                stroke={CHART_THEME.direction.up}
                 strokeWidth="1.5"
               />
             )}
@@ -2974,7 +2974,7 @@ export default function ChartWidget({
               <path
                 d={generateLinePath()}
                 fill="none"
-                stroke="#00ff00"
+                stroke={CHART_THEME.direction.up}
                 strokeWidth="1.8"
                 strokeLinejoin="round"
               />
@@ -3031,7 +3031,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.sma50, getY)}
                 fill="none"
-                stroke="#eab308"
+                stroke={CHART_THEME.series.sma50}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3040,7 +3040,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.ema20, getY)}
                 fill="none"
-                stroke="#f472b6"
+                stroke={CHART_THEME.series.ema20}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3049,7 +3049,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.ema9, getY)}
                 fill="none"
-                stroke="#38bdf8"
+                stroke={CHART_THEME.series.ema9}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3058,7 +3058,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.vwap, getY)}
                 fill="none"
-                stroke="#2dd4bf"
+                stroke={CHART_THEME.series.vwap}
                 strokeWidth="1.5"
                 strokeDasharray="5,2"
                 opacity="0.9"
@@ -3068,7 +3068,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath(getMA3, getY)}
                 fill="none"
-                stroke="#ff9900"
+                stroke={CHART_THEME.ui.select}
                 strokeWidth="1.5"
                 strokeDasharray="4,2"
                 opacity="0.85"
@@ -3106,7 +3106,7 @@ export default function ChartWidget({
                   cx={getPriceVolX(lastIdx)}
                   cy={getY(anchorPrice)}
                   r="2.5"
-                  fill="#ff9900"
+                  fill={CHART_THEME.ui.select}
                   stroke="#000"
                   strokeWidth="1"
                 >
@@ -3244,7 +3244,7 @@ export default function ChartWidget({
                       y1={pricePaddingTop}
                       x2={splitX}
                       y2={pricePaddingTop + priceAdjHeight}
-                      stroke="#9b59b6"
+                      stroke={CHART_THEME.series.rsi}
                       strokeWidth="1.2"
                       strokeDasharray="3,3"
                       opacity="0.75"
@@ -3257,7 +3257,7 @@ export default function ChartWidget({
                       height={labelHeight}
                       rx="2"
                       fill="rgba(25, 10, 35, 0.92)"
-                      stroke="#9b59b6"
+                      stroke={CHART_THEME.series.rsi}
                       strokeWidth="1"
                     />
                     <text
@@ -3311,13 +3311,13 @@ export default function ChartWidget({
                     y1={pricePaddingTop + priceAdjHeight + 4}
                     x2={tickX}
                     y2={pricePaddingTop + priceAdjHeight + 7}
-                    stroke="#444"
+                    stroke={CHART_THEME.ui.border}
                   />
                   <text
                     x={tickX}
                     y={pricePaddingTop + priceAdjHeight + 17}
                     textAnchor={anchor}
-                    fill="#e4e4e7"
+                    fill={CHART_THEME.ui.axisLabel}
                     fontSize="12"
                     fontFamily="monospace"
                     fontWeight="bold"
@@ -3354,7 +3354,7 @@ export default function ChartWidget({
                   y1={pricePaddingTop}
                   x2={getPriceVolX(hoverIndex)}
                   y2={pricePaddingTop + priceAdjHeight}
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth="0.8"
                   strokeDasharray="2,2"
                 />
@@ -3366,7 +3366,7 @@ export default function ChartWidget({
                       cx={getPriceVolX(hoverIndex)}
                       cy={getY(history[hoverIndex].close)}
                       r="4"
-                      fill="#ff9900"
+                      fill={CHART_THEME.ui.select}
                       stroke="black"
                       strokeWidth="1.5"
                     />
@@ -3783,7 +3783,7 @@ export default function ChartWidget({
                   <path
                     d={generatePriceVolSeriesPath((b) => b.volMa, getVolY)}
                     fill="none"
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth={scaleLineStroke(1.4)}
                     opacity="0.9"
                   />
@@ -3812,7 +3812,7 @@ export default function ChartWidget({
                   y1={volPaddingTop}
                   x2={getPriceVolX(hoverIndex)}
                   y2={volBaselineY}
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth="0.8"
                   strokeDasharray="2,2"
                 />
@@ -4103,7 +4103,7 @@ export default function ChartWidget({
                 <path
                   d={rsiList.map((val, i) => `${i === 0 ? 'M' : 'L'}${getX(i)},${getRsiY(val)}`).join(' ')}
                   fill="none"
-                  stroke="#9b59b6"
+                  stroke={CHART_THEME.series.rsi}
                   strokeWidth={scaleLineStroke(1.5)}
                   strokeLinejoin="round"
                 />
@@ -4132,7 +4132,7 @@ export default function ChartWidget({
                     y1={rsiPaddingTop}
                     x2={getX(hoverIndex)}
                     y2={rsiPaddingTop + rsiAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -4142,7 +4142,7 @@ export default function ChartWidget({
                         cx={getX(hoverIndex)}
                         cy={getRsiY(rsiList[hoverIndex])}
                         r="3"
-                        fill="#ff9900"
+                        fill={CHART_THEME.ui.select}
                         stroke="black"
                         strokeWidth="1"
                       />
@@ -4316,7 +4316,7 @@ export default function ChartWidget({
                 y1={getMacdY(0)}
                 x2={macdPlotRight}
                 y2={getMacdY(0)}
-                stroke="#333"
+                stroke={CHART_THEME.ui.border}
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
@@ -4364,14 +4364,14 @@ export default function ChartWidget({
                   data-macd-line="true"
                   d={generateMacdSeriesPath((b) => b.macd)}
                   fill="none"
-                  stroke="#38bdf8"
+                  stroke={CHART_THEME.series.ema9}
                   strokeWidth={scaleLineStroke(1.4)}
                 />
                 <path
                   data-macd-signal-line="true"
                   d={generateMacdSeriesPath((b) => b.macdSignal)}
                   fill="none"
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth={scaleLineStroke(1.3)}
                 />
               </g>
@@ -4400,7 +4400,7 @@ export default function ChartWidget({
                     y1={macdPadTop}
                     x2={getMacdX(hoverIndex)}
                     y2={macdPadTop + macdAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -4586,13 +4586,13 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.stochK, getStochY)}
                 fill="none"
-                stroke="#22d3ee"
+                stroke={CHART_THEME.series.stochK}
                 strokeWidth={scaleLineStroke(1.4)}
               />
               <path
                 d={generateSeriesPath((b) => b.stochD, getStochY)}
                 fill="none"
-                stroke="#f97316"
+                stroke={CHART_THEME.series.stochD}
                 strokeWidth={scaleLineStroke(1.2)}
                 strokeDasharray="3,2"
               />
@@ -4664,7 +4664,7 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.cci, getCciY)}
                 fill="none"
-                stroke="#a3e635"
+                stroke={CHART_THEME.series.cci}
                 strokeWidth={scaleLineStroke(1.4)}
               />
               {renderPanelHoverStripes('cci')}
@@ -4732,14 +4732,14 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.plusDi, getAdxY)}
                 fill="none"
-                stroke="#00ff00"
+                stroke={CHART_THEME.direction.up}
                 strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
               <path
                 d={generateSeriesPath((b) => b.minusDi, getAdxY)}
                 fill="none"
-                stroke="#ff4444"
+                stroke={CHART_THEME.direction.down}
                 strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
@@ -4852,7 +4852,7 @@ export default function ChartWidget({
                   data-atr-line="true"
                   d={generateSeriesPath((b) => b.atr, getAtrY)}
                   fill="none"
-                  stroke="#f59e0b"
+                  stroke={CHART_THEME.series.atr}
                   strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
@@ -4881,7 +4881,7 @@ export default function ChartWidget({
                     y1={atrPadTop}
                     x2={getX(hoverIndex)}
                     y2={atrPadTop + atrAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -5015,7 +5015,7 @@ export default function ChartWidget({
                   y1={getObvY(0)}
                   x2={width - paddingRight}
                   y2={getObvY(0)}
-                  stroke="#333"
+                  stroke={CHART_THEME.ui.border}
                   strokeWidth="1"
                   strokeDasharray="2,2"
                 />
@@ -5055,7 +5055,7 @@ export default function ChartWidget({
                   data-obv-line="true"
                   d={generateSeriesPath((b) => b.obv, getObvY)}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke={CHART_THEME.series.obv}
                   strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
@@ -5084,7 +5084,7 @@ export default function ChartWidget({
                     y1={obvPadTop}
                     x2={getX(hoverIndex)}
                     y2={obvPadTop + obvAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -5192,7 +5192,7 @@ export default function ChartWidget({
                 y1={getRocY(0)}
                 x2={width - paddingRight}
                 y2={getRocY(0)}
-                stroke="#333"
+                stroke={CHART_THEME.ui.border}
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
@@ -5213,7 +5213,7 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.roc, getRocY)}
                 fill="none"
-                stroke="#ec4899"
+                stroke={CHART_THEME.series.roc}
                 strokeWidth={scaleLineStroke(1.5)}
               />
               {renderPanelHoverStripes('roc')}
