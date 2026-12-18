@@ -11,6 +11,7 @@ import {
   formatClockTime,
   getTimeZoneAbbreviation,
 } from '../utils/xAxisTicks';
+import { computeCappedVolumeMax } from '../utils/volumeScale';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -1491,6 +1492,7 @@ export default function ChartWidget({
   const labelStep = computeAdaptiveLabelStep(visibleBarCountForLabels, adjWidth, minLabelGapPx);
   const priceVolMaxLabels = maxLabels;
   const priceVolLabelStep = labelStep;
+  const lastIdx = history.length - 1;
   const visibleStartForLabels = clampedXForLabels ? clampedXForLabels.start : 0;
   const visibleEndForLabels = clampedXForLabels ? clampedXForLabels.end : Math.max(0, history.length - 1);
   const visibleBarsForLabels = history.slice(visibleStartForLabels, visibleEndForLabels + 1);
@@ -1845,7 +1847,9 @@ export default function ChartWidget({
     ? history.map((h) => h.volMa).filter((v): v is number => typeof v === 'number' && !isNaN(v))
     : [];
   const peakRenderedVolume = Math.max(...volSeries, ...volMaSeries, 0);
-  const autoMaxVolume = Math.max(peakRenderedVolume, 1);
+  const visibleVolSeries = volSeries.slice(visibleStartForLabels, visibleEndForLabels + 1);
+  const { maxVolume: cappedVolMax } = computeCappedVolumeMax(visibleVolSeries);
+  const autoMaxVolume = Math.max(cappedVolMax, 1);
   const sortedPositiveVols = volSeries.filter((v) => v > 0).sort((a, b) => a - b);
   const lowPositiveVolume =
     sortedPositiveVols.length > 0
@@ -3733,22 +3737,44 @@ export default function ChartWidget({
                     typeof h?.volume === 'number' && Number.isFinite(h.volume)
                       ? Math.max(0, h.volume)
                       : 0;
-                  const rawBarY = getVolY(safeVol);
+                  const isAboveCap = safeVol > visibleMaxVolume;
+                  const rawBarY = getVolY(Math.min(safeVol, visibleMaxVolume));
                   const rawBarH = Math.max(0, volBaselineY - rawBarY);
                   const barH = safeVol > 0 ? Math.max(2, rawBarH) : 1;
                   const barY = volBaselineY - barH;
                   const isGreen = (h?.close ?? 0) >= (h?.open ?? 0);
+                  const barStroke = isGreen ? '#00ff00' : '#ff4444';
                   return (
-                    <rect
-                      key={`vol-bar-${i}`}
-                      x={barX}
-                      y={barY}
-                      width={priceVolBarWidth}
-                      height={barH}
-                      fill={isGreen ? `rgba(0, 255, 0, ${volFillAlpha})` : `rgba(255, 68, 68, ${volFillAlpha})`}
-                      stroke={isGreen ? '#00ff00' : '#ff4444'}
-                      strokeWidth={volStrokeWidth}
-                    />
+                    <g key={`vol-bar-${i}`}>
+                      <rect
+                        x={barX}
+                        y={barY}
+                        width={priceVolBarWidth}
+                        height={barH}
+                        fill={isGreen ? `rgba(0, 255, 0, ${volFillAlpha})` : `rgba(255, 68, 68, ${volFillAlpha})`}
+                        stroke={barStroke}
+                        strokeWidth={volStrokeWidth}
+                      />
+                      {isAboveCap && barH >= 8 && (
+                        <>
+                          <rect
+                            x={barX}
+                            y={barY + 3}
+                            width={priceVolBarWidth}
+                            height={2}
+                            fill="#09090b"
+                          />
+                          <line
+                            x1={barX}
+                            y1={barY + 4}
+                            x2={barX + priceVolBarWidth}
+                            y2={barY + 2}
+                            stroke={barStroke}
+                            strokeWidth={1}
+                          />
+                        </>
+                      )}
+                    </g>
                   );
                 })}
 
