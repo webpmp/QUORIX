@@ -74,7 +74,7 @@ export const CHART_THEME: ChartTheme = {
     vwap: '#2dd4bf',
     bb: '#60a5fa',
     psar: '#fbbf24',
-    rsi: '#e879f9',
+    rsi: '#9b59b6',
     macdLine: '#38bdf8',
     macdSignal: '#ff9900',
     macdHistUp: '#00ff00',
@@ -97,7 +97,30 @@ export const CHART_THEME: ChartTheme = {
   pattern: {
     bullish: '#22c55e',
     bearish: '#ef4444',
-    neutral: '#9b59b6',
+    neutral: '#e879f9',
     trendline: '#d2b4de',
   },
 };
+
+/**
+ * Converts a 3-digit or 6-digit hex color to an rgba() string with the given alpha.
+ */
+export function withAlpha(color: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, Number.isFinite(alpha) ? alpha : 1));
+  const hex = color.trim().replace(/^#/, '');
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hex.length === 3) {
+    r = parseInt(hex[0] + hex[0], 16);
+    g = parseInt(hex[1] + hex[1], 16);
+    b = parseInt(hex[2] + hex[2], 16);
+  } else if (hex.length === 6) {
+    r = parseInt(hex.slice(0, 2), 16);
+    g = parseInt(hex.slice(2, 4), 16);
+    b = parseInt(hex.slice(4, 6), 16);
+  } else {
+    return color;
+  }
+  return `rgba(${r}, ${g}, ${b}, ${clamped})`;
+}

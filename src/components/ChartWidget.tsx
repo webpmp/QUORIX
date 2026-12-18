@@ -2575,9 +2575,9 @@ export default function ChartWidget({
                   key={int}
                   type="button"
                   onClick={() => setInterval(int)}
-                  className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-all cursor-pointer border-r border-[#3a3a3a] last:border-0 ${
+                  className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-all cursor-pointer border-r border-[#3a3a3a] last:border-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80 ${
                     interval === int
-                      ? 'bg-[#00ff00] text-black font-extrabold'
+                      ? 'bg-chart-select text-black font-extrabold'
                       : 'text-zinc-300 hover:text-white hover:bg-zinc-900'
                   }`}
                   title={
@@ -2611,8 +2611,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('candle')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'candle' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80 ${
+                  chartType === 'candle' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 CANDLES
@@ -2620,8 +2620,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('line')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'line' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80 ${
+                  chartType === 'line' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 LINE
@@ -2629,8 +2629,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('area')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'area' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80 ${
+                  chartType === 'area' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 AREA
@@ -2640,7 +2640,7 @@ export default function ChartWidget({
             <button
               type="button"
               onClick={() => setIsStudiesModalOpen(true)}
-              className="px-3 py-1 rounded border border-[#3498db] bg-[#0a1931]/60 hover:bg-[#3498db] text-[#3498db] hover:text-black text-xs sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1 rounded border border-chart-action bg-[#0a1931]/60 hover:bg-chart-action text-chart-action hover:text-black text-xs sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-white/80"
               title="Choose overlays, momentum oscillators, and volatility studies"
             >
               STUDIES ({activeStudies.length})

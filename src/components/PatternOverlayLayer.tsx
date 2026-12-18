@@ -1,4 +1,5 @@
 import React from 'react';
+import { CHART_THEME } from './chart/chartTheme';
 import {
   getPatternAnchorDisplayIndex,
   getPatternPlacementSide,
@@ -402,7 +403,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     <g className="gp-patterns-overlay pointer-events-none select-none">
       {mappedPatterns.map((item) => {
         const { pattern, displayStartIndex, displayEndIndex, displayKeyPoints, displayLines } = item;
-        const color = '#e879f9';
+        const color = CHART_THEME.pattern.neutral;
         const placement = labelPlacements.get(getPlacementKey(pattern));
         const isBullish = pattern.sentiment === 'bullish';
         const isBearish = pattern.sentiment === 'bearish';

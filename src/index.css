@@ -16,6 +16,10 @@
   --color-border-divider: #2e2e2e;  /* Row dividers, section separators */
   --color-prm-border: #3a3a3a;
   --color-prm-divider: #2e2e2e;
+
+  /* Chart Accent Tokens (must stay in sync with src/components/chart/chartTheme.ts) */
+  --color-chart-select: #ff9900;
+  --color-chart-action: #3498db;
 }
 
 /* Custom terminal scanline aesthetics */
