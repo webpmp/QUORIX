@@ -12,6 +12,7 @@ import {
   getTimeZoneAbbreviation,
 } from '../utils/xAxisTicks';
 import { computeCappedVolumeMax } from '../utils/volumeScale';
+import { CHART_THEME } from './chart/chartTheme';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -2705,7 +2706,7 @@ export default function ChartWidget({
                     y1={hVal}
                     x2={width - paddingRight}
                     y2={hVal}
-                    stroke="#222"
+                    stroke={CHART_THEME.ui.grid}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -2713,7 +2714,7 @@ export default function ChartWidget({
                     x={paddingLeft - 12}
                     y={hVal + 3}
                     textAnchor="end"
-                    fill={isYAxisHovered || isYAxisDragging ? '#ff9900' : '#e4e4e7'}
+                    fill={isYAxisHovered || isYAxisDragging ? CHART_THEME.ui.select : CHART_THEME.ui.axisLabel}
                     fontSize="9.5"
                     fontFamily="monospace"
                     fontWeight="bold"
@@ -3645,7 +3646,7 @@ export default function ChartWidget({
                     y1={yVal}
                     x2={width - paddingRight}
                     y2={yVal}
-                    stroke="#222"
+                    stroke={CHART_THEME.ui.grid}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -3743,7 +3744,7 @@ export default function ChartWidget({
                   const barH = safeVol > 0 ? Math.max(2, rawBarH) : 1;
                   const barY = volBaselineY - barH;
                   const isGreen = (h?.close ?? 0) >= (h?.open ?? 0);
-                  const barStroke = isGreen ? '#00ff00' : '#ff4444';
+                  const barStroke = isGreen ? CHART_THEME.direction.up : CHART_THEME.direction.down;
                   return (
                     <g key={`vol-bar-${i}`}>
                       <rect
@@ -3762,7 +3763,7 @@ export default function ChartWidget({
                             y={barY + 3}
                             width={priceVolBarWidth}
                             height={2}
-                            fill="#09090b"
+                            fill={CHART_THEME.ui.panelBg}
                           />
                           <line
                             x1={barX}
