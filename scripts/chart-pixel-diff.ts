@@ -124,7 +124,14 @@ const STATES: StateSpec[] = [
 ];
 
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.addStyleTag({
+    content: `
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+      [style*="position: fixed"], .fixed { display: none !important; }
+    `,
+  });
   await page.waitForTimeout(1200);
   await page.fill('input[placeholder*="command" i], input[type="text"]', 'GP AAPL');
   await page.keyboard.press('Enter');
@@ -144,12 +151,16 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
     );
   }
 
+  const panelNames: string[] = [];
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   for (let i = 0; i < panelCount; i += 1) {
-    const b = await panels.nth(i).boundingBox();
+    const el = panels.nth(i);
+    const name = (await el.getAttribute('data-chart-panel')) ?? '';
+    panelNames.push(name);
+    const b = await el.boundingBox();
     if (!b) continue;
     minX = Math.min(minX, b.x);
     minY = Math.min(minY, b.y);
@@ -161,7 +172,7 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   if (width <= 0 || height <= 0) {
     throw new Error(`Invalid chart panel stack bounds for ${state.id}`);
   }
-  console.log(`  [${state.id}] panels=${panelCount}, size=${width}x${height}`);
+  console.log(`  [${state.id}] panels=${panelCount} [${panelNames.join(',')}], size=${width}x${height}`);
   await page.screenshot({
     path: outPath,
     clip: { x: minX, y: minY, width, height },
@@ -180,9 +191,9 @@ async function main() {
 
   const browser = await chromium.launch();
   const basePage = baselineUrl
-    ? await browser.newPage({ viewport: { width: 1440, height: 1500 } })
+    ? await browser.newPage({ viewport: { width: 1440, height: 2400 } })
     : null;
-  const currPage = await browser.newPage({ viewport: { width: 1440, height: 1500 } });
+  const currPage = await browser.newPage({ viewport: { width: 1440, height: 2400 } });
 
   for (const state of STATES) {
     const dir = path.join(outRoot, state.id);
