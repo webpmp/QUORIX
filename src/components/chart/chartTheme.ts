@@ -13,6 +13,7 @@ export interface ChartTheme {
     panelBg: string;
     grid: string;
     axisLabel: string;
+    axisTick: string;
   };
   series: {
     ma3: string;
@@ -65,6 +66,7 @@ export const CHART_THEME: ChartTheme = {
     panelBg: '#09090b',
     grid: '#222',
     axisLabel: '#e4e4e7',
+    axisTick: '#444',
   },
   series: {
     ma3: '#ff9900',

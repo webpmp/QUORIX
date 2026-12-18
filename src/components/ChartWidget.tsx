@@ -3311,7 +3311,7 @@ export default function ChartWidget({
                     y1={pricePaddingTop + priceAdjHeight + 4}
                     x2={tickX}
                     y2={pricePaddingTop + priceAdjHeight + 7}
-                    stroke={CHART_THEME.ui.border}
+                    stroke={CHART_THEME.ui.axisTick}
                   />
                   <text
                     x={tickX}
