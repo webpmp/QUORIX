@@ -6,6 +6,12 @@ import { getPlotClipRect } from '../utils/plotClip';
 import { pickIdleVolumeBar } from '../utils/volumeReadout';
 import { niceTicks, getNiceTickStep } from '../utils/axisTicks';
 import {
+  CHART_DISPLAY_TZ,
+  computeTimeAxisTicks,
+  formatClockTime,
+  getTimeZoneAbbreviation,
+} from '../utils/xAxisTicks';
+import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
   loadPatternSettings,
@@ -667,12 +673,23 @@ export default function ChartWidget({
     if (typeof bar.timestamp !== 'number') return bar.date;
     const d = new Date(bar.timestamp * 1000);
     if (['5m', '15m', '30m', '1h', '1D', '1W'].includes(interval)) {
-      const hm = d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
+      const hm = formatClockTime(bar.timestamp, CHART_DISPLAY_TZ);
+      const tzSuffix =
+        mode === 'crosshair'
+          ? (() => {
+              const abbr = getTimeZoneAbbreviation(bar.timestamp, CHART_DISPLAY_TZ);
+              return abbr ? ` ${abbr}` : '';
+            })()
+          : '';
       if (includeDateForIntraday || interval === '1W') {
-        const md = d.toLocaleDateString([], { month: 'numeric', day: 'numeric' });
-        return `${md} ${hm}`;
+        const md = d.toLocaleDateString([], {
+          timeZone: CHART_DISPLAY_TZ,
+          month: 'numeric',
+          day: 'numeric',
+        });
+        return `${md} ${hm}${tzSuffix}`;
       }
-      return hm;
+      return `${hm}${tzSuffix}`;
     }
     if (isLongDailyInterval) {
       const monthShort = d.toLocaleDateString('en-US', { month: 'short' });
@@ -1474,7 +1491,18 @@ export default function ChartWidget({
   const labelStep = computeAdaptiveLabelStep(visibleBarCountForLabels, adjWidth, minLabelGapPx);
   const priceVolMaxLabels = maxLabels;
   const priceVolLabelStep = labelStep;
-  const lastIdx = history.length - 1;
+  const visibleStartForLabels = clampedXForLabels ? clampedXForLabels.start : 0;
+  const visibleEndForLabels = clampedXForLabels ? clampedXForLabels.end : Math.max(0, history.length - 1);
+  const visibleBarsForLabels = history.slice(visibleStartForLabels, visibleEndForLabels + 1);
+  const timeAxisTicks = computeTimeAxisTicks({
+    bars: visibleBarsForLabels,
+    interval,
+    plotWidthPx: adjWidth,
+    minLabelGapPx,
+  }).map((t) => ({
+    index: visibleStartForLabels + t.index,
+    label: t.label,
+  }));
 
   const formatAxisSigned = (val: number) => {
     if (Math.abs(val) >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(1)}B`;
@@ -3260,46 +3288,39 @@ export default function ChartWidget({
             </g>
 
             {/* Vertical Time Axis ticks */}
-            {history.map((h, i) => {
-              const tickX = getPriceVolX(i);
-              if (tickX < plotLeft || tickX > plotLeft + adjWidth) {
+            {timeAxisTicks.map((tick) => {
+              const tickX = getPriceVolX(tick.index);
+              if (tickX < plotLeft - 4 || tickX > plotLeft + adjWidth + 4) {
                 return null;
               }
-              const showTick =
-                i === lastIdx ||
-                (i % priceVolLabelStep === 0 &&
-                  getPriceVolX(lastIdx) - tickX >= minLabelGapPx * 0.78);
-              if (showTick) {
-                const anchor =
-                  tickX < plotLeft + 28
-                    ? 'start'
-                    : tickX > plotLeft + adjWidth - 28
-                      ? 'end'
-                      : 'middle';
-                return (
-                  <g key={`text-${i}`}>
-                    <line
-                      x1={tickX}
-                      y1={pricePaddingTop + priceAdjHeight + 4}
-                      x2={tickX}
-                      y2={pricePaddingTop + priceAdjHeight + 7}
-                      stroke="#444"
-                    />
-                    <text
-                      x={tickX}
-                      y={pricePaddingTop + priceAdjHeight + 17}
-                      textAnchor={anchor}
-                      fill="#e4e4e7"
-                      fontSize="12"
-                      fontFamily="monospace"
-                      fontWeight="bold"
-                    >
-                      {formatBarLabel(h)}
-                    </text>
-                  </g>
-                );
-              }
-              return null;
+              const anchor =
+                tickX < plotLeft + 28
+                  ? 'start'
+                  : tickX > plotLeft + adjWidth - 28
+                    ? 'end'
+                    : 'middle';
+              return (
+                <g key={`text-${tick.index}`}>
+                  <line
+                    x1={tickX}
+                    y1={pricePaddingTop + priceAdjHeight + 4}
+                    x2={tickX}
+                    y2={pricePaddingTop + priceAdjHeight + 7}
+                    stroke="#444"
+                  />
+                  <text
+                    x={tickX}
+                    y={pricePaddingTop + priceAdjHeight + 17}
+                    textAnchor={anchor}
+                    fill="#e4e4e7"
+                    fontSize="12"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                  >
+                    {tick.label}
+                  </text>
+                </g>
+              );
             })}
 
             {/* Interactive hover detection & vertical pan stripes */}
