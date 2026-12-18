@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Page } from 'playwright';
-import pixelmatch from 'pixelmatch';
-import { PNG } from 'pngjs';
+import { comparePngBuffers } from './lib/pixelDiff';
 
 function parseArg(name: string, fallback: string): string {
   const prefix = `--${name}=`;
@@ -91,22 +90,6 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   });
 }
 
-function maskPng(png: PNG) {
-  const { width, height, data } = png;
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      // Mask top 36px (live header numbers) and last 40px of plot width (live last bar)
-      if (y < 36 || x >= width - 40) {
-        const idx = (y * width + x) * 4;
-        data[idx] = 0;
-        data[idx + 1] = 0;
-        data[idx + 2] = 0;
-        data[idx + 3] = 255;
-      }
-    }
-  }
-}
-
 async function main() {
   const baselineUrl = parseArg('baseline', 'http://localhost:3001');
   const currentUrl = parseArg('current', 'http://localhost:3000');
@@ -129,16 +112,13 @@ async function main() {
       captureChartBox(currPage, currentUrl, state, currPath),
     ]);
 
-    const img1 = PNG.sync.read(fs.readFileSync(basePath));
-    const img2 = PNG.sync.read(fs.readFileSync(currPath));
-    const w = Math.min(img1.width, img2.width);
-    const h = Math.min(img1.height, img2.height);
-    maskPng(img1);
-    maskPng(img2);
-    const diff = new PNG({ width: w, height: h });
-    const numDiff = pixelmatch(img1.data, img2.data, diff.data, w, h, { threshold: 0.1 });
-    fs.writeFileSync(diffPath, PNG.sync.write(diff));
-    console.log(`${state.id}: ${numDiff} differing pixels`);
+    const { diffCount, diffPngBuffer } = comparePngBuffers(
+      fs.readFileSync(basePath),
+      fs.readFileSync(currPath),
+      { mask: true },
+    );
+    fs.writeFileSync(diffPath, diffPngBuffer);
+    console.log(`${state.id}: ${diffCount} differing pixels`);
   }
 
   await browser.close();
