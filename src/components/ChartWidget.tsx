@@ -3468,9 +3468,17 @@ export default function ChartWidget({
               ref={priceHeaderYScaleRef}
               className="relative z-10 pointer-events-auto flex items-center justify-end gap-2 shrink-0 min-w-[148px]"
             >
-              <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
-                X: {(history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1).toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
-              </span>
+              {(() => {
+                const xZoomFactor =
+                  history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1;
+                const showZoomReadout =
+                  shouldShowYScaleIndicator(xZoomFactor) || isPriceYScaleVisible;
+                return showZoomReadout ? (
+                  <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
+                    X: {xZoomFactor.toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
+                  </span>
+                ) : null;
+              })()}
               <button
                 type="button"
                 onClick={() => resetChartPanel('price')}
