@@ -3,6 +3,7 @@ import { StockData } from '../types';
 import { Info, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { getPlotClipRect } from '../utils/plotClip';
+import { pickIdleVolumeBar } from '../utils/volumeReadout';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -3795,19 +3796,30 @@ export default function ChartWidget({
               </defs>
             </svg>
             <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                <span className="text-zinc-300 tabular-nums">
-                  VOLUME:{' '}
-                  {typeof hoveredData.volume === 'number' && Number.isFinite(hoveredData.volume)
-                    ? formatAxisVolume(hoveredData.volume)
-                    : '--'}
-                </span>
-                {showVolMaStudy && (
-                  <span className="text-[#ff9900] tabular-nums">
-                    MA(20): {typeof hoveredData.volMa === 'number' ? formatAxisVolume(hoveredData.volMa) : '--'}
-                  </span>
-                )}
-              </div>
+              {(() => {
+                const volumeReadoutBar =
+                  hoverIndex !== null ? hoveredData : pickIdleVolumeBar(history);
+                return (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <span className="text-zinc-300 tabular-nums">
+                      VOLUME:{' '}
+                      {volumeReadoutBar &&
+                      typeof volumeReadoutBar.volume === 'number' &&
+                      Number.isFinite(volumeReadoutBar.volume)
+                        ? formatAxisVolume(volumeReadoutBar.volume)
+                        : '--'}
+                    </span>
+                    {showVolMaStudy && (
+                      <span className="text-[#ff9900] tabular-nums">
+                        MA(20):{' '}
+                        {volumeReadoutBar && typeof volumeReadoutBar.volMa === 'number'
+                          ? formatAxisVolume(volumeReadoutBar.volMa)
+                          : '--'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex items-center gap-2 shrink-0 self-start">
                 {shouldShowYScaleIndicator(volYZoomFactor) && (
                   <span className="text-[#ff9900] font-bold tabular-nums">
