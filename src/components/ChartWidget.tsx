@@ -2,6 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent 
 import { StockData } from '../types';
 import { Info, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import { getPlotClipRect } from '../utils/plotClip';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -3369,10 +3370,12 @@ export default function ChartWidget({
             <defs>
               <clipPath id="gp-price-plot-clip">
                 <rect
-                  x={priceVolPaddingLeft - 8}
-                  y={pricePaddingTop - 3}
-                  width={priceVolAdjWidth + 16}
-                  height={priceAdjHeight + 6}
+                  {...getPlotClipRect({
+                    plotLeft: priceVolPaddingLeft,
+                    plotWidth: priceVolAdjWidth,
+                    top: pricePaddingTop - 3,
+                    height: priceAdjHeight + 6,
+                  })}
                 />
               </clipPath>
               <linearGradient id="grad-chart" x1="0" y1="0" x2="0" y2="1">
@@ -3781,10 +3784,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-vol-plot-clip">
                   <rect
-                    x={priceVolPaddingLeft - 8}
-                    y={volPaddingTop - 1}
-                    width={priceVolAdjWidth + 16}
-                    height={volPlotHeight + 2}
+                    {...getPlotClipRect({
+                      plotLeft: priceVolPaddingLeft,
+                      plotWidth: priceVolAdjWidth,
+                      top: volPaddingTop - 1,
+                      height: volPlotHeight + 2,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4101,10 +4106,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-rsi-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={rsiPaddingTop - 3}
-                    width={adjWidth + 16}
-                    height={rsiAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: rsiPaddingTop - 3,
+                      height: rsiAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4368,10 +4375,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-macd-plot-clip">
                   <rect
-                    x={macdPlotLeft}
-                    y={macdPadTop - 3}
-                    width={adjWidth}
-                    height={macdAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft: macdPlotLeft,
+                      plotWidth: adjWidth,
+                      top: macdPadTop - 3,
+                      height: macdAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4847,10 +4856,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-atr-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={atrPadTop - 3}
-                    width={adjWidth + 16}
-                    height={atrAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: atrPadTop - 3,
+                      height: atrAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -5048,10 +5059,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-obv-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={obvPadTop - 3}
-                    width={adjWidth + 16}
-                    height={obvAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: obvPadTop - 3,
+                      height: obvAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
