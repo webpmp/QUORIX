@@ -70,6 +70,45 @@ const STATES: StateSpec[] = [
       await page.waitForTimeout(1000);
     },
   },
+  {
+    id: 'all-studies',
+    setup: async (page) => {
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      await page.getByRole('button', { name: /STUDIES/i }).click();
+      await page.waitForTimeout(300);
+      const studyNames = ['9EMA', '20EMA', '50SMA', 'VWAP', 'BB', 'PSAR', 'PATTERNS', 'MACD', 'STOCH', 'ATR', 'OBV', 'CCI', 'ADX', 'ROC'];
+      for (const name of studyNames) {
+        const btn = page.locator('button', { hasText: name }).first();
+        if (await btn.count() > 0) {
+          await btn.click();
+        }
+      }
+      await page.waitForTimeout(200);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(1000);
+    },
+  },
+  {
+    id: 'hover',
+    setup: async (page) => {
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      const priceSvg = page.locator('svg').filter({ hasText: /\.\d{2}/ }).first();
+      const box = await priceSvg.boundingBox();
+      if (box) {
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+        await page.waitForTimeout(300);
+      }
+    },
+  },
+  {
+    id: 'intraday',
+    setup: async (page) => {
+      await page.getByRole('button', { name: '1D', exact: true }).click();
+      await page.waitForTimeout(1000);
+    },
+  },
 ];
 
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
@@ -91,31 +130,49 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
 }
 
 async function main() {
-  const baselineUrl = parseArg('baseline', 'http://localhost:3001');
+  const baselineUrl = parseArg('baseline', '');
+  const baselineDir = parseArg('baseline-dir', 'docs/chart-polish/phase2/baseline');
   const currentUrl = parseArg('current', 'http://localhost:3000');
+  const saveBaseline = process.argv.includes('--save-baseline');
+  const noMask = process.argv.includes('--no-mask');
   const outRoot = path.resolve('docs/chart-polish/phase2/diff');
   fs.mkdirSync(outRoot, { recursive: true });
+  fs.mkdirSync(path.resolve(baselineDir), { recursive: true });
 
   const browser = await chromium.launch();
-  const basePage = await browser.newPage({ viewport: { width: 1440, height: 1500 } });
+  const basePage = baselineUrl
+    ? await browser.newPage({ viewport: { width: 1440, height: 1500 } })
+    : null;
   const currPage = await browser.newPage({ viewport: { width: 1440, height: 1500 } });
 
   for (const state of STATES) {
     const dir = path.join(outRoot, state.id);
     fs.mkdirSync(dir, { recursive: true });
+    const storedBasePath = path.join(path.resolve(baselineDir), `${state.id}.png`);
     const basePath = path.join(dir, 'baseline.png');
     const currPath = path.join(dir, 'current.png');
     const diffPath = path.join(dir, 'diff.png');
 
-    await Promise.all([
-      captureChartBox(basePage, baselineUrl, state, basePath),
-      captureChartBox(currPage, currentUrl, state, currPath),
-    ]);
+    if (saveBaseline && basePage && baselineUrl) {
+      await captureChartBox(basePage, baselineUrl, state, storedBasePath);
+      console.log(`saved baseline: ${storedBasePath}`);
+      continue;
+    }
+
+    if (basePage && baselineUrl) {
+      await Promise.all([
+        captureChartBox(basePage, baselineUrl, state, basePath),
+        captureChartBox(currPage, currentUrl, state, currPath),
+      ]);
+    } else {
+      fs.copyFileSync(storedBasePath, basePath);
+      await captureChartBox(currPage, currentUrl, state, currPath);
+    }
 
     const { diffCount, diffPngBuffer } = comparePngBuffers(
       fs.readFileSync(basePath),
       fs.readFileSync(currPath),
-      { mask: true },
+      { mask: !noMask },
     );
     fs.writeFileSync(diffPath, diffPngBuffer);
     console.log(`${state.id}: ${diffCount} differing pixels`);
