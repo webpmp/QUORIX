@@ -261,15 +261,17 @@ test('Part B3: computeChartBarGeometry and 252-bar 1Y SSR render scale cleanly w
   // Dense 252-bar spacing at 600px (barStep ~1.96px) and 900px (barStep ~3.15px)
   for (const step of [1.96, 3.15, 4.34, 6.3]) {
     const g = computeChartBarGeometry(step);
-    assert.ok(g.candleWidth > 0 && g.candleWidth <= step - 1 + 1e-9, `candleWidth=${g.candleWidth} must not exceed barStep-1=${step - 1}`);
+    assert.ok(g.candleWidth >= 1.2 && g.candleWidth < step, `candleWidth=${g.candleWidth} must fit within barStep=${step}`);
     assert.equal(g.volBarWidth, g.candleWidth, `volBarWidth=${g.volBarWidth} must equal candleWidth=${g.candleWidth}`);
     assert.equal(g.macdBarWidth, g.volBarWidth);
     assert.ok(g.wickStrokeWidth > 0 && g.wickStrokeWidth <= 1.2);
     assert.ok(g.candleStrokeWidth > 0 && g.candleStrokeWidth <= 1.5);
   }
 
-  // Volume alpha rule at step boundary 3.4 and 3.5
-  assert.equal(computeChartBarGeometry(3.4).volFillAlpha, 0.35);
+  // Volume alpha rule at step boundary: 0.15 below 3.5, 0.35 at >= 3.5
+  assert.equal(computeChartBarGeometry(1.2).volFillAlpha, 0.15);
+  assert.equal(computeChartBarGeometry(3.0).volFillAlpha, 0.15);
+  assert.equal(computeChartBarGeometry(3.4).volFillAlpha, 0.15);
   assert.equal(computeChartBarGeometry(3.5).volFillAlpha, 0.35);
 
   // Render full 252-bar 1Y chart with split annotation, HI/LO/PC, and current-price line

@@ -418,15 +418,33 @@ async function main() {
       await captureChartBox(currPage, currentUrl, state, currPath);
     }
 
+    const baseBuf = fs.readFileSync(basePath);
+    const currBuf = fs.readFileSync(currPath);
+    const { PNG } = await import('pngjs');
+    const baseImg = PNG.sync.read(baseBuf);
+    const currImg = PNG.sync.read(currBuf);
+    if (baseImg.width !== currImg.width || baseImg.height !== currImg.height) {
+      throw new Error(
+        `[${state}] PNG dimension mismatch: baseline=${baseImg.width}x${baseImg.height} vs current=${currImg.width}x${currImg.height}`
+      );
+    }
+
     const { diffCount, diffPngBuffer } = comparePngBuffers(
-      fs.readFileSync(basePath),
-      fs.readFileSync(currPath),
+      baseBuf,
+      currBuf,
       { mask: !noMask },
     );
     fs.writeFileSync(diffPath, diffPngBuffer);
 
+    const manifestPath = path.join(outRoot, 'manifest.json');
+    const manifest = fs.existsSync(manifestPath)
+      ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+      : { generatedAt: new Date().toISOString(), baselineHead: baselineUrl || 'stored-baseline', currentHead: headSha, states: {} };
+    manifest.generatedAt = new Date().toISOString();
+    manifest.states[state] = { capturedAt: new Date().toISOString(), width: currImg.width, height: currImg.height };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+
     // Compute bounding box & per-panel y-band counts
-    const { PNG } = await import('pngjs');
     const diffImg = PNG.sync.read(diffPngBuffer);
     const yBands: Array<[string, number, number]> = [
       ['price', 0, 278],

@@ -36,6 +36,13 @@ async function main() {
   const outDir = path.resolve('docs/chart-polish/phase3', stage);
   fs.mkdirSync(outDir, { recursive: true });
 
+  const manifestPath = path.join(afterDir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(`Missing manifest.json at ${manifestPath}; run chart:diff first`);
+  }
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const manifestTime = new Date(manifest.generatedAt).getTime();
+
   const states = fs
     .readdirSync(afterDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && d.name !== 'regions')
@@ -48,12 +55,18 @@ async function main() {
       console.log(`${state}: skipped (missing baseline.png or current.png)`);
       continue;
     }
+    const bStat = fs.statSync(beforePath);
+    const aStat = fs.statSync(afterPath);
+    if (bStat.mtimeMs < manifestTime - 60000 || aStat.mtimeMs < manifestTime - 60000) {
+      throw new Error(`${state}: PNGs are older than manifest (${manifest.generatedAt})`);
+    }
     const bBuf = fs.readFileSync(beforePath);
     const aBuf = fs.readFileSync(afterPath);
     const { diffCount } = comparePngBuffers(bBuf, aBuf, { mask: true });
     const stitched = stitchSideBySide(bBuf, aBuf, 8);
-    fs.writeFileSync(path.join(outDir, `${state}-before-after.png`), stitched);
-    console.log(`${state}: ${diffCount} differing pixels -> ${stage}/${state}-before-after.png`);
+    const outPath = path.join(outDir, `${state}-before-after.png`);
+    fs.writeFileSync(outPath, stitched);
+    console.log(`${state}: ${diffCount} differing pixels -> ${stage}/${state}-before-after.png (captured ${aStat.mtime.toISOString()})`);
   }
 }
 
