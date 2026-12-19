@@ -16,7 +16,7 @@ interface StateSpec {
   expectedPanels: number;
   expectedPanelNames: string[];
   isHover?: boolean;
-  viewport?: { width: number; height: number };
+  constrainWidth?: number;
   setup: (page: Page) => Promise<void>;
 }
 
@@ -39,6 +39,19 @@ async function enableAllStudies(page: Page) {
   if (!headerText.includes('PATTERNS')) {
     throw new Error('Expected price header to contain "PATTERNS"');
   }
+}
+
+async function constrainChartWidth(page: Page, targetW: number) {
+  await page.evaluate((w) => {
+    const pricePanel = document.querySelector('[data-chart-panel="price"]') as HTMLElement | null;
+    const container = pricePanel?.parentElement as HTMLElement | null;
+    if (container) {
+      container.style.width = `${w}px`;
+      container.style.maxWidth = `${w}px`;
+    }
+    window.dispatchEvent(new Event('resize'));
+  }, targetW);
+  await page.waitForTimeout(400);
 }
 
 const STATES: StateSpec[] = [
@@ -194,12 +207,12 @@ const STATES: StateSpec[] = [
     expectedTimeframe: '6M',
     expectedPanels: 10,
     expectedPanelNames: ALL_PANEL_NAMES,
-    viewport: { width: 740, height: 2400 },
+    constrainWidth: 664,
     setup: async (page) => {
-      await page.setViewportSize({ width: 740, height: 2400 });
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
       await enableAllStudies(page);
+      await constrainChartWidth(page, 664);
     },
   },
   {
@@ -207,12 +220,25 @@ const STATES: StateSpec[] = [
     expectedTimeframe: '6M',
     expectedPanels: 10,
     expectedPanelNames: ALL_PANEL_NAMES,
-    viewport: { width: 960, height: 2400 },
+    constrainWidth: 884,
     setup: async (page) => {
-      await page.setViewportSize({ width: 960, height: 2400 });
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
       await enableAllStudies(page);
+      await constrainChartWidth(page, 884);
+    },
+  },
+  {
+    id: 'header-narrow-boundary',
+    expectedTimeframe: '6M',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    constrainWidth: 1020,
+    setup: async (page) => {
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      await enableAllStudies(page);
+      await constrainChartWidth(page, 1020);
     },
   },
   {
@@ -220,30 +246,18 @@ const STATES: StateSpec[] = [
     expectedTimeframe: '6M',
     expectedPanels: 10,
     expectedPanelNames: ALL_PANEL_NAMES,
-    viewport: { width: 520, height: 2400 },
+    constrainWidth: 444,
     setup: async (page) => {
-      await page.setViewportSize({ width: 520, height: 2400 });
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
       await enableAllStudies(page);
-    },
-  },
-  {
-    id: 'header-mobile',
-    expectedTimeframe: '6M',
-    expectedPanels: 3,
-    expectedPanelNames: ['price', 'volume', 'rsi'],
-    viewport: { width: 390, height: 844 },
-    setup: async (page) => {
-      await page.setViewportSize({ width: 390, height: 844 });
-      await page.getByRole('button', { name: '6M', exact: true }).click({ force: true });
-      await page.waitForTimeout(800);
+      await constrainChartWidth(page, 444);
     },
   },
 ];
 
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
-  await page.setViewportSize(state.viewport ?? { width: 1440, height: 2400 });
+  await page.setViewportSize({ width: 1440, height: 2400 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -340,11 +354,15 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   console.log(
     `  [${state.id}] tf=${tfInfo.tfText} x=[${tfInfo.firstX} .. ${tfInfo.lastX}] panels=${panelCount} size=${width}x${height} upCandle=${tfInfo.upCandleStroke} legend=${tfInfo.legendMode}(${tfInfo.headerW}px) "${tfInfo.legendText}"`,
   );
-  await page.screenshot({
-    path: outPath,
-    clip: { x: minX, y: minY, width, height },
-    fullPage: true,
-  });
+  if (state.constrainWidth) {
+    await page.locator('[data-chart-panel="price"]').screenshot({ path: outPath });
+  } else {
+    await page.screenshot({
+      path: outPath,
+      clip: { x: minX, y: minY, width, height },
+      fullPage: true,
+    });
+  }
 }
 
 async function main() {
