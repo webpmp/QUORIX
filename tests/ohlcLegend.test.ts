@@ -5,6 +5,7 @@ import {
   formatOhlcChangePct,
   formatOhlcLegendText,
   getOhlcDirection,
+  pickIdleLegendBar,
   pickOhlcLegendMode,
 } from '../src/utils/ohlcLegend';
 
@@ -36,4 +37,20 @@ test('pickOhlcLegendMode collapses full -> short -> hidden based on available wi
   assert.equal(pickOhlcLegendMode(400, 260, 70), 'full');
   assert.equal(pickOhlcLegendMode(120, 260, 70), 'short');
   assert.equal(pickOhlcLegendMode(50, 260, 70), 'hidden');
+});
+
+test('pickIdleLegendBar skips trailing zero-volume bars and uses previous close', () => {
+  const bars = [
+    { open: 100, high: 102, low: 99, close: 100, volume: 1000 },
+    { open: 100, high: 105, low: 100, close: 104, volume: 2000 },
+    { open: 104, high: 104, low: 104, close: 104, volume: 0 },
+  ];
+  const picked = pickIdleLegendBar(bars);
+  assert.ok(picked);
+  assert.equal(picked.bar.close, 104);
+  assert.equal(picked.prevClose, 100);
+  assert.equal(
+    formatOhlcLegendText(picked.bar, 'full', picked.prevClose),
+    'O 100.00 H 105.00 L 100.00 C 104.00 +4.0%',
+  );
 });

@@ -22,13 +22,18 @@ export function getOhlcDirection(open: number, close: number): 'up' | 'down' {
 export function formatOhlcLegendText(
   bar: { open?: number; high?: number; low?: number; close?: number },
   mode: OhlcLegendMode,
+  prevClose?: number,
 ): string {
   if (mode === 'hidden' || typeof bar.close !== 'number' || !Number.isFinite(bar.close)) {
     return '';
   }
+  const basePrice =
+    typeof prevClose === 'number' && Number.isFinite(prevClose) && prevClose > 0
+      ? prevClose
+      : bar.open;
   const pctStr =
-    typeof bar.open === 'number'
-      ? formatOhlcChangePct(computeOhlcChangePct(bar.open, bar.close))
+    typeof basePrice === 'number'
+      ? formatOhlcChangePct(computeOhlcChangePct(basePrice, bar.close))
       : '';
   if (mode === 'short') {
     return pctStr ? `C ${pctStr}` : `C ${bar.close.toFixed(2)}`;
@@ -38,6 +43,24 @@ export function formatOhlcLegendText(
   const l = typeof bar.low === 'number' && Number.isFinite(bar.low) ? bar.low.toFixed(2) : '--';
   const c = bar.close.toFixed(2);
   return `O ${o} H ${h} L ${l} C ${c}${pctStr ? ` ${pctStr}` : ''}`;
+}
+
+export function pickIdleLegendBar<
+  T extends { open?: number; high?: number; low?: number; close?: number; volume?: number },
+>(history: T[]): { bar: T; prevClose?: number } | null {
+  if (history.length === 0) return null;
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const b = history[i];
+    if (typeof b.volume === 'number' && Number.isFinite(b.volume) && b.volume > 0) {
+      const prev = i > 0 ? history[i - 1]?.close : undefined;
+      return { bar: b, prevClose: prev };
+    }
+  }
+  const lastIdx = history.length - 1;
+  return {
+    bar: history[lastIdx],
+    prevClose: lastIdx > 0 ? history[lastIdx - 1]?.close : undefined,
+  };
 }
 
 export function pickOhlcLegendMode(

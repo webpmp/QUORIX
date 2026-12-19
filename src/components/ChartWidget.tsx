@@ -15,6 +15,7 @@ import {
 import {
   formatOhlcLegendText,
   getOhlcDirection,
+  pickIdleLegendBar,
   pickOhlcLegendMode,
   type OhlcLegendMode,
 } from '../utils/ohlcLegend';
@@ -3609,20 +3610,33 @@ export default function ChartWidget({
           </svg>
           <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
             <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
-              {ohlcLegendMode !== 'hidden' && hoveredData && (
-                <span
-                  data-ohlc-legend={ohlcLegendMode}
-                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
-                  style={{
-                    color:
-                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
-                        ? CHART_THEME.direction.up
-                        : CHART_THEME.direction.down,
-                  }}
-                >
-                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
-                </span>
-              )}
+              {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
                   {item.label}: {typeof item.val === 'number' ? item.val.toFixed(2) : '--'}
@@ -3743,20 +3757,33 @@ export default function ChartWidget({
           ) : !stock?.symbol?.trim() ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                {ohlcLegendMode !== 'hidden' && hoveredData && (
-                <span
-                  data-ohlc-legend={ohlcLegendMode}
-                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
-                  style={{
-                    color:
-                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
-                        ? CHART_THEME.direction.up
-                        : CHART_THEME.direction.down,
-                  }}
-                >
-                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
-                </span>
-              )}
+                {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               </div>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center font-mono select-none px-4 pointer-events-none">
                 <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -3777,20 +3804,33 @@ export default function ChartWidget({
           ) : chartDataPhase === 'pending' ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                {ohlcLegendMode !== 'hidden' && hoveredData && (
-                <span
-                  data-ohlc-legend={ohlcLegendMode}
-                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
-                  style={{
-                    color:
-                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
-                        ? CHART_THEME.direction.up
-                        : CHART_THEME.direction.down,
-                  }}
-                >
-                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
-                </span>
-              )}
+                {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               </div>
             </div>
           ) : (

@@ -203,6 +203,19 @@ const STATES: StateSpec[] = [
     },
   },
   {
+    id: 'header-narrow-short',
+    expectedTimeframe: '6M',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    viewport: { width: 960, height: 2400 },
+    setup: async (page) => {
+      await page.setViewportSize({ width: 960, height: 2400 });
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      await enableAllStudies(page);
+    },
+  },
+  {
     id: 'header-narrow-full',
     expectedTimeframe: '6M',
     expectedPanels: 10,
