@@ -216,8 +216,10 @@ export default function ChartWidget({
 
   useLayoutEffect(() => {
     const headerEl = priceHeaderRef.current;
-    if (!headerEl) return;
-    if (headerEl.scrollHeight > 20 && ohlcLegendMode !== 'hidden') {
+    const leftEl = priceHeaderLeftRef.current;
+    if (!headerEl || !leftEl) return;
+    const firstChildH = (leftEl.firstElementChild as HTMLElement | null)?.offsetHeight ?? 16;
+    if (headerEl.scrollHeight > firstChildH * 1.5 && ohlcLegendMode !== 'hidden') {
       setOhlcLegendMode((prev) => (prev === 'full' ? 'short' : 'hidden'));
     }
   }, [ohlcLegendMode]);
