@@ -4043,7 +4043,52 @@ export default function Workspace({
           </div>
 
           <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
-            {newsLoading ? (
+            {newsLoading && activeNewsHubFilterTickers.length > 0 ? (
+              <div className="bg-[#050505] rounded-xl px-3.5 py-2 space-y-2" aria-busy="true" aria-label="Loading filtered market news">
+                <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#1f2329] font-mono" aria-hidden="true">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <div className="h-8 w-8 rounded-full bg-zinc-800/70 animate-pulse shrink-0" />
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <div className="h-4 w-12 bg-zinc-800/70 rounded animate-pulse" />
+                      <div className="h-3.5 w-36 sm:w-48 bg-zinc-800/60 rounded animate-pulse" />
+                      <div className="h-3 w-14 bg-zinc-800/60 rounded animate-pulse" />
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="h-3.5 w-12 bg-zinc-800/70 rounded animate-pulse" />
+                    <div className="h-[26px] w-[72px] bg-zinc-800/60 rounded animate-pulse shrink-0" />
+                  </div>
+                </div>
+                <div className="divide-y divide-[#1f2329]" aria-hidden="true">
+                  {[
+                    { titleW: 'w-11/12', hasSummary: true, summaryW: 'w-4/5', chips: 2 },
+                    { titleW: 'w-5/6', hasSummary: false, summaryW: '', chips: 1 },
+                    { titleW: 'w-full', hasSummary: true, summaryW: 'w-3/4', chips: 3 },
+                    { titleW: 'w-4/5', hasSummary: true, summaryW: 'w-2/3', chips: 0 },
+                    { titleW: 'w-10/12', hasSummary: false, summaryW: '', chips: 2 },
+                    { titleW: 'w-3/4', hasSummary: true, summaryW: 'w-5/6', chips: 1 },
+                  ].map((row, idx) => (
+                    <div key={idx} className="py-2.5 space-y-1.5">
+                      <div className="h-2.5 w-20 bg-zinc-800/70 rounded animate-pulse" />
+                      <div className={`h-4 ${row.titleW} bg-zinc-800/60 rounded animate-pulse`} />
+                      {row.hasSummary && (
+                        <div className="space-y-1 pt-0.5">
+                          <div className="h-3 w-full bg-zinc-800/50 rounded animate-pulse" />
+                          <div className={`h-3 ${row.summaryW} bg-zinc-800/50 rounded animate-pulse`} />
+                        </div>
+                      )}
+                      {row.chips > 0 && (
+                        <div className="flex items-center gap-1.5 pt-1">
+                          {Array.from({ length: row.chips }).map((_, chipIdx) => (
+                            <div key={chipIdx} className="h-4 w-10 bg-zinc-800/60 rounded animate-pulse" />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : newsLoading ? (
               <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
@@ -4285,7 +4330,7 @@ export default function Workspace({
                       })()}
 
               </>
-            ) : newsLoading || (activeNewsHubFilterTickers.length === 0 && !headlinesReady) ? (
+            ) : activeNewsHubFilterTickers.length === 0 && !headlinesReady ? (
               <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
                 {Array.from({ length: 6 }).map((_, idx) => (
                   <div
