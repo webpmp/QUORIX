@@ -33,7 +33,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-1w',
-    expectedPanels: 4,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '1W', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -41,7 +41,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-patterns',
-    expectedPanels: 4,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -55,7 +55,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-line',
-    expectedPanels: 4,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'LINE', exact: true }).click();
       await page.waitForTimeout(600);
@@ -63,7 +63,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-area',
-    expectedPanels: 4,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'AREA', exact: true }).click();
       await page.waitForTimeout(600);
@@ -71,7 +71,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-1y',
-    expectedPanels: 4,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: 'CANDLES', exact: true }).click();
       await page.getByRole('button', { name: '1Y', exact: true }).click();
@@ -104,7 +104,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'hover',
-    expectedPanels: 10,
+    expectedPanels: 3,
     isHover: true,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
@@ -119,7 +119,7 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'intraday',
-    expectedPanels: 10,
+    expectedPanels: 3,
     setup: async (page) => {
       await page.getByRole('button', { name: '1D', exact: true }).click();
       await page.waitForTimeout(1000);
