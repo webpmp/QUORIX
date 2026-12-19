@@ -86,10 +86,10 @@ const STATES: StateSpec[] = [
       await page.waitForTimeout(800);
       await page.getByRole('button', { name: /STUDIES/i }).click();
       await page.waitForTimeout(300);
-      const studyNames = ['9EMA', '20EMA', '50SMA', 'VWAP', 'BB', 'PSAR', 'PATTERNS', 'STOCH', 'ATR', 'OBV', 'CCI', 'ADX', 'ROC'];
+      const studyNames = ['9EMA', '20EMA', '50SMA', 'VWAP', 'BB', 'PSAR', 'PATTERNS', 'MACD', 'STOCH', 'ATR', 'OBV', 'CCI', 'ADX', 'ROC'];
       for (const name of studyNames) {
         const btn = page.locator('button', { hasText: name }).first();
-        if (await btn.count() > 0) {
+        if (await btn.count() > 0 && (await btn.getAttribute('aria-pressed')) !== 'true') {
           await btn.click();
         }
       }
@@ -130,6 +130,8 @@ const STATES: StateSpec[] = [
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await page.addStyleTag({
     content: `*, *::before, *::after { animation: none !important; transition: none !important; }`,
   });
