@@ -1153,6 +1153,7 @@ export default function Workspace({
   const hasPlayedTvIntroRef = useRef<boolean>(false);
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
   const [qtvViewMode, setQtvViewMode] = useState<'CHANNELS' | 'GUIDE'>('CHANNELS');
+  const [isTvAssetSidebarVisible, setIsTvAssetSidebarVisible] = useState(false);
   const [tvVideoProgressById, setTvVideoProgressById] = useState<QtvProgressMap>(() =>
     loadQtvProgressStore()
   );
@@ -3870,6 +3871,7 @@ export default function Workspace({
                     upNextVideoId={upNextTvVideoId}
                     watchedVideoIds={watchedTvVideoIds}
                     playingBroadcasterId={selectedTvVideo?.broadcasterId ?? null}
+                    sidebarVisible={isTvAssetSidebarVisible && newsHubTab === 'TV'}
                     currentTimeSeconds={tvPlaybackState?.timeSeconds ?? 0}
                     progressByVideoId={tvVideoProgressById}
                     isFiltered={isFilteredMode}
@@ -5916,6 +5918,7 @@ export default function Workspace({
               playIntro={playIntroOnSelect}
               introHeight={heroHeight}
               floating={isFloatingQtv}
+              onAssetPanelVisibilityChange={setIsTvAssetSidebarVisible}
               initialTimeSeconds={
                 tvPlaybackState?.videoId === selectedTvVideo.videoId
                   ? tvPlaybackState.timeSeconds

@@ -13,6 +13,7 @@ interface QuorixTvGuideProps {
   upNextVideoId?: string | null;
   watchedVideoIds?: Set<string>;
   playingBroadcasterId?: string | null;
+  sidebarVisible?: boolean;
   currentTimeSeconds?: number;
   progressByVideoId?: QtvProgressMap;
   isFiltered?: boolean;
@@ -84,6 +85,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   upNextVideoId,
   watchedVideoIds,
   playingBroadcasterId,
+  sidebarVisible = true,
   currentTimeSeconds = 0,
   progressByVideoId = {},
   isFiltered = false,
@@ -100,6 +102,19 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const prevScrolledVideoIdRef = useRef<string | null>(null);
   const prevSelectedChannelIdRef = useRef<string | null | undefined>(undefined);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = () => setPrefersReducedMotion(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -285,16 +300,63 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       : undefined) ??
     (playingBroadcasterId ? channels.find((c) => c.id === playingBroadcasterId) : undefined) ??
     null;
-  const channelPalette = playingChannel
-    ? getNetworkGeometricPalette(playingChannel.id, playingChannel.name)
+  type HeaderPalettePhase = 'VISIBLE' | 'EXITING' | 'NEUTRAL' | 'ENTERING';
+  const [phase, setPhase] = useState<HeaderPalettePhase>(() =>
+    sidebarVisible && playingChannel ? 'VISIBLE' : 'NEUTRAL'
+  );
+  const [lockedChannel, setLockedChannel] = useState<typeof playingChannel>(() =>
+    sidebarVisible ? playingChannel : null
+  );
+
+  const handleSelectVideo = (video: QuorixTvVideo) => {
+    const targetChannel =
+      channels.find((c) => c.videos.some((v) => v.videoId === video.videoId)) ??
+      channels.find((c) => c.id === video.broadcasterId) ??
+      null;
+    if (
+      lockedChannel &&
+      targetChannel &&
+      targetChannel.id !== lockedChannel.id &&
+      (phase === 'VISIBLE' || phase === 'ENTERING')
+    ) {
+      if (prefersReducedMotion) {
+        setPhase('NEUTRAL');
+        setLockedChannel(null);
+      } else {
+        setPhase('EXITING');
+      }
+    }
+    onSelectVideo(video);
+  };
+
+  useEffect(() => {
+    if (phase === 'EXITING') {
+      // Strictly freeze outgoing palette until clip-path exit transition completes.
+      return;
+    }
+    if (sidebarVisible && playingChannel) {
+      setLockedChannel(playingChannel);
+      setPhase(prefersReducedMotion ? 'VISIBLE' : 'ENTERING');
+    } else if (!sidebarVisible && (phase === 'VISIBLE' || phase === 'ENTERING')) {
+      if (prefersReducedMotion) {
+        setPhase('NEUTRAL');
+        setLockedChannel(null);
+      } else {
+        setPhase('EXITING');
+      }
+    }
+  }, [sidebarVisible, playingChannel, phase, prefersReducedMotion]);
+
+  const channelPalette = lockedChannel
+    ? getNetworkGeometricPalette(lockedChannel.id, lockedChannel.name)
     : null;
   const headerPrimaryColor = channelPalette?.primary ?? '#38bdf8';
   const headerSecondaryColor = channelPalette?.secondary ?? '#38bdf8';
   const headerPrimaryOpacity = channelPalette?.primaryOpacity ?? 0.12;
   const isBloombergTech = Boolean(
-    playingChannel &&
-      (playingChannel.id.toLowerCase().includes('bloomberg tech') ||
-        playingChannel.name.toLowerCase().includes('bloomberg tech'))
+    lockedChannel &&
+      (lockedChannel.id.toLowerCase().includes('bloomberg tech') ||
+        lockedChannel.name.toLowerCase().includes('bloomberg tech'))
   );
 
   if (loading && channels.length === 0) {
@@ -340,37 +402,61 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
             </div>
             <div
               aria-hidden="true"
-              className="relative overflow-hidden flex-1 min-w-0 self-stretch bg-[#080D14]"
+              className="relative overflow-hidden flex-1 min-w-0 self-stretch bg-[#0a0c10]"
             >
-              {/* Layer 2: Narrow diagonal accent edge */}
               <div
-                className="absolute inset-0"
+                className="absolute inset-0 pointer-events-none bg-[#0a0c10]"
                 style={{
-                  backgroundColor: headerPrimaryColor,
-                  opacity: isBloombergTech ? headerPrimaryOpacity : 0.10,
-                  clipPath: 'polygon(12px 100%, 84px 0, calc(18% + 84px) 0, calc(18% + 12px) 100%)',
+                  clipPath: phase === 'VISIBLE' || phase === 'ENTERING' ? 'inset(0 0 0 0)' : 'inset(0 0 0 100%)',
+                  transition: prefersReducedMotion ? 'none' : 'clip-path 550ms ease-in-out',
                 }}
-              />
-              {/* Layer 3: Main branded plane */}
-              <div
-                className="absolute inset-0"
-                style={{
-                  backgroundColor: headerPrimaryColor,
-                  opacity: headerPrimaryOpacity,
-                  clipPath: isBloombergTech
-                    ? 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, 100% 0, 100% 100%)'
-                    : 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, calc(72% + 32px) 0, 72% 100%)',
+                onTransitionEnd={(e) => {
+                  if (e.target !== e.currentTarget || e.propertyName !== 'clip-path') return;
+                  if (phase === 'EXITING') {
+                    setPhase('NEUTRAL');
+                    setLockedChannel(null);
+                  } else if (phase === 'ENTERING') {
+                    setPhase('VISIBLE');
+                  }
                 }}
-              />
-              {/* Layer 4: Secondary branded plane */}
-              <div
-                className="absolute inset-0"
-                style={{
-                  backgroundColor: headerSecondaryColor,
-                  opacity: 0.08,
-                  clipPath: 'polygon(72% 100%, calc(72% + 32px) 0, 100% 0, 100% 100%)',
-                }}
-              />
+              >
+                {/* Layer 2: Narrow diagonal accent edge */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    backgroundColor: headerPrimaryColor,
+                    opacity: isBloombergTech ? headerPrimaryOpacity : 0.10,
+                    clipPath: 'polygon(12px 100%, 84px 0, calc(18% + 84px) 0, calc(18% + 12px) 100%)',
+                    transition: prefersReducedMotion
+                      ? 'none'
+                      : 'background-color 300ms ease-in-out, opacity 300ms ease-in-out',
+                  }}
+                />
+                {/* Layer 3: Main branded plane */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    backgroundColor: headerPrimaryColor,
+                    opacity: headerPrimaryOpacity,
+                    clipPath: 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, 100% 0, 100% 100%)',
+                    transition: prefersReducedMotion
+                      ? 'none'
+                      : 'background-color 300ms ease-in-out, opacity 300ms ease-in-out',
+                  }}
+                />
+                {/* Layer 4: Secondary branded plane */}
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    backgroundColor: headerSecondaryColor,
+                    opacity: 0.08,
+                    clipPath: 'polygon(72% 100%, calc(72% + 32px) 0, 100% 0, 100% 100%)',
+                    transition: prefersReducedMotion
+                      ? 'none'
+                      : 'background-color 300ms ease-in-out, opacity 300ms ease-in-out',
+                  }}
+                />
+              </div>
             </div>
           </div>
 
@@ -470,7 +556,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                           type="button"
                           onClick={() => {
                             if (!isLivePlaying) {
-                              onSelectVideo(liveVideo);
+                              handleSelectVideo(liveVideo);
                             }
                           }}
                           aria-label={`LIVE: ${cleanLiveTitle}`}
@@ -541,7 +627,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                             type="button"
                             onClick={() => {
                               if (!isPlaying) {
-                                onSelectVideo(block.video);
+                                handleSelectVideo(block.video);
                               }
                             }}
                             aria-label={`${block.video.title} (${durationLabel})`}
