@@ -200,20 +200,6 @@ export default function ChartWidget({
   const [ohlcLegendMode, setOhlcLegendMode] = useState<OhlcLegendMode>('full');
 
   useLayoutEffect(() => {
-    const leftEl = priceHeaderLeftRef.current;
-    if (!leftEl) return;
-    const leftW = leftEl.clientWidth;
-    let nonLegendW = 0;
-    for (const child of Array.from(leftEl.children)) {
-      if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
-      nonLegendW += (child as HTMLElement).offsetWidth + 12;
-    }
-    const availableW = Math.max(0, leftW - nonLegendW);
-    const nextMode = pickOhlcLegendMode(availableW, 300, 72);
-    setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
-  }, [width, activeOverlayItems.length, showPatterns]);
-
-  useLayoutEffect(() => {
     const headerEl = priceHeaderRef.current;
     const leftEl = priceHeaderLeftRef.current;
     if (!headerEl || !leftEl) return;
@@ -2132,6 +2118,20 @@ export default function ChartWidget({
         showPsar && { id: 'psar' as StudyId, label: 'PSAR', val: hoveredData.psar, colorClass: 'text-[#fbbf24]' },
       ].filter((x): x is { id: StudyId; label: string; val: number | undefined; colorClass: string } => Boolean(x))
     : [];
+
+  useLayoutEffect(() => {
+    const leftEl = priceHeaderLeftRef.current;
+    if (!leftEl) return;
+    const leftW = leftEl.clientWidth;
+    let nonLegendW = 0;
+    for (const child of Array.from(leftEl.children)) {
+      if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
+      nonLegendW += (child as HTMLElement).offsetWidth + 12;
+    }
+    const availableW = Math.max(0, leftW - nonLegendW);
+    const nextMode = pickOhlcLegendMode(availableW, 300, 72);
+    setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
+  }, [width, activeOverlayItems.length, showPatterns]);
 
   const structuralBadgeText =
     showPatterns && chartType === 'candle' && hoveredPatterns.structural
