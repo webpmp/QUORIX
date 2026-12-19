@@ -147,14 +147,38 @@ function hashTokenPath(path: string): number {
   return h >>> 0;
 }
 
+function hslToHex(hDeg: number, sPct: number, lPct: number): string {
+  const s = sPct / 100;
+  const l = lPct / 100;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hDeg / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hDeg < 60) {
+    r = c; g = x; b = 0;
+  } else if (hDeg < 120) {
+    r = x; g = c; b = 0;
+  } else if (hDeg < 180) {
+    r = 0; g = c; b = x;
+  } else if (hDeg < 240) {
+    r = 0; g = x; b = c;
+  } else if (hDeg < 300) {
+    r = x; g = 0; b = c;
+  } else {
+    r = c; g = 0; b = x;
+  }
+  const toByte = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${toByte(r)}${toByte(g)}${toByte(b)}`;
+}
+
 function buildDiagnosticHex(path: string, forbidden: Set<string>): string {
   let salt = 0;
   while (salt < 1000) {
     const h = hashTokenPath(`${path}#${salt}`);
-    const r = 64 + (h & 0xbf);
-    const g = 64 + ((h >>> 8) & 0xbf);
-    const b = 64 + ((h >>> 16) & 0xbf);
-    const hex = `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+    const hue = h % 360;
+    const hex = hslToHex(hue, 100, 50);
     if (!forbidden.has(hex.toLowerCase())) {
       forbidden.add(hex.toLowerCase());
       return hex;
