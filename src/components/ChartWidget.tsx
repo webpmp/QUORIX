@@ -212,7 +212,15 @@ export default function ChartWidget({
     const availableW = Math.max(0, headerW - nonLegendW - 24);
     const nextMode = pickOhlcLegendMode(availableW, 300, 72);
     setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
-  });
+  }, [width, activeOverlayItems.length, showPatterns]);
+
+  useLayoutEffect(() => {
+    const headerEl = priceHeaderRef.current;
+    if (!headerEl) return;
+    if (headerEl.scrollHeight > 20 && ohlcLegendMode !== 'hidden') {
+      setOhlcLegendMode((prev) => (prev === 'full' ? 'short' : 'hidden'));
+    }
+  }, [ohlcLegendMode]);
   const hoverRafRef = useRef<number | null>(null);
   const pendingHoverIndexRef = useRef<number | null>(null);
   const scheduleHoverIndex = (nextIndex: number | null) => {
