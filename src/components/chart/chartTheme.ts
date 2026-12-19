@@ -220,10 +220,10 @@ export const DIAGNOSTIC_THEME: ChartTheme = buildDiagnosticTheme(CURRENT_THEME);
 export function getActiveChartTheme(): ChartTheme {
   if (typeof window !== 'undefined' && (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) {
     const param = new URLSearchParams(window.location.search).get('chartPalette');
-    if (param === 'SOFT_PHOSPHOR') return SOFT_PHOSPHOR_THEME;
+    if (param === 'CURRENT') return CURRENT_THEME;
     if (param === 'DIAGNOSTIC') return DIAGNOSTIC_THEME;
   }
-  return CURRENT_THEME;
+  return SOFT_PHOSPHOR_THEME;
 }
 
 export const CHART_THEME: ChartTheme = getActiveChartTheme();

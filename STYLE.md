@@ -76,3 +76,11 @@ This check ensures no arbitrary `<12px` font classes or low-contrast gray text c
 - **Inline Block Buttons (`src/components/QiBlockButton.tsx`)**:
   - `toggle`: `px-2 py-0.5 rounded border text-xs font-mono font-bold uppercase`; active `bg-[#00ff00] text-black border-[#00ff00] font-extrabold`, inactive `bg-black border-[#333] text-zinc-400 hover:text-white`.
   - `command`: matches `src/components/CommandPanel.tsx` (`bg-black border-[#3a3a3a] text-[#ff9900] hover:bg-[#111] hover:border-[#ff9900]`).
+
+## Chart Color Roles (`src/components/chart/chartTheme.ts`)
+
+- **Direction**: `up` (`#2bff88` in `SOFT_PHOSPHOR`, `#00ff00` in `CURRENT`), `down` (`#ff5c5c` in `SOFT_PHOSPHOR`, `#ff4444` in `CURRENT`), `candleHollowFill` (`#0a0a0a`).
+- **UI**: `select` (`#ff9900`), `action` (`#3498db`), `text` (`#e4e4e7`), `textMuted` (`#a1a1aa`), `border` (`#333`), `panelBg` (`#09090b`), `grid` (`#222`), `axisLabel` (`#e4e4e7`), `axisTick` (`#444`).
+- **Series**: `ma3` (`#ff9900`), `ema9` (`#38bdf8`), `ema20` (`#f472b6`), `sma50` (`#eab308`), `vwap` (`#2dd4bf`), `bb` (`#60a5fa`), `psar` (`#fbbf24`), `rsi` (`#9b59b6`), `macdLine` (`#38bdf8`), `macdSignal` (`#ff9900`), `macdHistUp`/`macdHistDown` (derived from `direction.up`/`direction.down`), `stochK` (`#22d3ee`), `stochD` (`#f97316`), `cci` (`#a3e635`), `adx` (`#facc15`), `diPlus` (`#22c55e`), `diMinus` (`#ef4444`), `atr` (`#f59e0b`), `obv` (`#06b6d4`), `roc` (`#ec4899`), `volMa` (`#ff9900`).
+- **Zones**: `overbought` (`#ef4444`), `oversold` (`#22c55e`).
+- **Pattern**: `bullish` (`#22c55e`), `bearish` (`#ef4444`), `neutral` (`#e879f9`), `trendline` (`#d2b4de`).
