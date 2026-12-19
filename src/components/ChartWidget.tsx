@@ -2120,23 +2120,29 @@ export default function ChartWidget({
     : [];
 
   useLayoutEffect(() => {
+    const headerEl = priceHeaderRef.current;
     const leftEl = priceHeaderLeftRef.current;
-    if (!leftEl) return;
+    if (!headerEl || !leftEl) return;
     const recompute = () => {
-      const leftW = leftEl.clientWidth;
+      const headerW = headerEl.clientWidth;
+      let rightControlsW = 0;
+      for (const child of Array.from(headerEl.children)) {
+        if (child === leftEl) continue;
+        rightControlsW += (child as HTMLElement).getBoundingClientRect().width + 12;
+      }
       let nonLegendW = 0;
       for (const child of Array.from(leftEl.children)) {
         if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
-        nonLegendW += (child as HTMLElement).offsetWidth + 12;
+        nonLegendW += (child as HTMLElement).getBoundingClientRect().width + 12;
       }
-      const availableW = Math.max(0, leftW - nonLegendW);
+      const availableW = Math.max(0, headerW - rightControlsW - nonLegendW);
       const nextMode = pickOhlcLegendMode(availableW, 300, 72);
       setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
     };
     recompute();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(recompute);
-    ro.observe(leftEl);
+    ro.observe(headerEl);
     return () => ro.disconnect();
   }, [width, activeOverlayItems.length, showPatterns]);
 

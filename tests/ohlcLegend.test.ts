@@ -55,3 +55,13 @@ test('pickIdleLegendBar skips trailing zero-volume bars and uses previous close'
     'O 100.00 H 105.00 L 100.00 C 104.00 +4.0%',
   );
 });
+
+test('pickOhlcLegendMode uses header room rather than shrink-wrapped left container clientWidth', () => {
+  const shrinkWrappedLeftClientW = 79;
+  const headerW = 1076;
+  const rightControlsW = 120;
+  const nonLegendW = 91; // 79px + 12px gap
+  const availableW = Math.max(0, headerW - rightControlsW - nonLegendW);
+  assert.ok(shrinkWrappedLeftClientW < nonLegendW);
+  assert.equal(pickOhlcLegendMode(availableW, 300, 72), 'full');
+});
