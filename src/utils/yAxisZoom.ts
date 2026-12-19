@@ -1497,19 +1497,16 @@ export function computeChartBarGeometry(barStep: number): ChartBarGeometry {
 
   const candleWidth =
     safeStep >= 7.5
-      ? Math.min(14, Math.floor(safeStep * 0.55))
-      : Math.max(1.2, Math.min(4, Number((safeStep * 0.65).toFixed(2))));
+      ? Math.min(14, Math.floor(safeStep * 0.62))
+      : Math.max(0.2, Math.min(safeStep - 1, Number((safeStep * 0.62).toFixed(2))));
 
   const candleStrokeWidth = safeStep >= 7.5 ? 1.5 : safeStep >= 4 ? 1.0 : 0.75;
   const wickStrokeWidth = safeStep >= 7.5 ? 1.2 : safeStep >= 4 ? 1.0 : 0.8;
 
-  const volBarWidth =
-    safeStep >= 6
-      ? Math.min(12, Math.floor(safeStep * 0.5))
-      : Math.max(1, Math.min(3, Number((safeStep * 0.6).toFixed(2))));
+  const volBarWidth = candleWidth;
 
   const volStrokeWidth = safeStep >= 6 ? 0.8 : safeStep >= 3.5 ? 0.6 : 0.4;
-  const volFillAlpha = safeStep >= 3.5 ? 0.15 : 0.35;
+  const volFillAlpha = 0.35;
   const subLineScale = safeStep >= 6 ? 1.0 : safeStep >= 3.5 ? 0.9 : 0.8;
   const psarRadius = safeStep >= 7.5 ? 2 : safeStep >= 4 ? 1.5 : 1.1;
 
