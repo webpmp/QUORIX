@@ -2122,15 +2122,22 @@ export default function ChartWidget({
   useLayoutEffect(() => {
     const leftEl = priceHeaderLeftRef.current;
     if (!leftEl) return;
-    const leftW = leftEl.clientWidth;
-    let nonLegendW = 0;
-    for (const child of Array.from(leftEl.children)) {
-      if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
-      nonLegendW += (child as HTMLElement).offsetWidth + 12;
-    }
-    const availableW = Math.max(0, leftW - nonLegendW);
-    const nextMode = pickOhlcLegendMode(availableW, 300, 72);
-    setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
+    const recompute = () => {
+      const leftW = leftEl.clientWidth;
+      let nonLegendW = 0;
+      for (const child of Array.from(leftEl.children)) {
+        if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
+        nonLegendW += (child as HTMLElement).offsetWidth + 12;
+      }
+      const availableW = Math.max(0, leftW - nonLegendW);
+      const nextMode = pickOhlcLegendMode(availableW, 300, 72);
+      setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
+    };
+    recompute();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(recompute);
+    ro.observe(leftEl);
+    return () => ro.disconnect();
   }, [width, activeOverlayItems.length, showPatterns]);
 
   const structuralBadgeText =
@@ -3617,7 +3624,7 @@ export default function ChartWidget({
               </linearGradient>
             </defs>
           </svg>
-          <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
+          <div ref={priceHeaderRef} data-price-header="true" className={PRICE_VOL_PANEL_HEADER_CLASS}>
             <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
               {ohlcLegendMode !== 'hidden' && (() => {
                 const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
