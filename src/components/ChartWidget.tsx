@@ -6,6 +6,11 @@ import { getPlotClipRect } from '../utils/plotClip';
 import { pickIdleVolumeBar } from '../utils/volumeReadout';
 import { niceTicks, getNiceTickStep } from '../utils/axisTicks';
 import {
+  computeLeftAxisPill,
+  computeXAxisPill,
+  doesPillOverlapTick,
+} from '../utils/axisPills';
+import {
   CHART_DISPLAY_TZ,
   computeTimeAxisTicks,
   formatClockTime,
@@ -2697,34 +2702,132 @@ export default function ChartWidget({
             />
 
             {/* Horizontal Grid lines */}
-            {priceTicks.map((priceVal, i) => {
-              const hVal = getY(priceVal);
+            {(() => {
+              const lastBarClose =
+                history.length > 0 ? (livePrice ?? history[history.length - 1]?.close) : undefined;
+              const currentPriceLabel =
+                typeof lastBarClose === 'number' && Number.isFinite(lastBarClose)
+                  ? formatAxisPrice(lastBarClose)
+                  : null;
+              const currentPricePill =
+                currentPriceLabel && typeof lastBarClose === 'number'
+                  ? computeLeftAxisPill({
+                      rawY: getY(lastBarClose),
+                      plotTop: pricePaddingTop,
+                      plotBottom: pricePaddingTop + priceAdjHeight,
+                      gutterRightX: paddingLeft,
+                      pillWidth: Math.min(paddingLeft - 6, Math.max(40, currentPriceLabel.length * 6.2 + 10)),
+                      pillHeight: 16,
+                    })
+                  : null;
+
+              const hoveredBarClose =
+                hoverIndex !== null && history[hoverIndex] ? history[hoverIndex].close : undefined;
+              const hoverPriceLabel =
+                typeof hoveredBarClose === 'number' && Number.isFinite(hoveredBarClose)
+                  ? formatAxisPrice(hoveredBarClose)
+                  : null;
+              const hoverPricePill =
+                hoverPriceLabel && typeof hoveredBarClose === 'number'
+                  ? computeLeftAxisPill({
+                      rawY: getY(hoveredBarClose),
+                      plotTop: pricePaddingTop,
+                      plotBottom: pricePaddingTop + priceAdjHeight,
+                      gutterRightX: paddingLeft,
+                      pillWidth: Math.min(paddingLeft - 6, Math.max(40, hoverPriceLabel.length * 6.2 + 10)),
+                      pillHeight: 16,
+                    })
+                  : null;
+
               return (
-                <g key={i}>
-                  <line
-                    x1={priceVolPaddingLeft}
-                    y1={hVal}
-                    x2={width - paddingRight}
-                    y2={hVal}
-                    stroke={CHART_THEME.ui.grid}
-                    strokeWidth="1"
-                    strokeDasharray="2,2"
-                  />
-                  <text
-                    x={paddingLeft - 12}
-                    y={hVal + 3}
-                    textAnchor="end"
-                    fill={isYAxisHovered || isYAxisDragging ? CHART_THEME.ui.select : CHART_THEME.ui.axisLabel}
-                    fontSize="9.5"
-                    fontFamily="monospace"
-                    fontWeight="bold"
-                    className="pointer-events-none"
-                  >
-                    {formatAxisPrice(priceVal)}
-                  </text>
-                </g>
+                <>
+                  {priceTicks.map((priceVal, i) => {
+                    const hVal = getY(priceVal);
+                    const overlapsCurrent =
+                      currentPricePill !== null &&
+                      doesPillOverlapTick(currentPricePill.centerY, currentPricePill.height, hVal);
+                    const overlapsHover =
+                      hoverPricePill !== null &&
+                      doesPillOverlapTick(hoverPricePill.centerY, hoverPricePill.height, hVal);
+                    return (
+                      <g key={i}>
+                        <line
+                          x1={priceVolPaddingLeft}
+                          y1={hVal}
+                          x2={width - paddingRight}
+                          y2={hVal}
+                          stroke={CHART_THEME.ui.grid}
+                          strokeWidth="1"
+                          strokeDasharray="2,2"
+                        />
+                        {!overlapsCurrent && !overlapsHover && (
+                          <text
+                            x={paddingLeft - 12}
+                            y={hVal + 3}
+                            textAnchor="end"
+                            fill={isYAxisHovered || isYAxisDragging ? CHART_THEME.ui.select : CHART_THEME.ui.axisLabel}
+                            fontSize="9.5"
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                            className="pointer-events-none"
+                          >
+                            {formatAxisPrice(priceVal)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                  {currentPricePill && currentPriceLabel && (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={currentPricePill.x}
+                        y={currentPricePill.y}
+                        width={currentPricePill.width}
+                        height={currentPricePill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.select}
+                      />
+                      <text
+                        x={currentPricePill.textX}
+                        y={currentPricePill.textY}
+                        textAnchor="end"
+                        fill={CHART_THEME.ui.panelBg}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {currentPriceLabel}
+                      </text>
+                    </g>
+                  )}
+                  {hoverPricePill && hoverPriceLabel && (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={hoverPricePill.x}
+                        y={hoverPricePill.y}
+                        width={hoverPricePill.width}
+                        height={hoverPricePill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.panelBg}
+                        stroke={CHART_THEME.ui.border}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={hoverPricePill.textX}
+                        y={hoverPricePill.textY}
+                        textAnchor="end"
+                        fill={CHART_THEME.ui.text}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {hoverPriceLabel}
+                      </text>
+                    </g>
+                  )}
+                </>
               );
-            })}
+            })()}
 
             {/* Support / Resistance Levels Overlay */}
             {showLevels && (() => {
@@ -3379,6 +3482,42 @@ export default function ChartWidget({
                       strokeWidth="1.5"
                     />
                   )}
+                {formattedHoveredDate && (() => {
+                  const pillWidth = Math.max(54, formattedHoveredDate.length * 6.5 + 12);
+                  const xPill = computeXAxisPill({
+                    rawX: getPriceVolX(hoverIndex),
+                    minX: 2,
+                    maxX: width - paddingRight,
+                    axisY: pricePaddingTop + priceAdjHeight + 4,
+                    pillWidth,
+                    pillHeight: 16,
+                  });
+                  return (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={xPill.x}
+                        y={xPill.y}
+                        width={xPill.width}
+                        height={xPill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.panelBg}
+                        stroke={CHART_THEME.ui.border}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={xPill.textX}
+                        y={xPill.textY}
+                        textAnchor="middle"
+                        fill={CHART_THEME.ui.text}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {formattedHoveredDate}
+                      </text>
+                    </g>
+                  );
+                })()}
               </g>
             )}
 

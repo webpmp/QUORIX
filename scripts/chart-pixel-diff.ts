@@ -167,6 +167,27 @@ const STATES: StateSpec[] = [
       await enableAllStudies(page);
     },
   },
+  {
+    id: 'hover-intraday',
+    expectedTimeframe: '1D',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    isHover: true,
+    setup: async (page) => {
+      await page.getByRole('button', { name: '1D', exact: true }).click();
+      await page.waitForTimeout(1000);
+      await enableAllStudies(page);
+      const priceSvg = page.locator('[data-chart-panel="price"] svg').first();
+      const box = await priceSvg.boundingBox();
+      if (box) {
+        const px = Math.round(box.x + 82);
+        const py = Math.round(box.y + box.height * 0.5);
+        console.log(`  [hover-intraday] pointer=(${px}, ${py})`);
+        await page.mouse.move(px, py);
+        await page.waitForTimeout(300);
+      }
+    },
+  },
 ];
 
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
@@ -323,7 +344,44 @@ async function main() {
       { mask: !noMask },
     );
     fs.writeFileSync(diffPath, diffPngBuffer);
-    console.log(`${state.id}: ${diffCount} differing pixels`);
+
+    // Compute bounding box & per-panel y-band counts
+    const { PNG } = await import('pngjs');
+    const diffImg = PNG.sync.read(diffPngBuffer);
+    const yBands: Array<[string, number, number]> = [
+      ['price', 0, 278],
+      ['volume', 279, 366],
+      ['rsi', 367, 495],
+      ['macd', 496, 612],
+      ['stoch', 613, 693],
+      ['cci', 694, 774],
+      ['adx', 775, 855],
+      ['atr', 856, 972],
+      ['obv', 973, 1089],
+      ['roc', 1090, 1162],
+    ];
+    const bandCounts: Record<string, number> = {};
+    let dMinX = Infinity, dMinY = Infinity, dMaxX = -1, dMaxY = -1;
+    for (let y = 0; y < diffImg.height; y += 1) {
+      for (let x = 0; x < diffImg.width; x += 1) {
+        const idx = (y * diffImg.width + x) * 4;
+        if (diffImg.data[idx] > 200 && diffImg.data[idx + 1] < 50 && diffImg.data[idx + 2] < 50) {
+          if (x < dMinX) dMinX = x;
+          if (x > dMaxX) dMaxX = x;
+          if (y < dMinY) dMinY = y;
+          if (y > dMaxY) dMaxY = y;
+          for (const [name, y0, y1] of yBands) {
+            if (y >= y0 && y <= y1) {
+              bandCounts[name] = (bandCounts[name] ?? 0) + 1;
+              break;
+            }
+          }
+        }
+      }
+    }
+    const bboxStr = dMaxX >= 0 ? `bbox=(${dMinX}..${dMaxX}, ${dMinY}..${dMaxY})` : 'bbox=none';
+    const bandsStr = Object.entries(bandCounts).map(([k, v]) => `${k}=${v}`).join(' ');
+    console.log(`${state.id}: ${diffCount} differing pixels | ${bboxStr} | ${bandsStr || 'no-bands'}`);
   }
 
   await browser.close();
