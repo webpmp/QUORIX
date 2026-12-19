@@ -37,15 +37,15 @@ async function main() {
   fs.mkdirSync(outDir, { recursive: true });
 
   const states = fs
-    .readdirSync(beforeDir)
-    .filter((f) => f.endsWith('.png'))
-    .map((f) => f.replace(/\.png$/, ''));
+    .readdirSync(afterDir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && d.name !== 'regions')
+    .map((d) => d.name);
 
   for (const state of states) {
-    const beforePath = path.join(beforeDir, `${state}.png`);
+    const beforePath = path.join(afterDir, state, 'baseline.png');
     const afterPath = path.join(afterDir, state, 'current.png');
-    if (!fs.existsSync(afterPath)) {
-      console.log(`${state}: skipped (no current.png)`);
+    if (!fs.existsSync(beforePath) || !fs.existsSync(afterPath)) {
+      console.log(`${state}: skipped (missing baseline.png or current.png)`);
       continue;
     }
     const bBuf = fs.readFileSync(beforePath);
