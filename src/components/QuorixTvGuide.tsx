@@ -279,17 +279,22 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [playingVideoId, selectedChannelId, channels]);
 
-  const selectedChannel = channels.find((c) => c.id === selectedChannelId) ?? null;
-  const channelPalette = selectedChannel
-    ? getNetworkGeometricPalette(selectedChannel.id, selectedChannel.name)
+  const playingChannel =
+    (playingVideoId
+      ? channels.find((c) => c.videos.some((v) => v.videoId === playingVideoId))
+      : undefined) ??
+    (playingBroadcasterId ? channels.find((c) => c.id === playingBroadcasterId) : undefined) ??
+    null;
+  const channelPalette = playingChannel
+    ? getNetworkGeometricPalette(playingChannel.id, playingChannel.name)
     : null;
   const headerPrimaryColor = channelPalette?.primary ?? '#38bdf8';
   const headerSecondaryColor = channelPalette?.secondary ?? '#38bdf8';
   const headerPrimaryOpacity = channelPalette?.primaryOpacity ?? 0.12;
   const isBloombergTech = Boolean(
-    selectedChannel &&
-      (selectedChannel.id.toLowerCase().includes('bloomberg tech') ||
-        selectedChannel.name.toLowerCase().includes('bloomberg tech'))
+    playingChannel &&
+      (playingChannel.id.toLowerCase().includes('bloomberg tech') ||
+        playingChannel.name.toLowerCase().includes('bloomberg tech'))
   );
 
   if (loading && channels.length === 0) {
