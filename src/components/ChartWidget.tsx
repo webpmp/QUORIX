@@ -13,6 +13,12 @@ import {
   doPillsOverlap,
 } from '../utils/axisPills';
 import {
+  formatOhlcLegendText,
+  getOhlcDirection,
+  pickOhlcLegendMode,
+  type OhlcLegendMode,
+} from '../utils/ohlcLegend';
+import {
   CHART_DISPLAY_TZ,
   computeTimeAxisTicks,
   formatClockTime,
@@ -190,6 +196,22 @@ export default function ChartWidget({
 }: ChartWidgetProps) {
   const [chartType, setChartType] = useState<ChartType>('candle');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [ohlcLegendMode, setOhlcLegendMode] = useState<OhlcLegendMode>('full');
+
+  useLayoutEffect(() => {
+    const headerEl = priceHeaderRef.current;
+    const leftEl = priceHeaderLeftRef.current;
+    if (!headerEl || !leftEl) return;
+    const headerW = headerEl.clientWidth;
+    let nonLegendW = 0;
+    for (const child of Array.from(leftEl.children)) {
+      if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
+      nonLegendW += (child as HTMLElement).offsetWidth + 12;
+    }
+    const availableW = Math.max(0, headerW - nonLegendW - 24);
+    const nextMode = pickOhlcLegendMode(availableW, 250, 72);
+    setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
+  });
   const hoverRafRef = useRef<number | null>(null);
   const pendingHoverIndexRef = useRef<number | null>(null);
   const scheduleHoverIndex = (nextIndex: number | null) => {
@@ -3587,7 +3609,20 @@ export default function ChartWidget({
           </svg>
           <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
             <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
-              <span className="text-zinc-300">PRICE HISTORY</span>
+              {ohlcLegendMode !== 'hidden' && hoveredData && (
+                <span
+                  data-ohlc-legend={ohlcLegendMode}
+                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                  style={{
+                    color:
+                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
+                        ? CHART_THEME.direction.up
+                        : CHART_THEME.direction.down,
+                  }}
+                >
+                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
+                </span>
+              )}
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
                   {item.label}: {typeof item.val === 'number' ? item.val.toFixed(2) : '--'}
@@ -3708,7 +3743,20 @@ export default function ChartWidget({
           ) : !stock?.symbol?.trim() ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                <span className="text-zinc-300">PRICE HISTORY</span>
+                {ohlcLegendMode !== 'hidden' && hoveredData && (
+                <span
+                  data-ohlc-legend={ohlcLegendMode}
+                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                  style={{
+                    color:
+                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
+                        ? CHART_THEME.direction.up
+                        : CHART_THEME.direction.down,
+                  }}
+                >
+                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
+                </span>
+              )}
               </div>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center font-mono select-none px-4 pointer-events-none">
                 <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -3729,7 +3777,20 @@ export default function ChartWidget({
           ) : chartDataPhase === 'pending' ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                <span className="text-zinc-300">PRICE HISTORY</span>
+                {ohlcLegendMode !== 'hidden' && hoveredData && (
+                <span
+                  data-ohlc-legend={ohlcLegendMode}
+                  className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                  style={{
+                    color:
+                      getOhlcDirection(hoveredData.open, hoveredData.close) === 'up'
+                        ? CHART_THEME.direction.up
+                        : CHART_THEME.direction.down,
+                  }}
+                >
+                  {formatOhlcLegendText(hoveredData, ohlcLegendMode)}
+                </span>
+              )}
               </div>
             </div>
           ) : (

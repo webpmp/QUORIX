@@ -16,6 +16,7 @@ interface StateSpec {
   expectedPanels: number;
   expectedPanelNames: string[];
   isHover?: boolean;
+  viewport?: { width: number; height: number };
   setup: (page: Page) => Promise<void>;
 }
 
@@ -188,9 +189,48 @@ const STATES: StateSpec[] = [
       }
     },
   },
+  {
+    id: 'header-narrow-all-studies',
+    expectedTimeframe: '6M',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    viewport: { width: 740, height: 2400 },
+    setup: async (page) => {
+      await page.setViewportSize({ width: 740, height: 2400 });
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      await enableAllStudies(page);
+    },
+  },
+  {
+    id: 'header-narrow-full',
+    expectedTimeframe: '6M',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    viewport: { width: 520, height: 2400 },
+    setup: async (page) => {
+      await page.setViewportSize({ width: 520, height: 2400 });
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
+      await enableAllStudies(page);
+    },
+  },
+  {
+    id: 'header-mobile',
+    expectedTimeframe: '6M',
+    expectedPanels: 3,
+    expectedPanelNames: ['price', 'volume', 'rsi'],
+    viewport: { width: 390, height: 844 },
+    setup: async (page) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.getByRole('button', { name: '6M', exact: true }).click({ force: true });
+      await page.waitForTimeout(800);
+    },
+  },
 ];
 
 async function captureChartBox(page: Page, url: string, state: StateSpec, outPath: string) {
+  await page.setViewportSize(state.viewport ?? { width: 1440, height: 2400 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
@@ -266,6 +306,11 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
     const xLabels = texts.filter((t) => /\d|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|:/.test(t));
     const upCandle = document.querySelector('[data-chart-panel="price"] svg rect[stroke="#2bff88"], [data-chart-panel="price"] svg line[stroke="#2bff88"]');
     const stroke = upCandle?.getAttribute('stroke') ?? 'none';
+    const legendEl = document.querySelector('[data-ohlc-legend]');
+    const legendMode = legendEl?.getAttribute('data-ohlc-legend') ?? 'hidden';
+    const legendText = legendEl?.textContent?.trim() ?? '';
+    const pricePanel = document.querySelector('[data-chart-panel="price"]');
+    const headerW = pricePanel ? pricePanel.clientWidth : 0;
     return {
       tfText: tfBtn?.textContent?.trim() ?? 'missing',
       pressed,
@@ -273,11 +318,14 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
       firstX: xLabels[0] ?? 'none',
       lastX: xLabels[xLabels.length - 1] ?? 'none',
       upCandleStroke: stroke,
+      legendMode,
+      legendText,
+      headerW,
     };
   }, state.expectedTimeframe);
 
   console.log(
-    `  [${state.id}] tf=${tfInfo.tfText} (pressed=${tfInfo.pressed}) x=[${tfInfo.firstX} .. ${tfInfo.lastX}] panels=${panelCount} [${panelNames.join(',')}] size=${width}x${height} upCandle=${tfInfo.upCandleStroke}`,
+    `  [${state.id}] tf=${tfInfo.tfText} x=[${tfInfo.firstX} .. ${tfInfo.lastX}] panels=${panelCount} size=${width}x${height} upCandle=${tfInfo.upCandleStroke} legend=${tfInfo.legendMode}(${tfInfo.headerW}px) "${tfInfo.legendText}"`,
   );
   await page.screenshot({
     path: outPath,
