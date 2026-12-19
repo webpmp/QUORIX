@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getNetworkGeometricPalette } from './QuorixTvAssetPanel';
 import { Check } from 'lucide-react';
 import { QuorixTvBroadcasterSection, QuorixTvVideo } from './quorixTvTypes';
 import { projectChannelSchedule } from '../utils/qtvSchedule';
@@ -278,6 +279,16 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     return () => window.cancelAnimationFrame(rafId);
   }, [playingVideoId, selectedChannelId, channels]);
 
+  const selectedChannel = channels.find((c) => c.id === selectedChannelId) ?? null;
+  const channelPalette = selectedChannel
+    ? getNetworkGeometricPalette(selectedChannel.id, selectedChannel.name)
+    : null;
+  const darkNeutrals = new Set(['#111111', '#121318', '#111317', '#16181D', '#18191B', '#181A1F', '#1A1A1A']);
+  const headerBrandColor = channelPalette
+    ? (darkNeutrals.has(channelPalette.primary) ? channelPalette.secondary : channelPalette.primary)
+    : '#0f3d4c';
+  const headerAccentColor = channelPalette ? channelPalette.secondary : '#38bdf8';
+
   if (loading && channels.length === 0) {
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center border border-[#222] rounded bg-[#070707] text-zinc-400 text-xs font-sans uppercase tracking-wider">
@@ -319,16 +330,37 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                 CH
               </span>
             </div>
-            <div className="flex-1 min-w-0 px-3 py-2 flex items-center justify-between gap-3 bg-gradient-to-r from-[#38bdf8]/12 via-[#38bdf8]/4 to-transparent">
-              <span className="text-xs font-mono text-[#38bdf8] font-bold uppercase tracking-wider">
-                {formatTimeLabel(nowMs)}
-              </span>
-              <span
-                title="Recorded program times are projected from QTV queue order and available durations, not confirmed publisher schedules."
-                className="text-[10px] font-sans font-semibold text-zinc-400 uppercase tracking-wide truncate"
-              >
-                Projected Lineup · {formatTimeLabel(windowStartMs)} – {formatTimeLabel(windowEndMs)}
-              </span>
+            <div
+              aria-hidden="true"
+              className="relative overflow-hidden flex-1 min-w-0 self-stretch bg-[#06080c]"
+            >
+              {/* Layer 2: Narrow diagonal accent band */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundColor: headerBrandColor,
+                  opacity: 0.78,
+                  clipPath: 'polygon(12px 100%, 84px 0, calc(18% + 84px) 0, calc(18% + 12px) 100%)',
+                }}
+              />
+              {/* Layer 3: Main channel-branded diagonal surface */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundColor: headerAccentColor,
+                  opacity: 0.72,
+                  clipPath: 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, calc(72% + 32px) 0, 72% 100%)',
+                }}
+              />
+              {/* Layer 4: Lightest complementary diagonal section */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  backgroundColor: headerAccentColor,
+                  opacity: 0.92,
+                  clipPath: 'polygon(72% 100%, calc(72% + 32px) 0, 100% 0, 100% 100%)',
+                }}
+              />
             </div>
           </div>
 
