@@ -360,7 +360,7 @@ const NETWORK_GEOMETRIC_PALETTES: Record<string, NetworkGeometricPalette> = {
   'cnbc tv18': { primary: '#08183A', secondary: '#005594', primaryOpacity: 0.14 },
 };
 
-function getNetworkGeometricPalette(
+export function getNetworkGeometricPalette(
   broadcasterId?: string,
   broadcasterName?: string
 ): NetworkGeometricPalette {

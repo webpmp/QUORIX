@@ -712,6 +712,246 @@ export interface TickerPricePerformance {
   return1M: number | null;
 }
 
+/**
+ * Computes 1D, 5D, and 1M percentage returns from chronologically ordered daily price bars.
+ * Uses 1, 5, and 21 trading-day lookbacks (falling back to the earliest bar when history is shorter).
+ */
+export function computeTickerPerformanceFromDailyBars(
+  bars: ReadonlyArray<{ date?: string; timestamp?: number; close?: number }>
+): TickerPricePerformance | null {
+  const validBars = bars
+    .filter((b) => typeof b?.close === 'number' && Number.isFinite(b.close))
+    .sort((a, b) => {
+      const ta = a.timestamp ?? (a.date ? Date.parse(a.date) : 0);
+      const tb = b.timestamp ?? (b.date ? Date.parse(b.date) : 0);
+      return ta - tb;
+    });
+
+  if (validBars.length < 2) return null;
+
+  const closes = validBars.map((b) => b.close as number);
+  const last = closes[closes.length - 1];
+  const prev1D = closes[closes.length - 2];
+  const prev5D = closes.length >= 6 ? closes[closes.length - 6] : closes[0];
+  const prev1M = closes.length >= 22 ? closes[closes.length - 22] : closes[0];
+  const calcPct = (curr: number, base: number) => (base > 0 ? ((curr - base) / base) * 100 : null);
+
+  return {
+    return1D: calcPct(last, prev1D),
+    return5D: calcPct(last, prev5D),
+    return1M: calcPct(last, prev1M),
+  };
+}
+
+export interface CardPerformanceSnapshot {
+  changePercent: number;
+  sparkline: number[];
+}
+
+/**
+ * Builds consistent 1D percentage change and sparkline closes from daily bars.
+ * Returns null when history is missing or has fewer than 2 valid closes.
+ */
+export function buildCardPerformanceFromDailyBars(
+  bars: ReadonlyArray<{ date?: string; timestamp?: number; close?: number }>
+): CardPerformanceSnapshot | null {
+  const validBars = bars
+    .filter((b) => typeof b?.close === 'number' && Number.isFinite(b.close))
+    .sort((a, b) => {
+      const ta = a.timestamp ?? (a.date ? Date.parse(a.date) : 0);
+      const tb = b.timestamp ?? (b.date ? Date.parse(b.date) : 0);
+      return ta - tb;
+    });
+
+  if (validBars.length < 2) return null;
+
+  const closes = validBars.map((b) => b.close as number);
+  const last = closes[closes.length - 1];
+  const prev1D = closes[closes.length - 2];
+  if (prev1D <= 0) return null;
+
+  return {
+    changePercent: ((last - prev1D) / prev1D) * 100,
+    sparkline: closes.slice(-12),
+  };
+}
+
+/**
+ * Resolves a card's percentage change and sparkline strictly for its current primaryTicker.
+ * Never mixes tickers or displays a fabricated 0.0% without a valid sparkline.
+ */
+export function resolveCardPerformance(
+  primaryTicker: string | undefined,
+  stocks: Record<string, { changePercent?: number; history?: Array<{ close?: number }> } | undefined>,
+  cardPerformanceMap: Record<string, CardPerformanceSnapshot | null | undefined>
+): { changePercent: number | undefined; sparkline: number[] | undefined } {
+  if (!primaryTicker) {
+    return { changePercent: undefined, sparkline: undefined };
+  }
+
+  const fetched = cardPerformanceMap[primaryTicker];
+  if (fetched && Number.isFinite(fetched.changePercent) && fetched.sparkline.length >= 2) {
+    return {
+      changePercent: fetched.changePercent,
+      sparkline: fetched.sparkline,
+    };
+  }
+
+  const matchedStock = stocks[primaryTicker];
+  if (matchedStock && typeof matchedStock.changePercent === 'number' && Number.isFinite(matchedStock.changePercent)) {
+    const closes = Array.isArray(matchedStock.history)
+      ? matchedStock.history
+          .slice(-12)
+          .map((pt) => pt?.close)
+          .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      : [];
+    if (closes.length >= 2) {
+      return {
+        changePercent: matchedStock.changePercent,
+        sparkline: closes,
+      };
+    }
+  }
+
+  return { changePercent: undefined, sparkline: undefined };
+}
+
+const SHORT_TICKER_COMPANY_SUFFIX_RE =
+  /\b(inc\.?|incorporated|corp\.?|corporation|co\.?|company|ltd\.?|limited|llc|plc|pbc|holdings?|group|technologies|technology|class\s+[a-z]|common\s+stock)\b/gi;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function hasStrongShortTickerEvidence(
+  ticker: string,
+  rawText: string,
+  upperText: string,
+  companyName?: string
+): boolean {
+  const escaped = escapeRegExp(ticker);
+  // Explicit ticker notation: $A, (A), (NYSE: A), NASDAQ: AN, etc.
+  const explicitPatterns = [
+    new RegExp(`\\$${escaped}\\b`),
+    new RegExp(`\\(\\s*(?:(?:NYSE|NASDAQ|AMEX|TSX|LSE)\\s*:\\s*)?${escaped}\\s*\\)`),
+    new RegExp(`\\b(?:NYSE|NASDAQ|AMEX|TICKER)\\s*:\\s*${escaped}\\b`),
+  ];
+  if (explicitPatterns.some((re) => re.test(rawText))) {
+    return true;
+  }
+
+  if (companyName) {
+    const cleaned = companyName
+      .replace(SHORT_TICKER_COMPANY_SUFFIX_RE, ' ')
+      .replace(/[^a-zA-Z0-9\s&-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+    if (cleaned.length >= 4) {
+      const nameRegex = new RegExp(`\\b${escapeRegExp(cleaned)}\\b`);
+      if (nameRegex.test(upperText)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Extracts related ticker symbols from article title and content while preventing
+ * ordinary English words from matching short (1-2 char) or lowercase ticker symbols.
+ */
+export function getRelatedTickers(
+  title: string,
+  content: string,
+  stocks: Record<string, { name?: string }>
+): string[] {
+  const rawText = `${title || ''} ${content || ''}`;
+  const upperText = rawText.toUpperCase();
+  const found = new Set<string>();
+
+  const tickerList = Object.keys(stocks);
+  for (const ticker of tickerList) {
+    if (!ticker) continue;
+    if (ticker.length <= 2) {
+      if (hasStrongShortTickerEvidence(ticker, rawText, upperText, stocks[ticker]?.name)) {
+        found.add(ticker);
+      }
+    } else {
+      const caseSensitiveRegex = new RegExp(`\\b${escapeRegExp(ticker)}\\b`);
+      if (caseSensitiveRegex.test(rawText)) {
+        found.add(ticker);
+      }
+    }
+  }
+
+  const companyKeywords: Record<string, string[]> = {
+    AAPL: ['APPLE', 'IPHONE', 'IPAD', 'MACBOOK', 'IOS'],
+    NVDA: ['NVIDIA', 'GEFORCE', 'AI CHIP', 'CUDA', 'BLACKWELL', 'H100', 'JEN-HSUN'],
+    TSLA: ['TESLA', 'ELON MUSK', 'MODEL S', 'MODEL 3', 'MODEL Y', 'MODEL X', 'CYBERTRUCK'],
+    MSFT: ['MICROSOFT', 'WINDOWS', 'AZURE', 'COPILOT', 'SATYA'],
+    GOOG: ['GOOGLE', 'ALPHABET', 'ANDROID', 'GEMINI', 'PICHAI'],
+    AMZN: ['AMAZON', 'AWS', 'BEZOS', 'KINDLE'],
+    META: ['META', 'FACEBOOK', 'INSTAGRAM', 'WHATSAPP', 'ZUCKERBERG'],
+    BTC: ['BITCOIN', 'BTC-USD', 'IBIT'],
+    ETH: ['ETHEREUM', 'ETH-USD'],
+    SOL: ['SOLANA', 'SOL-USD'],
+    GC: ['GOLD FUTURES', 'GOLD PRICE', 'BULLION'],
+    CL: ['CRUDE OIL', 'WTI CRUDE', 'BRENT CRUDE'],
+    SPX: ['S&P 500', 'S&P500'],
+    DJI: ['DOW JONES'],
+    IXIC: ['NASDAQ'],
+  };
+
+  Object.entries(companyKeywords).forEach(([ticker, keywords]) => {
+    keywords.forEach((keyword) => {
+      if (upperText.includes(keyword)) {
+        found.add(ticker);
+      }
+    });
+  });
+
+  const categoryKeywords: Array<{ keywords: string[]; tickers: string[] }> = [
+    {
+      keywords: ['OIL', 'BRENT', 'CRUDE', 'ENERGY', 'GAS', 'OPEC', 'PETROLEUM', 'STRAIT OF HORMUZ', 'SAUDI', 'DRILLING', 'MIDDLE EAST', 'IRAN', 'ATTACKS', 'STRAIT'],
+      tickers: ['COP', 'XOM', 'CVX', 'FANG', 'VLO'],
+    },
+    {
+      keywords: ['CHIP', 'SEMICONDUCTOR', 'GPU', 'FOUNDRY', 'TSMC', 'AMD', 'INTEL', 'ASML', 'NVIDIA'],
+      tickers: ['NVDA', 'AMD', 'TSM', 'AVGO', 'QCOM', 'INTC', 'ASML'],
+    },
+    {
+      keywords: ['RETAIL', 'COMMERCE', 'SHOP', 'CONSUMER', 'STORE', 'WALMART', 'AMAZON', 'COSTCO'],
+      tickers: ['AMZN', 'WMT', 'TGT', 'COST', 'HD'],
+    },
+    {
+      keywords: ['FED', 'INTEREST', 'RATE', 'INFLATION', 'TREASURY', 'YIELD', 'BANK', 'FINANCE', 'FEDERAL RESERVE', 'WALL STREET'],
+      tickers: ['JPM', 'BAC', 'MS', 'GS', 'C', 'WFC'],
+    },
+    {
+      keywords: ['PHARMA', 'DRUG', 'VACCINE', 'HEALTHCARE', 'BIOTECH', 'MEDICINE', 'CANCER', 'GLP-1'],
+      tickers: ['LLY', 'JNJ', 'PFE', 'MRK', 'ABBV', 'AMGN'],
+    },
+    {
+      keywords: ['DEFENSE', 'MILITARY', 'PENTAGON', 'AEROSPACE', 'WEAPON', 'WAR', 'CONFLICT', 'MISSILE'],
+      tickers: ['LMT', 'RTX', 'GD', 'NOC', 'BA'],
+    },
+  ];
+
+  categoryKeywords.forEach(({ keywords, tickers }) => {
+    if (keywords.some((kw) => upperText.includes(kw))) {
+      tickers.forEach((t) => found.add(t));
+    }
+  });
+
+  if (found.size === 0) {
+    return ['AAPL', 'MSFT', 'NVDA'];
+  }
+
+  return Array.from(found);
+}
+
 export interface TickerSentimentScreenData {
   ticker: string;
   companyName: string;

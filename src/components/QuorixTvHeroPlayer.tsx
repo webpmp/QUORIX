@@ -88,6 +88,7 @@ interface QuorixTvHeroPlayerProps {
   onVideoWatched?: (videoId: string) => void;
   onVideoEnded?: () => void;
   onVideoError?: () => void;
+  onAssetPanelVisibilityChange?: (visible: boolean) => void;
 }
 
 const ASSET_PANEL_PREF_KEY = 'quorix_tv_asset_panel_open';
@@ -106,6 +107,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   onVideoWatched,
   onVideoEnded,
   onVideoError,
+  onAssetPanelVisibilityChange,
 }) => {
   const introVideoRef = useRef<HTMLVideoElement | null>(null);
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
@@ -733,6 +735,10 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     return () => window.clearTimeout(timer);
   }, [video.videoId, floating, introActive, youtubeReady, youtubeError]);
   const panelOpen = !floating && !introActive && !youtubeError && layoutSettled && sidebarDelayReady && isPanelOpen && hasValidAssets;
+
+  useEffect(() => {
+    onAssetPanelVisibilityChange?.(panelOpen);
+  }, [panelOpen, onAssetPanelVisibilityChange]);
   const [sidebarTransitionComplete, setSidebarTransitionComplete] = useState(false);
 
   useEffect(() => {
