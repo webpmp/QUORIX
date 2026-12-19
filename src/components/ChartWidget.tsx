@@ -9,6 +9,8 @@ import {
   computeLeftAxisPill,
   computeXAxisPill,
   doesPillOverlapTick,
+  doesXAxisPillOverlapTick,
+  doPillsOverlap,
 } from '../utils/axisPills';
 import {
   CHART_DISPLAY_TZ,
@@ -2777,7 +2779,9 @@ export default function ChartWidget({
                       </g>
                     );
                   })}
-                  {currentPricePill && currentPriceLabel && (
+                  {currentPricePill &&
+                    currentPriceLabel &&
+                    !(hoverPricePill && doPillsOverlap(currentPricePill, hoverPricePill, 2)) && (
                     <g className="pointer-events-none">
                       <rect
                         x={currentPricePill.x}
@@ -3404,40 +3408,58 @@ export default function ChartWidget({
             </g>
 
             {/* Vertical Time Axis ticks */}
-            {timeAxisTicks.map((tick) => {
-              const tickX = getPriceVolX(tick.index);
-              if (tickX < plotLeft - 4 || tickX > plotLeft + adjWidth + 4) {
-                return null;
-              }
-              const anchor =
-                tickX < plotLeft + 28
-                  ? 'start'
-                  : tickX > plotLeft + adjWidth - 28
-                    ? 'end'
-                    : 'middle';
-              return (
-                <g key={`text-${tick.index}`}>
-                  <line
-                    x1={tickX}
-                    y1={pricePaddingTop + priceAdjHeight + 4}
-                    x2={tickX}
-                    y2={pricePaddingTop + priceAdjHeight + 7}
-                    stroke={CHART_THEME.ui.axisTick}
-                  />
-                  <text
-                    x={tickX}
-                    y={pricePaddingTop + priceAdjHeight + 17}
-                    textAnchor={anchor}
-                    fill={CHART_THEME.ui.axisLabel}
-                    fontSize="12"
-                    fontFamily="monospace"
-                    fontWeight="bold"
-                  >
-                    {tick.label}
-                  </text>
-                </g>
-              );
-            })}
+            {(() => {
+              const hoverXAxisPill =
+                hoverIndex !== null && history[hoverIndex] && formattedHoveredDate
+                  ? computeXAxisPill({
+                      rawX: getPriceVolX(hoverIndex),
+                      minX: 2,
+                      maxX: width - paddingRight,
+                      axisY: pricePaddingTop + priceAdjHeight + 4,
+                      pillWidth: Math.max(54, formattedHoveredDate.length * 6.5 + 12),
+                      pillHeight: 16,
+                    })
+                  : null;
+              return timeAxisTicks.map((tick) => {
+                const tickX = getPriceVolX(tick.index);
+                if (tickX < plotLeft - 4 || tickX > plotLeft + adjWidth + 4) {
+                  return null;
+                }
+                const anchor =
+                  tickX < plotLeft + 28
+                    ? 'start'
+                    : tickX > plotLeft + adjWidth - 28
+                      ? 'end'
+                      : 'middle';
+                const overlapsDatePill =
+                  hoverXAxisPill !== null &&
+                  doesXAxisPillOverlapTick(hoverXAxisPill, tickX, tick.label, anchor, 4);
+                return (
+                  <g key={`text-${tick.index}`}>
+                    <line
+                      x1={tickX}
+                      y1={pricePaddingTop + priceAdjHeight + 4}
+                      x2={tickX}
+                      y2={pricePaddingTop + priceAdjHeight + 7}
+                      stroke={CHART_THEME.ui.axisTick}
+                    />
+                    {!overlapsDatePill && (
+                      <text
+                        x={tickX}
+                        y={pricePaddingTop + priceAdjHeight + 17}
+                        textAnchor={anchor}
+                        fill={CHART_THEME.ui.axisLabel}
+                        fontSize="12"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {tick.label}
+                      </text>
+                    )}
+                  </g>
+                );
+              });
+            })()}
 
             {/* Interactive hover detection & vertical pan stripes */}
             {history.map((_, i) => {

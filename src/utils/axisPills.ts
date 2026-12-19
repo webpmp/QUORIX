@@ -63,6 +63,34 @@ export function doesPillOverlapTick(
 }
 
 /**
+ * Returns true if two vertical pill rects are within `minGap` px of each other.
+ */
+export function doPillsOverlap(
+  a: { y: number; height: number },
+  b: { y: number; height: number },
+  minGap = 2,
+): boolean {
+  return a.y < b.y + b.height + minGap && b.y < a.y + a.height + minGap;
+}
+
+/**
+ * Returns true if an x-axis pill is within `minGap` px of an x-axis tick label.
+ */
+export function doesXAxisPillOverlapTick(
+  pill: { x: number; width: number },
+  tickX: number,
+  label: string,
+  anchor: 'start' | 'middle' | 'end',
+  minGap = 4,
+): boolean {
+  const tickW = label.length * 7.2;
+  const tickLeft =
+    anchor === 'start' ? tickX : anchor === 'end' ? tickX - tickW : tickX - tickW / 2;
+  const tickRight = tickLeft + tickW;
+  return pill.x < tickRight + minGap && tickLeft < pill.x + pill.width + minGap;
+}
+
+/**
  * Computes the clamped layout for an x-axis date/time pill.
  */
 export function computeXAxisPill(params: {

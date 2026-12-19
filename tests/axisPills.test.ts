@@ -5,6 +5,8 @@ import {
   computeLeftAxisPill,
   computeXAxisPill,
   doesPillOverlapTick,
+  doesXAxisPillOverlapTick,
+  doPillsOverlap,
 } from '../src/utils/axisPills';
 
 test('clamp clamps values within bounds', () => {
@@ -52,4 +54,20 @@ test('computeXAxisPill clamps near left and right edges without clipping', () =>
     pillWidth: 80,
   });
   assert.equal(rightEdge.x, 920);
+});
+
+test('doPillsOverlap detects vertical pills within 2px', () => {
+  assert.equal(doPillsOverlap({ y: 100, height: 16 }, { y: 117, height: 16 }, 2), true);
+  assert.equal(doPillsOverlap({ y: 100, height: 16 }, { y: 119, height: 16 }, 2), false);
+});
+
+test('doesXAxisPillOverlapTick detects x-axis tick labels within 4px', () => {
+  assert.equal(
+    doesXAxisPillOverlapTick({ x: 100, width: 80 }, 182, '10:00', 'start', 4),
+    true,
+  );
+  assert.equal(
+    doesXAxisPillOverlapTick({ x: 100, width: 80 }, 186, '10:00', 'start', 4),
+    false,
+  );
 });
