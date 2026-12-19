@@ -33,10 +33,11 @@ test('formatOhlcLegendText formats full, short, and hidden modes', () => {
   assert.equal(formatOhlcLegendText(bar, 'hidden'), '');
 });
 
-test('pickOhlcLegendMode collapses full -> short -> hidden based on available width', () => {
-  assert.equal(pickOhlcLegendMode(400, 260, 70), 'full');
-  assert.equal(pickOhlcLegendMode(120, 260, 70), 'short');
-  assert.equal(pickOhlcLegendMode(50, 260, 70), 'hidden');
+test('pickOhlcLegendMode collapses full -> short -> hidden at 300/72 boundaries', () => {
+  assert.equal(pickOhlcLegendMode(300, 300, 72), 'full');
+  assert.equal(pickOhlcLegendMode(299, 300, 72), 'short');
+  assert.equal(pickOhlcLegendMode(72, 300, 72), 'short');
+  assert.equal(pickOhlcLegendMode(71, 300, 72), 'hidden');
 });
 
 test('pickIdleLegendBar skips trailing zero-volume bars and uses previous close', () => {

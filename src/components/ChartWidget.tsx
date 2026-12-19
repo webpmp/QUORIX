@@ -210,7 +210,7 @@ export default function ChartWidget({
       nonLegendW += (child as HTMLElement).offsetWidth + 12;
     }
     const availableW = Math.max(0, headerW - nonLegendW - 24);
-    const nextMode = pickOhlcLegendMode(availableW, 250, 72);
+    const nextMode = pickOhlcLegendMode(availableW, 300, 72);
     setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
   });
   const hoverRafRef = useRef<number | null>(null);

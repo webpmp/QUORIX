@@ -343,6 +343,7 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   await page.screenshot({
     path: outPath,
     clip: { x: minX, y: minY, width, height },
+    fullPage: true,
   });
 }
 
