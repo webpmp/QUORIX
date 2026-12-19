@@ -283,11 +283,14 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   const channelPalette = selectedChannel
     ? getNetworkGeometricPalette(selectedChannel.id, selectedChannel.name)
     : null;
-  const darkNeutrals = new Set(['#111111', '#121318', '#111317', '#16181D', '#18191B', '#181A1F', '#1A1A1A']);
-  const headerBrandColor = channelPalette
-    ? (darkNeutrals.has(channelPalette.primary) ? channelPalette.secondary : channelPalette.primary)
-    : '#0f3d4c';
-  const headerAccentColor = channelPalette ? channelPalette.secondary : '#38bdf8';
+  const headerPrimaryColor = channelPalette?.primary ?? '#38bdf8';
+  const headerSecondaryColor = channelPalette?.secondary ?? '#38bdf8';
+  const headerPrimaryOpacity = channelPalette?.primaryOpacity ?? 0.12;
+  const isBloombergTech = Boolean(
+    selectedChannel &&
+      (selectedChannel.id.toLowerCase().includes('bloomberg tech') ||
+        selectedChannel.name.toLowerCase().includes('bloomberg tech'))
+  );
 
   if (loading && channels.length === 0) {
     return (
@@ -332,32 +335,34 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
             </div>
             <div
               aria-hidden="true"
-              className="relative overflow-hidden flex-1 min-w-0 self-stretch bg-[#06080c]"
+              className="relative overflow-hidden flex-1 min-w-0 self-stretch bg-[#080D14]"
             >
-              {/* Layer 2: Narrow diagonal accent band */}
+              {/* Layer 2: Narrow diagonal accent edge */}
               <div
                 className="absolute inset-0"
                 style={{
-                  backgroundColor: headerBrandColor,
-                  opacity: 0.78,
+                  backgroundColor: headerPrimaryColor,
+                  opacity: isBloombergTech ? headerPrimaryOpacity : 0.10,
                   clipPath: 'polygon(12px 100%, 84px 0, calc(18% + 84px) 0, calc(18% + 12px) 100%)',
                 }}
               />
-              {/* Layer 3: Main channel-branded diagonal surface */}
+              {/* Layer 3: Main branded plane */}
               <div
                 className="absolute inset-0"
                 style={{
-                  backgroundColor: headerAccentColor,
-                  opacity: 0.72,
-                  clipPath: 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, calc(72% + 32px) 0, 72% 100%)',
+                  backgroundColor: headerPrimaryColor,
+                  opacity: headerPrimaryOpacity,
+                  clipPath: isBloombergTech
+                    ? 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, 100% 0, 100% 100%)'
+                    : 'polygon(calc(18% + 12px) 100%, calc(18% + 84px) 0, calc(72% + 32px) 0, 72% 100%)',
                 }}
               />
-              {/* Layer 4: Lightest complementary diagonal section */}
+              {/* Layer 4: Secondary branded plane */}
               <div
                 className="absolute inset-0"
                 style={{
-                  backgroundColor: headerAccentColor,
-                  opacity: 0.92,
+                  backgroundColor: headerSecondaryColor,
+                  opacity: 0.08,
                   clipPath: 'polygon(72% 100%, calc(72% + 32px) 0, 100% 0, 100% 100%)',
                 }}
               />
