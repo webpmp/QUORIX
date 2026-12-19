@@ -200,16 +200,15 @@ export default function ChartWidget({
   const [ohlcLegendMode, setOhlcLegendMode] = useState<OhlcLegendMode>('full');
 
   useLayoutEffect(() => {
-    const headerEl = priceHeaderRef.current;
     const leftEl = priceHeaderLeftRef.current;
-    if (!headerEl || !leftEl) return;
-    const headerW = headerEl.clientWidth;
+    if (!leftEl) return;
+    const leftW = leftEl.clientWidth;
     let nonLegendW = 0;
     for (const child of Array.from(leftEl.children)) {
       if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
       nonLegendW += (child as HTMLElement).offsetWidth + 12;
     }
-    const availableW = Math.max(0, headerW - nonLegendW - 24);
+    const availableW = Math.max(0, leftW - nonLegendW);
     const nextMode = pickOhlcLegendMode(availableW, 300, 72);
     setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
   }, [width, activeOverlayItems.length, showPatterns]);
