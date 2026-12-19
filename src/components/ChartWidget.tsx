@@ -2962,12 +2962,20 @@ export default function ChartWidget({
 
             {/* Area & Line Charts */}
             {chartType === 'area' && (
-              <path
-                d={generateAreaPath()}
-                fill="url(#grad-chart)"
-                stroke={CHART_THEME.direction.up}
-                strokeWidth="1.5"
-              />
+              <>
+                <path
+                  d={generateAreaPath()}
+                  fill="url(#grad-chart)"
+                  stroke="none"
+                />
+                <path
+                  d={generateLinePath()}
+                  fill="none"
+                  stroke={CHART_THEME.direction.up}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </>
             )}
 
             {chartType === 'line' && (
