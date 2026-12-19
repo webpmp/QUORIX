@@ -68,8 +68,13 @@ import NewsCard, { assignLeadTickers, buildSparklinePoints, cleanHeadline, clean
 import { NewsSentimentHero } from './NewsSentimentHero';
 import {
   analyzeDailyMarketSentiment,
+  buildCardPerformanceFromDailyBars,
   buildTickerSentimentScreen,
+  computeTickerPerformanceFromDailyBars,
   getPrimarySectorForTicker,
+  getRelatedTickers,
+  resolveCardPerformance,
+  type CardPerformanceSnapshot,
   type TickerPricePerformance,
   type TickerSentimentScreenData,
 } from '../utils/newsSentiment';
@@ -275,89 +280,6 @@ function findMentionedTickers(title: string, stocks: Record<string, any>): strin
     }
   });
   return found;
-}
-
-function getRelatedTickers(title: string, content: string, stocks: Record<string, any>): string[] {
-  const text = ((title || '') + ' ' + (content || '')).toUpperCase();
-  const found = new Set<string>();
-
-  // 1. Scan for exact match of any existing tracked stock ticker
-  const tickerList = Object.keys(stocks);
-  tickerList.forEach(ticker => {
-    const regex = new RegExp(`\\b${ticker}\\b`, 'i');
-    if (regex.test(text)) {
-      found.add(ticker);
-    }
-  });
-
-  // Check company & asset names
-  const companyKeywords: Record<string, string[]> = {
-    AAPL: ['APPLE', 'IPHONE', 'IPAD', 'MACBOOK', 'IOS'],
-    NVDA: ['NVIDIA', 'GEFORCE', 'AI CHIP', 'CUDA', 'BLACKWELL', 'H100', 'JEN-HSUN'],
-    TSLA: ['TESLA', 'ELON MUSK', 'MODEL S', 'MODEL 3', 'MODEL Y', 'MODEL X', 'CYBERTRUCK'],
-    MSFT: ['MICROSOFT', 'WINDOWS', 'AZURE', 'COPILOT', 'SATYA'],
-    GOOG: ['GOOGLE', 'ALPHABET', 'ANDROID', 'GEMINI', 'PICHAI'],
-    AMZN: ['AMAZON', 'AWS', 'BEZOS', 'KINDLE'],
-    META: ['META', 'FACEBOOK', 'INSTAGRAM', 'WHATSAPP', 'ZUCKERBERG'],
-    BTC: ['BITCOIN', 'BTC-USD', 'IBIT'],
-    ETH: ['ETHEREUM', 'ETH-USD'],
-    SOL: ['SOLANA', 'SOL-USD'],
-    GC: ['GOLD FUTURES', 'GOLD PRICE', 'BULLION'],
-    CL: ['CRUDE OIL', 'WTI CRUDE', 'BRENT CRUDE'],
-    SPX: ['S&P 500', 'S&P500'],
-    DJI: ['DOW JONES'],
-    IXIC: ['NASDAQ'],
-  };
-
-  Object.entries(companyKeywords).forEach(([ticker, keywords]) => {
-    keywords.forEach(keyword => {
-      if (text.includes(keyword)) {
-        found.add(ticker);
-      }
-    });
-  });
-
-  // 2. Scan for industry/thematic keywords and map to industry tickers
-  const categoryKeywords: Array<{ keywords: string[], tickers: string[] }> = [
-    {
-      keywords: ['OIL', 'BRENT', 'CRUDE', 'ENERGY', 'GAS', 'OPEC', 'PETROLEUM', 'STRAIT OF HORMUZ', 'SAUDI', 'DRILLING', 'MIDDLE EAST', 'IRAN', 'ATTACKS', 'STRAIT'],
-      tickers: ['COP', 'XOM', 'CVX', 'FANG', 'VLO']
-    },
-    {
-      keywords: ['CHIP', 'SEMICONDUCTOR', 'GPU', 'FOUNDRY', 'TSMC', 'AMD', 'INTEL', 'ASML', 'NVIDIA'],
-      tickers: ['NVDA', 'AMD', 'TSM', 'AVGO', 'QCOM', 'INTC', 'ASML']
-    },
-    {
-      keywords: ['RETAIL', 'COMMERCE', 'SHOP', 'CONSUMER', 'STORE', 'WALMART', 'AMAZON', 'COSTCO'],
-      tickers: ['AMZN', 'WMT', 'TGT', 'COST', 'HD']
-    },
-    {
-      keywords: ['FED', 'INTEREST', 'RATE', 'INFLATION', 'TREASURY', 'YIELD', 'BANK', 'FINANCE', 'FEDERAL RESERVE', 'WALL STREET'],
-      tickers: ['JPM', 'BAC', 'MS', 'GS', 'C', 'WFC']
-    },
-    {
-      keywords: ['PHARMA', 'DRUG', 'VACCINE', 'HEALTHCARE', 'BIOTECH', 'MEDICINE', 'CANCER', 'GLP-1'],
-      tickers: ['LLY', 'JNJ', 'PFE', 'MRK', 'ABBV', 'AMGN']
-    },
-    {
-      keywords: ['DEFENSE', 'MILITARY', 'PENTAGON', 'AEROSPACE', 'WEAPON', 'WAR', 'CONFLICT', 'MISSILE'],
-      tickers: ['LMT', 'RTX', 'GD', 'NOC', 'BA']
-    }
-  ];
-
-  categoryKeywords.forEach(({ keywords, tickers }) => {
-    const matches = keywords.some(kw => text.includes(kw));
-    if (matches) {
-      tickers.forEach(t => found.add(t));
-    }
-  });
-
-  // Ensure if we have NO tickers found, we provide a clean, realistic set of tickers like the stock indexes/major tickers
-  if (found.size === 0) {
-    return ['AAPL', 'MSFT', 'NVDA'];
-  }
-
-  return Array.from(found);
 }
 
 export default function Workspace({
@@ -2644,6 +2566,8 @@ export default function Workspace({
   const [tickerPerformanceMap, setTickerPerformanceMap] = useState<Record<string, TickerPricePerformance | null>>({});
   const [tickerPerformanceLoading, setTickerPerformanceLoading] = useState<Record<string, boolean>>({});
   const tickerPerformanceInFlightRef = useRef<Set<string>>(new Set());
+  const [cardPerformanceMap, setCardPerformanceMap] = useState<Record<string, CardPerformanceSnapshot | null>>({});
+  const cardPerformanceInFlightRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (activeScreen !== 'NEWS' || activeNewsHubFilterTickers.length === 0) return;
@@ -2653,41 +2577,13 @@ export default function Workspace({
       tickerPerformanceInFlightRef.current.add(sym);
       setTickerPerformanceLoading((prev) => ({ ...prev, [sym]: true }));
 
-      fetch(`/api/market/history?symbol=${encodeURIComponent(sym)}&interval=hp`, {
-        headers: { Accept: 'application/json' },
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((res) => {
-          const rawBars: Array<{ date?: string; timestamp?: number; close?: number }> = Array.isArray(res?.history)
-            ? res.history
-            : [];
-          const sortedBars = [...rawBars]
-            .filter((b) => typeof b?.close === 'number' && Number.isFinite(b.close))
-            .sort((a, b) => {
-              const ta = a.timestamp ?? (a.date ? Date.parse(a.date) : 0);
-              const tb = b.timestamp ?? (b.date ? Date.parse(b.date) : 0);
-              return ta - tb;
-            });
-          const closes = sortedBars.map((b) => b.close as number);
-
-          if (closes.length >= 2) {
-            const last = closes[closes.length - 1];
-            const prev1D = closes[closes.length - 2];
-            const prev5D = closes.length >= 6 ? closes[closes.length - 6] : closes[0];
-            const prev1M = closes.length >= 22 ? closes[closes.length - 22] : closes[0];
-            const calcPct = (curr: number, base: number) =>
-              base > 0 ? ((curr - base) / base) * 100 : null;
-            setTickerPerformanceMap((prev) => ({
-              ...prev,
-              [sym]: {
-                return1D: calcPct(last, prev1D),
-                return5D: calcPct(last, prev5D),
-                return1M: calcPct(last, prev1M),
-              },
-            }));
-          } else {
-            setTickerPerformanceMap((prev) => ({ ...prev, [sym]: null }));
-          }
+      fetchSecurityDailyHistory(sym)
+        .then((series) => {
+          const perf = series?.error ? null : computeTickerPerformanceFromDailyBars(series?.bars || []);
+          setTickerPerformanceMap((prev) => ({
+            ...prev,
+            [sym]: perf,
+          }));
         })
         .catch(() => {
           setTickerPerformanceMap((prev) => ({ ...prev, [sym]: null }));
@@ -4171,6 +4067,7 @@ export default function Workspace({
                         const activeTickerSymbol = activeNewsHubFilterTickers[0];
                         const primaryFilteredStock = stocks[activeTickerSymbol];
                         const filteredCompanyName = primaryFilteredStock?.name?.trim() || '';
+                        const filteredExchange = primaryFilteredStock?.exchange?.trim() || '';
                         const filteredChangePercent = primaryFilteredStock ? primaryFilteredStock.changePercent : undefined;
                         const filteredSparkline = primaryFilteredStock && Array.isArray(primaryFilteredStock.history) && primaryFilteredStock.history.length >= 2
                           ? primaryFilteredStock.history.slice(-12).map((pt) => pt.close).filter((v) => typeof v === 'number' && Number.isFinite(v))
@@ -4183,18 +4080,27 @@ export default function Workspace({
                         return (
                           <div className="bg-[#050505] rounded-xl px-3.5 py-2 space-y-2">
                             <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#1f2329] font-mono">
-                              <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="flex items-center gap-2 min-w-0 flex-1">
                                 {isCompanyEquitySymbol(activeTickerSymbol) && (
-                                  <CompanyLogo symbol={activeTickerSymbol} size={34} className="shrink-0" />
-                                )}
-                                <div className="min-w-0">
-                                  <div className="text-lg font-bold text-white tracking-wide leading-tight">
-                                    {activeTickerSymbol}
+                                  <div className="shrink-0 flex items-center justify-center">
+                                    <CompanyLogo symbol={activeTickerSymbol} size={32} className="shrink-0" />
                                   </div>
+                                )}
+                                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
+                                  <span className="text-[#ff9900]">{activeTickerSymbol}</span>
                                   {filteredCompanyName && (
-                                    <div className="text-xs text-zinc-400 font-sans truncate">
-                                      {filteredCompanyName}
-                                    </div>
+                                    <>
+                                      <span className="text-zinc-300 font-normal">|</span>
+                                      <span className="text-white truncate max-w-[260px] sm:max-w-none">
+                                        {filteredCompanyName}
+                                      </span>
+                                    </>
+                                  )}
+                                  {filteredExchange && (
+                                    <>
+                                      <span className="text-zinc-300 font-normal">|</span>
+                                      <span className="text-zinc-300 text-xs font-bold">{filteredExchange}</span>
+                                    </>
                                   )}
                                 </div>
                               </div>
@@ -4309,9 +4215,29 @@ export default function Workspace({
                       <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5">
                         {pageArticlesWithTickers.map(({ item, relatedTickers }, idx) => {
                           const primaryTicker = assignedLeads[idx];
-                          const matchedStock = primaryTicker ? stocks[primaryTicker] : undefined;
-                          const primaryChangePercent = matchedStock ? matchedStock.changePercent : undefined;
-                          const primarySparkline = extractSparklineCloses(matchedStock);
+                          const { changePercent: primaryChangePercent, sparkline: primarySparkline } =
+                            resolveCardPerformance(primaryTicker, stocks, cardPerformanceMap);
+                          if (
+                            primaryTicker &&
+                            primaryChangePercent === undefined &&
+                            cardPerformanceMap[primaryTicker] === undefined &&
+                            !cardPerformanceInFlightRef.current.has(primaryTicker)
+                          ) {
+                            cardPerformanceInFlightRef.current.add(primaryTicker);
+                            fetchSecurityDailyHistory(primaryTicker)
+                              .then((series) => {
+                                const snapshot = series?.error
+                                  ? null
+                                  : buildCardPerformanceFromDailyBars(series?.bars || []);
+                                setCardPerformanceMap((prev) => ({ ...prev, [primaryTicker]: snapshot }));
+                              })
+                              .catch(() => {
+                                setCardPerformanceMap((prev) => ({ ...prev, [primaryTicker]: null }));
+                              })
+                              .finally(() => {
+                                cardPerformanceInFlightRef.current.delete(primaryTicker);
+                              });
+                          }
                           const itemKey = String(item.id || item.url || item.title || idx);
                           const isNew = !seenNewsKeysRef.current.has(itemKey);
                           const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
