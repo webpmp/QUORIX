@@ -136,6 +136,11 @@ export const SOFT_PHOSPHOR_THEME: ChartTheme = {
     up: '#2bff88',
     down: '#ff5c5c',
   },
+  series: {
+    ...CURRENT_THEME.series,
+    macdHistUp: '#2bff88',
+    macdHistDown: '#ff5c5c',
+  },
 };
 
 function hashTokenPath(path: string): number {

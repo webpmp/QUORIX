@@ -3871,7 +3871,7 @@ export default function ChartWidget({
                         : '--'}
                     </span>
                     {showVolMaStudy && (
-                      <span className="text-[#ff9900] tabular-nums">
+                      <span className="tabular-nums" style={{ color: CHART_THEME.ui.select }}>
                         MA(20):{' '}
                         {volumeReadoutBar && typeof volumeReadoutBar.volMa === 'number'
                           ? formatAxisVolume(volumeReadoutBar.volMa)
@@ -4193,7 +4193,7 @@ export default function ChartWidget({
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <span className="text-zinc-300 inline-flex items-center gap-1.5">
                   <span>RSI OSCILLATOR (14)</span>
-                  <span className="text-[#9b59b6] tabular-nums">
+                  <span className="tabular-nums" style={{ color: CHART_THEME.series.rsi }}>
                     {typeof currentRsi === 'number' && Number.isFinite(currentRsi)
                       ? currentRsi.toFixed(1)
                       : '--'}
@@ -4467,7 +4467,7 @@ export default function ChartWidget({
                 <span className="text-[#ff9900]">
                   S: {typeof hoveredData.macdSignal === 'number' && Number.isFinite(hoveredData.macdSignal) ? hoveredData.macdSignal.toFixed(2) : '--'}
                 </span>
-                <span className={(hoveredData.macdHist ?? 0) >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}>
+                <span style={{ color: (hoveredData.macdHist ?? 0) >= 0 ? CHART_THEME.direction.up : CHART_THEME.direction.down }}>
                   H: {typeof hoveredData.macdHist === 'number' && Number.isFinite(hoveredData.macdHist) ? hoveredData.macdHist.toFixed(2) : '--'}
                 </span>
               </div>
@@ -4757,10 +4757,10 @@ export default function ChartWidget({
                 <span className="text-zinc-200">
                   ADX: {typeof hoveredData.adx === 'number' ? hoveredData.adx.toFixed(1) : '--'}
                 </span>
-                <span className="text-[#00ff00]">
+                <span style={{ color: CHART_THEME.direction.up }}>
                   +DI: {typeof hoveredData.plusDi === 'number' ? hoveredData.plusDi.toFixed(1) : '--'}
                 </span>
-                <span className="text-[#ff4444]">
+                <span style={{ color: CHART_THEME.direction.down }}>
                   -DI: {typeof hoveredData.minusDi === 'number' ? hoveredData.minusDi.toFixed(1) : '--'}
                 </span>
               </span>
