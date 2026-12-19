@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, type Page } from 'playwright';
@@ -11,15 +12,40 @@ function parseArg(name: string, fallback: string): string {
 
 interface StateSpec {
   id: string;
+  expectedTimeframe: string;
   expectedPanels: number;
+  expectedPanelNames: string[];
   isHover?: boolean;
   setup: (page: Page) => Promise<void>;
+}
+
+const ALL_STUDY_NAMES = ['9EMA', '20EMA', '50SMA', 'VWAP', 'BB', 'PSAR', 'PATTERNS', 'MACD', 'STOCH', 'ATR', 'OBV', 'CCI', 'ADX', 'ROC'];
+const ALL_PANEL_NAMES = ['price', 'volume', 'rsi', 'macd', 'stoch', 'cci', 'adx', 'atr', 'obv', 'roc'];
+
+async function enableAllStudies(page: Page) {
+  await page.getByRole('button', { name: /STUDIES/i }).click();
+  await page.waitForTimeout(300);
+  for (const name of ALL_STUDY_NAMES) {
+    const btn = page.locator('button', { hasText: name }).first();
+    if (await btn.count() > 0 && (await btn.getAttribute('aria-pressed')) !== 'true') {
+      await btn.click();
+    }
+  }
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1000);
+  const headerText = await page.locator('[data-chart-panel="price"]').innerText();
+  if (!headerText.includes('PATTERNS')) {
+    throw new Error('Expected price header to contain "PATTERNS"');
+  }
 }
 
 const STATES: StateSpec[] = [
   {
     id: 'aapl-6m-vol-rsi-macd',
+    expectedTimeframe: '6M',
     expectedPanels: 4,
+    expectedPanelNames: ['price', 'volume', 'rsi', 'macd'],
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -33,15 +59,25 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-1w',
-    expectedPanels: 3,
+    expectedTimeframe: '1W',
+    expectedPanels: 4,
+    expectedPanelNames: ['price', 'volume', 'rsi', 'macd'],
     setup: async (page) => {
       await page.getByRole('button', { name: '1W', exact: true }).click();
       await page.waitForTimeout(1000);
+      await page.getByRole('button', { name: /STUDIES/i }).click();
+      await page.waitForTimeout(300);
+      await page.locator('button', { hasText: 'MACD' }).first().click();
+      await page.waitForTimeout(200);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(800);
     },
   },
   {
     id: 'aapl-6m-patterns',
+    expectedTimeframe: '6M',
     expectedPanels: 3,
+    expectedPanelNames: ['price', 'volume', 'rsi'],
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
@@ -55,23 +91,33 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'aapl-6m-line',
+    expectedTimeframe: '6M',
     expectedPanels: 3,
+    expectedPanelNames: ['price', 'volume', 'rsi'],
     setup: async (page) => {
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
       await page.getByRole('button', { name: 'LINE', exact: true }).click();
       await page.waitForTimeout(600);
     },
   },
   {
     id: 'aapl-6m-area',
+    expectedTimeframe: '6M',
     expectedPanels: 3,
+    expectedPanelNames: ['price', 'volume', 'rsi'],
     setup: async (page) => {
+      await page.getByRole('button', { name: '6M', exact: true }).click();
+      await page.waitForTimeout(800);
       await page.getByRole('button', { name: 'AREA', exact: true }).click();
       await page.waitForTimeout(600);
     },
   },
   {
     id: 'aapl-1y',
+    expectedTimeframe: '1Y',
     expectedPanels: 3,
+    expectedPanelNames: ['price', 'volume', 'rsi'],
     setup: async (page) => {
       await page.getByRole('button', { name: 'CANDLES', exact: true }).click();
       await page.getByRole('button', { name: '1Y', exact: true }).click();
@@ -80,49 +126,45 @@ const STATES: StateSpec[] = [
   },
   {
     id: 'all-studies',
+    expectedTimeframe: '6M',
     expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
-      await page.getByRole('button', { name: /STUDIES/i }).click();
-      await page.waitForTimeout(300);
-      const studyNames = ['9EMA', '20EMA', '50SMA', 'VWAP', 'BB', 'PSAR', 'PATTERNS', 'MACD', 'STOCH', 'ATR', 'OBV', 'CCI', 'ADX', 'ROC'];
-      for (const name of studyNames) {
-        const btn = page.locator('button', { hasText: name }).first();
-        if (await btn.count() > 0 && (await btn.getAttribute('aria-pressed')) !== 'true') {
-          await btn.click();
-        }
-      }
-      await page.waitForTimeout(200);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(1000);
-      const headerText = await page.locator('[data-chart-panel="price"]').innerText();
-      if (!headerText.includes('PATTERNS')) {
-        throw new Error('[all-studies] Expected price header to contain "PATTERNS"');
-      }
+      await enableAllStudies(page);
     },
   },
   {
     id: 'hover',
-    expectedPanels: 3,
+    expectedTimeframe: '6M',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
     isHover: true,
     setup: async (page) => {
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(800);
-      const priceSvg = page.locator('svg').filter({ hasText: /\.\d{2}/ }).first();
+      await enableAllStudies(page);
+      const priceSvg = page.locator('[data-chart-panel="price"] svg').first();
       const box = await priceSvg.boundingBox();
       if (box) {
-        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+        const px = Math.round(box.x + box.width * 0.5);
+        const py = Math.round(box.y + box.height * 0.5);
+        console.log(`  [hover] pointer=(${px}, ${py})`);
+        await page.mouse.move(px, py);
         await page.waitForTimeout(300);
       }
     },
   },
   {
     id: 'intraday',
-    expectedPanels: 3,
+    expectedTimeframe: '1D',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
     setup: async (page) => {
       await page.getByRole('button', { name: '1D', exact: true }).click();
       await page.waitForTimeout(1000);
+      await enableAllStudies(page);
     },
   },
 ];
@@ -136,8 +178,11 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
     content: `*, *::before, *::after { animation: none !important; transition: none !important; }`,
   });
   await page.waitForTimeout(1200);
-  await page.fill('input[placeholder*="command" i], input[type="text"]', 'GP AAPL');
-  await page.keyboard.press('Enter');
+  const cmdInput = page.locator('input[placeholder*="command" i], input[type="text"]').first();
+  await cmdInput.waitFor({ state: 'visible', timeout: 10000 });
+  await cmdInput.fill('GP AAPL');
+  await cmdInput.press('Enter');
+  await page.locator('[data-chart-panel="price"]').waitFor({ timeout: 15000 });
   await page.waitForTimeout(1200);
   await state.setup(page);
 
@@ -180,7 +225,39 @@ async function captureChartBox(page: Page, url: string, state: StateSpec, outPat
   if (width <= 0 || height <= 0) {
     throw new Error(`Invalid chart panel stack bounds for ${state.id}`);
   }
-  console.log(`  [${state.id}] panels=${panelCount} [${panelNames.join(',')}], size=${width}x${height}`);
+  if (panelNames.join(',') !== state.expectedPanelNames.join(',')) {
+    throw new Error(
+      `[${state.id}] Expected panels [${state.expectedPanelNames.join(',')}], got [${panelNames.join(',')}]`,
+    );
+  }
+
+  // Assert selected timeframe button & print first/last x-axis labels
+  const tfInfo = await page.evaluate((expectedTf) => {
+    const btns = Array.from(document.querySelectorAll('button'));
+    const tfBtn = btns.find((b) => b.textContent?.trim() === expectedTf);
+    const pressed = tfBtn?.getAttribute('aria-pressed') ?? 'unknown';
+    const bg = tfBtn ? getComputedStyle(tfBtn).backgroundColor : 'unknown';
+    const panels = Array.from(document.querySelectorAll('[data-chart-panel]'));
+    const lastPanel = panels[panels.length - 1];
+    const texts = lastPanel
+      ? Array.from(lastPanel.querySelectorAll('svg text')).map((t) => t.textContent?.trim() ?? '').filter(Boolean)
+      : [];
+    const xLabels = texts.filter((t) => /\d|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|:/.test(t));
+    const upCandle = document.querySelector('[data-chart-panel="price"] svg rect[stroke="#2bff88"], [data-chart-panel="price"] svg line[stroke="#2bff88"]');
+    const stroke = upCandle?.getAttribute('stroke') ?? 'none';
+    return {
+      tfText: tfBtn?.textContent?.trim() ?? 'missing',
+      pressed,
+      bg,
+      firstX: xLabels[0] ?? 'none',
+      lastX: xLabels[xLabels.length - 1] ?? 'none',
+      upCandleStroke: stroke,
+    };
+  }, state.expectedTimeframe);
+
+  console.log(
+    `  [${state.id}] tf=${tfInfo.tfText} (pressed=${tfInfo.pressed}) x=[${tfInfo.firstX} .. ${tfInfo.lastX}] panels=${panelCount} [${panelNames.join(',')}] size=${width}x${height} upCandle=${tfInfo.upCandleStroke}`,
+  );
   await page.screenshot({
     path: outPath,
     clip: { x: minX, y: minY, width, height },
@@ -196,6 +273,21 @@ async function main() {
   const outRoot = path.resolve('docs/chart-polish/phase2/diff');
   fs.mkdirSync(outRoot, { recursive: true });
   fs.mkdirSync(path.resolve(baselineDir), { recursive: true });
+
+  const ts = new Date().toISOString();
+  const currHead = execSync('git rev-parse HEAD', { encoding: 'utf8' }).trim();
+  let baseHead = 'stored-baseline';
+  if (baselineUrl && fs.existsSync('/tmp/quorix-baseline')) {
+    try {
+      baseHead = execSync('git -C /tmp/quorix-baseline rev-parse HEAD', { encoding: 'utf8' }).trim();
+    } catch {
+      baseHead = 'unknown';
+    }
+  }
+  console.log(`Run timestamp: ${ts}`);
+  console.log(`Baseline (${baselineUrl || baselineDir}): HEAD=${baseHead}`);
+  console.log(`Current  (${currentUrl}): HEAD=${currHead}`);
+  console.log(`Masks: ${noMask ? 'DISABLED' : 'right 40px = last bar, top 36px = live header numbers'}`);
 
   const browser = await chromium.launch();
   const basePage = baselineUrl
@@ -218,10 +310,8 @@ async function main() {
     }
 
     if (basePage && baselineUrl) {
-      await Promise.all([
-        captureChartBox(basePage, baselineUrl, state, basePath),
-        captureChartBox(currPage, currentUrl, state, currPath),
-      ]);
+      await captureChartBox(basePage, baselineUrl, state, basePath);
+      await captureChartBox(currPage, currentUrl, state, currPath);
     } else {
       fs.copyFileSync(storedBasePath, basePath);
       await captureChartBox(currPage, currentUrl, state, currPath);
