@@ -96,6 +96,10 @@ const STATES: StateSpec[] = [
       await page.waitForTimeout(200);
       await page.keyboard.press('Escape');
       await page.waitForTimeout(1000);
+      const headerText = await page.locator('[data-chart-panel="price"]').innerText();
+      if (!headerText.includes('PATTERNS')) {
+        throw new Error('[all-studies] Expected price header to contain "PATTERNS"');
+      }
     },
   },
   {
