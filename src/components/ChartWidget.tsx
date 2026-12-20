@@ -4991,7 +4991,7 @@ export default function ChartWidget({
                   strokeDasharray="2,2"
                 />
               ))}
-              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl) => (
+              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 14 }).map((lvl) => (
                 <text
                   key={`cci-lvl-${lvl}`}
                   x={paddingLeft - 6}
@@ -5020,15 +5020,18 @@ export default function ChartWidget({
                   {typeof hoveredData.cci === 'number' ? hoveredData.cci.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('cci')}
-                title="Hide CCI study"
-                aria-label="Hide CCI study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('cci', 'CCI (20)', 'Commodity Channel Index measures deviation from average price; >+100 overbought, <-100 oversold.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('cci')}
+                  title="Hide CCI study"
+                  aria-label="Hide CCI study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -5049,7 +5052,7 @@ export default function ChartWidget({
               className="block w-full overflow-visible"
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
-              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
+              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 14 }).map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5108,15 +5111,18 @@ export default function ChartWidget({
                   -DI: {typeof hoveredData.minusDi === 'number' ? hoveredData.minusDi.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('adx')}
-                title="Hide ADX / DMI study"
-                aria-label="Hide ADX / DMI study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('adx', 'ADX (14)', 'Average Directional Index measures trend strength (>25 trending) with +DI/-DI directional lines.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('adx')}
+                  title="Hide ADX / DMI study"
+                  aria-label="Hide ADX / DMI study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -5296,15 +5302,18 @@ export default function ChartWidget({
                     Y-SCALE: {atrYZoomFactor.toFixed(2)}×
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => toggleStudy('atr')}
-                  title="Hide ATR study"
-                  aria-label="Hide ATR study"
-                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
-                >
-                  <X size={11} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderSubPanelInfoIcon('atr', 'ATR (14)', 'Average True Range measures daily price volatility in dollars; rising ATR indicates expanding range.')}
+                  <button
+                    type="button"
+                    onClick={() => toggleStudy('atr')}
+                    title="Hide ATR study"
+                    aria-label="Hide ATR study"
+                    className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -5501,15 +5510,18 @@ export default function ChartWidget({
                     Y-SCALE: {obvYZoomFactor.toFixed(2)}×
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => toggleStudy('obv')}
-                  title="Hide OBV study"
-                  aria-label="Hide OBV study"
-                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
-                >
-                  <X size={11} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderSubPanelInfoIcon('obv', 'OBV', 'On-Balance Volume accumulates volume on up days minus down days to confirm trend pressure.')}
+                  <button
+                    type="button"
+                    onClick={() => toggleStudy('obv')}
+                    title="Hide OBV study"
+                    aria-label="Hide OBV study"
+                    className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -5540,7 +5552,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
+              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 14 }).map((lvl, idx) => (
                 <text
                   key={`roc-lvl-${idx}`}
                   x={paddingLeft - 6}
@@ -5569,15 +5581,18 @@ export default function ChartWidget({
                   {typeof hoveredData.roc === 'number' ? `${hoveredData.roc >= 0 ? '+' : ''}${hoveredData.roc.toFixed(2)}%` : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('roc')}
-                title="Hide ROC study"
-                aria-label="Hide ROC study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('roc', 'ROC (12)', 'Rate of Change measures 12-period percentage price momentum above or below zero.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('roc')}
+                  title="Hide ROC study"
+                  aria-label="Hide ROC study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
