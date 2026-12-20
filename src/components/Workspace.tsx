@@ -2271,13 +2271,15 @@ export default function Workspace({
       tokens.length <= 2 &&
       RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase());
     if (isDirectTerminalCommand) {
+      const normalizedCmd = tokens.map((t) => t.toUpperCase()).join(' ');
+      const cmdHref = `?cmd=${encodeURIComponent(normalizedCmd)}`;
       setExamplesExpanded(false);
       setMessages((prev) => [
         ...prev,
         { sender: 'user', text: trimmed },
         {
           sender: 'terminal',
-          text: `\`${trimmed}\` looks like a terminal command. Please enter terminal commands in **Global Search** at the top of the screen. You can ask natural-language questions here in ASK QUORIX.`,
+          text: `\`${normalizedCmd}\` is a terminal command. Please enter terminal commands in **Global Search** at the top of the screen, or click to run it now: [${normalizedCmd}](${cmdHref})`,
         },
       ]);
       return;
