@@ -262,17 +262,23 @@ test('Part B3: computeChartBarGeometry and 252-bar 1Y SSR render scale cleanly w
   for (const step of [1.96, 3.15, 4.34, 6.3]) {
     const g = computeChartBarGeometry(step);
     assert.ok(g.candleWidth >= 1.2 && g.candleWidth < step, `candleWidth=${g.candleWidth} must fit within barStep=${step}`);
-    assert.equal(g.volBarWidth, g.candleWidth, `volBarWidth=${g.volBarWidth} must equal candleWidth=${g.candleWidth}`);
+    if (step >= 3.5) {
+      assert.equal(g.volBarWidth, g.candleWidth, `volBarWidth=${g.volBarWidth} must equal candleWidth=${g.candleWidth} at step=${step}`);
+    } else {
+      assert.ok(g.volBarWidth >= 1 && g.volBarWidth < step);
+    }
     assert.equal(g.macdBarWidth, g.volBarWidth);
     assert.ok(g.wickStrokeWidth > 0 && g.wickStrokeWidth <= 1.2);
     assert.ok(g.candleStrokeWidth > 0 && g.candleStrokeWidth <= 1.5);
   }
 
-  // Volume alpha rule at step boundary: 0.15 below 3.5, 0.35 at >= 3.5
+  // Volume alpha and width rule at step boundary: 3.4 (old) vs 3.5 (new)
   assert.equal(computeChartBarGeometry(1.2).volFillAlpha, 0.15);
   assert.equal(computeChartBarGeometry(3.0).volFillAlpha, 0.15);
   assert.equal(computeChartBarGeometry(3.4).volFillAlpha, 0.15);
+  assert.equal(computeChartBarGeometry(3.4).volBarWidth, 2.04);
   assert.equal(computeChartBarGeometry(3.5).volFillAlpha, 0.35);
+  assert.equal(computeChartBarGeometry(3.5).volBarWidth, computeChartBarGeometry(3.5).candleWidth);
 
   // Render full 252-bar 1Y chart with split annotation, HI/LO/PC, and current-price line
   clearMarketHistoryCache();
