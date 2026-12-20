@@ -3171,7 +3171,7 @@ export default function ChartWidget({
 
                 return (
                   <g key={`candle-${i}`}>
-                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth={wickStrokeWidth} shapeRendering={barStep >= 3.5 ? 'crispEdges' : undefined} />
+                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth={wickStrokeWidth} shapeRendering={barStep >= 8 ? 'crispEdges' : undefined} />
                     <rect
                       x={xPos - candleWidth / 2}
                       y={topCandle}
@@ -3180,7 +3180,7 @@ export default function ChartWidget({
                       fill={isUp ? withAlpha(CHART_THEME.direction.up, 0.12) : color}
                       stroke={color}
                       strokeWidth={candleStrokeWidth}
-                      shapeRendering={barStep >= 3.5 ? 'crispEdges' : undefined}
+                      shapeRendering={barStep >= 8 ? 'crispEdges' : undefined}
                       className="cursor-crosshair"
                     />
                   </g>
