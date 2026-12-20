@@ -893,7 +893,7 @@ export default function InstitutionalActivityScreen({
                     >
                       ← SECTORS
                     </button>
-                    <span className="text-zinc-500">/</span>
+                    <span className="text-zinc-400">/</span>
                     <span
                       className="text-white font-extrabold uppercase tracking-wider truncate"
                       title={activeSector.etfName}
@@ -1800,13 +1800,13 @@ export default function InstitutionalActivityScreen({
                         <span>CIK {investorProfile.managerCik}</span>
                         {investorProfile.location && (
                           <>
-                            <span className="text-zinc-500">·</span>
+                            <span className="text-zinc-400">·</span>
                             <span>{investorProfile.location}</span>
                           </>
                         )}
                         {investorProfile.filingDate && (
                           <>
-                            <span className="text-zinc-500">·</span>
+                            <span className="text-zinc-400">·</span>
                             {(() => {
                               const url = getSafeExternalUrl(investorProfile.sourceUrl);
                               if (!url) {
@@ -1848,7 +1848,7 @@ export default function InstitutionalActivityScreen({
                             </span>
                           )}
                         </span>
-                        <span className="text-zinc-500">·</span>
+                        <span className="text-zinc-400">·</span>
                         <span>
                           <span className="text-zinc-400 font-bold uppercase mr-1">POSITIONS</span>
                           <span className="text-[#3498db] font-extrabold">
