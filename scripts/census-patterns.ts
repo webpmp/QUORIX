@@ -182,12 +182,19 @@ async function main() {
       }
 
       const plotRight = svgRect.width - 68;
-      // Collect visible candle bodies (rects inside plot, excluding overlay)
+      // Collect visible candle bodies (rects inside plot, excluding overlay and full-height transparent hit targets)
       const candleBodies = svg
         ? Array.from(svg.querySelectorAll('rect'))
-            .filter(r => (!overlay || !overlay.contains(r)))
+            .filter(r => {
+              if (overlay && overlay.contains(r)) return false;
+              const fill = (r.getAttribute('fill') || '').toLowerCase();
+              const fillOp = parseFloat(r.getAttribute('fill-opacity') || '1');
+              const op = parseFloat(r.getAttribute('opacity') || '1');
+              if (fill === 'transparent' || fill === 'none' || fillOp === 0 || op === 0) return false;
+              return true;
+            })
             .map(r => toRect(r))
-            .filter(r => r && r.w > 1 && r.w <= 20 && r.h >= 1 && r.x >= 0 && r.x + r.w <= plotRight && r.y < svgRect.height * 0.65)
+            .filter(r => r && r.w > 1 && r.w <= 20 && r.h >= 1 && r.h < svgRect.height * 0.45 && r.x >= 0 && r.x + r.w <= plotRight && r.y < svgRect.height * 0.65)
             .sort((a, b) => a.x - b.x)
         : [];
 
@@ -433,7 +440,7 @@ async function main() {
 
     snapshot[s.id] = result.patterns;
     console.log(`=== STATE: ${s.id} (svgWidth=${result.svgWidth}, labelCount=${result.labelCount}, tooltips=${result.tooltipCount}, visibleCandles=${result.visibleCandles}) ===`);
-    console.log(JSON.stringify({ metrics: result.metrics, worstClusters: result.worstClusters }));
+    console.log(JSON.stringify({ metrics: result.metrics, sampleOverlap: result.sampleOverlap, worstClusters: result.worstClusters }));
 
     // Gate assertions
     const m = result.metrics;
