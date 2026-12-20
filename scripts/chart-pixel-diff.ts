@@ -439,7 +439,7 @@ async function main() {
     const manifestPath = path.join(outRoot, 'manifest.json');
     const manifest = fs.existsSync(manifestPath)
       ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-      : { generatedAt: new Date().toISOString(), baselineHead: baselineUrl || 'stored-baseline', currentHead: headSha, states: {} };
+      : { generatedAt: new Date().toISOString(), baselineHead: baselineUrl || 'stored-baseline', currentHead: process.env.npm_package_version || 'HEAD', states: {} };
     manifest.generatedAt = new Date().toISOString();
     manifest.states[state] = { capturedAt: new Date().toISOString(), width: currImg.width, height: currImg.height };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
