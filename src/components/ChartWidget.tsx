@@ -5559,7 +5559,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
+              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 14, minTicks: 3 }).map((lvl, idx) => (
                 <text
                   key={`roc-lvl-${idx}`}
                   x={paddingLeft - 6}
