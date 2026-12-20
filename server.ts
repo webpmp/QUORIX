@@ -1882,8 +1882,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
           : "";
         const output =
           `**${hist.symbol} Historical Closing Price**\n\n` +
-          `${hist.name} (${hist.symbol}) closed at **$${hist.close.toFixed(2)} ${hist.currency}** on **${hist.tradingDate}**.${adjNote}\n\n` +
-          `Source: Yahoo Finance historical market data.`;
+          `${hist.name} (${hist.symbol}) closed at **$${hist.close.toFixed(2)} ${hist.currency}** on **${hist.tradingDate}**.${adjNote}`;
         console.log(
           `[QI ANALYZE] route=historical_close provider=yahoo ticker=${hist.symbol} date=${hist.tradingDate} requested=${hist.requestedDate} elapsed=${Date.now() - startedAt}ms`
         );
@@ -1891,7 +1890,12 @@ app.post("/api/terminal/analyze", async (req, res) => {
           success: true,
           output,
           format: "markdown",
-          links: [],
+          links: [
+            {
+              title: `Yahoo Finance historical market data (${hist.symbol})`,
+              uri: `https://finance.yahoo.com/quote/${encodeURIComponent(mapToYahooSymbol(hist.symbol))}/history`,
+            },
+          ],
           headlines: [],
           provider: "data",
           dataProviders: ["Yahoo Finance"],
