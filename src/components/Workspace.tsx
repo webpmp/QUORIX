@@ -2271,9 +2271,45 @@ export default function Workspace({
       tokens.length <= 2 &&
       RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase());
     if (isDirectTerminalCommand) {
-      const normalizedCmd = tokens.map((t) => t.toUpperCase()).join(' ');
+      const upperTokens = tokens.map((t) => t.toUpperCase());
+      const normalizedCmd = upperTokens.join(' ');
       const cmdHref = `?cmd=${encodeURIComponent(normalizedCmd)}`;
       setExamplesExpanded(false);
+
+      if (upperTokens.length === 2) {
+        const [cmdTok, symTok] = upperTokens;
+        try {
+          const searchRes = await fetch(`/api/market/search?q=${encodeURIComponent(symTok)}`);
+          if (searchRes.ok) {
+            const searchData = await searchRes.json();
+            const quotes: Array<{ symbol?: string }> = Array.isArray(searchData?.quotes)
+              ? searchData.quotes
+              : Array.isArray(searchData)
+              ? searchData
+              : [];
+            const exact = quotes.some((q) => (q?.symbol || '').toUpperCase() === symTok);
+            if (!exact) {
+              const suggestion = quotes[0]?.symbol?.toUpperCase();
+              const suggestionText =
+                suggestion && suggestion !== symTok
+                  ? ` Did you mean [${cmdTok} ${suggestion}](?cmd=${encodeURIComponent(`${cmdTok} ${suggestion}`)})?`
+                  : '';
+              setMessages((prev) => [
+                ...prev,
+                { sender: 'user', text: trimmed },
+                {
+                  sender: 'terminal',
+                  text: `\`${normalizedCmd}\` looks like a terminal command, but \`${symTok}\` could not be validated as a ticker symbol.${suggestionText} Please enter terminal commands in **Global Search** at the top of the screen.`,
+                },
+              ]);
+              return;
+            }
+          }
+        } catch {
+          // If validation request fails, fall back to standard guidance without blocking.
+        }
+      }
+
       setMessages((prev) => [
         ...prev,
         { sender: 'user', text: trimmed },
