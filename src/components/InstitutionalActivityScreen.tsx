@@ -1774,7 +1774,7 @@ export default function InstitutionalActivityScreen({
 
                         {managerPeriods.length > 0 && (
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <label htmlFor="inst-manager-period-select" className="text-zinc-400 font-bold uppercase text-[11px]">
+                            <label htmlFor="inst-manager-period-select" className="text-zinc-400 font-bold uppercase text-xs">
                               MANAGER PERIOD
                             </label>
                             <TerminalSelect
@@ -1909,7 +1909,7 @@ export default function InstitutionalActivityScreen({
                         </div>
                       </div>
 
-                      <span className="text-[11px] text-zinc-400 font-bold uppercase tabular-nums ml-auto">
+                      <span className="text-xs text-zinc-400 font-bold uppercase tabular-nums ml-auto">
                         SHOWING{' '}
                         {filteredProfileHoldings.length === 0
                           ? '0'
@@ -1958,7 +1958,7 @@ export default function InstitutionalActivityScreen({
                                   >
                                     <span>{label}</span>
                                     {isActive && (
-                                      <span className="text-[10px]">
+                                      <span className="text-xs">
                                         {profileSortDir === 'asc' ? '▲' : '▼'}
                                       </span>
                                     )}
@@ -2012,7 +2012,7 @@ export default function InstitutionalActivityScreen({
                                   </button>
                                   {secondaryLabel && (
                                     <span
-                                      className="text-[11px] text-zinc-400 truncate block max-w-full"
+                                      className="text-xs text-zinc-400 truncate block max-w-full"
                                       title={secondaryLabel}
                                     >
                                       {secondaryLabel}
@@ -2048,12 +2048,12 @@ export default function InstitutionalActivityScreen({
                                 >
                                   <span>{formatCompactShares(row.shareChange, true)}</span>
                                   {row.status === 'NEW' ? (
-                                    <span className="ml-1.5 px-1 py-0.5 rounded bg-[#00ff00]/15 border border-[#00ff00]/40 text-[#00ff00] text-[10px] font-bold uppercase">
+                                    <span className="ml-1.5 px-1 py-0.5 rounded bg-[#00ff00]/15 border border-[#00ff00]/40 text-[#00ff00] text-xs font-bold uppercase">
                                       NEW
                                     </span>
                                   ) : (
                                     row.percentChange !== null && (
-                                      <span className="ml-1 text-[11px]">
+                                      <span className="ml-1 text-xs">
                                         ({formatSignedPercent(row.percentChange)})
                                       </span>
                                     )
@@ -2215,7 +2215,7 @@ export default function InstitutionalActivityScreen({
                   </div>
 
                   {changesMeta && (
-                    <span className="text-[11px] text-zinc-400 font-bold uppercase tabular-nums ml-auto">
+                    <span className="text-xs text-zinc-400 font-bold uppercase tabular-nums ml-auto">
                       {changesAppliedTicker
                         ? `SECURITY ${changesAppliedTicker}`
                         : `COHORT ${changesMeta.managersAnalyzed ?? 0} MGRS`}{' '}
@@ -2309,7 +2309,7 @@ export default function InstitutionalActivityScreen({
                               >
                                 {row.managerName}
                               </button>
-                              <span className="text-[11px] text-zinc-400">CIK {row.managerCik}</span>
+                              <span className="text-xs text-zinc-400">CIK {row.managerCik}</span>
                             </td>
                             <td
                               className="py-2 px-2.5 text-right text-zinc-100 font-semibold"
@@ -2324,10 +2324,10 @@ export default function InstitutionalActivityScreen({
                             >
                               <span>{formatCompactShares(row.shareChange, true)}</span>
                               {row.category === 'NEW' ? null : row.category === 'EXITED' && row.percentChange === null ? (
-                                <span className="ml-1 text-[11px]">(EXIT)</span>
+                                <span className="ml-1 text-xs">(EXIT)</span>
                               ) : (
                                 row.percentChange !== null && (
-                                  <span className="ml-1 text-[11px]">
+                                  <span className="ml-1 text-xs">
                                     ({formatSignedPercent(row.percentChange)})
                                   </span>
                                 )

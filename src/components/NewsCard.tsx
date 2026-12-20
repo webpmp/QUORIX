@@ -265,7 +265,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
           href={item.url || 'https://www.reuters.com'}
           target="_blank"
           rel="noopener noreferrer"
-          className="text-zinc-100 hover:text-[#38bdf8] text-[15px] leading-[1.4] font-serif font-normal no-underline break-words"
+          className="text-zinc-100 hover:text-[#38bdf8] text-sm leading-[1.4] font-serif font-normal no-underline break-words"
         >
           {cleanedTitle}
         </a>
@@ -297,7 +297,7 @@ export const NewsCard: React.FC<NewsCardProps> = ({
                 }
               }}
               aria-label={`Filter news by ${t}`}
-              className="font-mono text-[11px] leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
+              className="font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
             >
               {t}
             </button>

@@ -4194,7 +4194,7 @@ export default function Workspace({
                                 return (
                                   <article key={itemKey} className="py-3 first:pt-1 last:pb-1 flex flex-col gap-1.5">
                                     {displayTime && (
-                                      <div className="text-[11px] font-mono text-zinc-400">
+                                      <div className="text-xs font-mono text-zinc-400">
                                         {displayTime}
                                       </div>
                                     )}
@@ -4203,7 +4203,7 @@ export default function Workspace({
                                         href={item.url || 'https://www.reuters.com'}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="text-zinc-100 hover:text-[#38bdf8] text-[15px] leading-[1.4] font-serif font-normal no-underline break-words"
+                                        className="text-zinc-100 hover:text-[#38bdf8] text-sm leading-[1.4] font-serif font-normal no-underline break-words"
                                       >
                                         {cleanedTitle}
                                       </a>
@@ -4227,7 +4227,7 @@ export default function Workspace({
                                               }
                                             }}
                                             aria-label={`Filter news by ${t}`}
-                                            className="font-mono text-[11px] leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
+                                            className="font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
                                           >
                                             {t}
                                           </button>
