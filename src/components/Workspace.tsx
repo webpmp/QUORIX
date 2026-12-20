@@ -2301,6 +2301,7 @@ export default function Workspace({
                 { sender: 'user', text: trimmed },
                 {
                   sender: 'terminal',
+                  format: 'markdown',
                   text: `\`${normalizedCmd}\` looks like a terminal command, but \`${symTok}\` could not be validated as a ticker symbol.${suggestionText} Please enter terminal commands in **Global Search** at the top of the screen.`,
                 },
               ]);
@@ -2317,6 +2318,7 @@ export default function Workspace({
         { sender: 'user', text: trimmed },
         {
           sender: 'terminal',
+          format: 'markdown',
           text: `\`${normalizedCmd}\` is a terminal command. Please enter terminal commands in **Global Search** at the top of the screen, or click to run it now: [${normalizedCmd}](${cmdHref})`,
         },
       ]);
