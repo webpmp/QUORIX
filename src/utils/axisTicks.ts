@@ -3,6 +3,7 @@ export interface NiceTicksInput {
   max: number;
   heightPx: number;
   minSpacingPx?: number;
+  minTicks?: number;
 }
 
 const NICE_MANTISSAS = [1, 2, 2.5, 5];
@@ -26,6 +27,7 @@ export function niceTicks({
   max,
   heightPx,
   minSpacingPx = 28,
+  minTicks = 1,
 }: NiceTicksInput): number[] {
   if (
     !Number.isFinite(min) ||
@@ -59,17 +61,39 @@ export function niceTicks({
     }
   }
 
-  const decimals = getStepDecimals(chosenStep);
-  const eps = chosenStep * 1e-9;
-  const firstIdx = Math.ceil((min - eps) / chosenStep);
-  const lastIdx = Math.floor((max + eps) / chosenStep);
+  const buildTicks = (step: number): number[] => {
+    const decimals = getStepDecimals(step);
+    const eps = step * 1e-9;
+    const firstIdx = Math.ceil((min - eps) / step);
+    const lastIdx = Math.floor((max + eps) / step);
 
-  const ticks: number[] = [];
-  for (let i = firstIdx; i <= lastIdx; i += 1) {
-    const raw = i * chosenStep;
-    const rounded = Number(raw.toFixed(decimals));
-    if (rounded >= min - eps && rounded <= max + eps) {
-      ticks.push(Object.is(rounded, -0) ? 0 : rounded);
+    const result: number[] = [];
+    for (let i = firstIdx; i <= lastIdx; i += 1) {
+      const raw = i * step;
+      const rounded = Number(raw.toFixed(decimals));
+      if (rounded >= min - eps && rounded <= max + eps) {
+        result.push(Object.is(rounded, -0) ? 0 : rounded);
+      }
+    }
+    return result;
+  };
+
+  let ticks = buildTicks(chosenStep);
+  if (minTicks > 1 && ticks.length < minTicks) {
+    // Step down the NICE_MANTISSAS * 10^k sequence until at least minTicks fit inside [min, max]
+    let exp = Math.floor(Math.log10(chosenStep));
+    const scaled = chosenStep / 10 ** exp;
+    let mIdx = NICE_MANTISSAS.findIndex((m) => Math.abs(m - scaled) < 1e-6);
+    if (mIdx < 0) mIdx = NICE_MANTISSAS.length - 1;
+    for (let attempt = 0; attempt < 6 && ticks.length < minTicks; attempt += 1) {
+      mIdx -= 1;
+      if (mIdx < 0) {
+        mIdx = NICE_MANTISSAS.length - 1;
+        exp -= 1;
+      }
+      const nextStep = NICE_MANTISSAS[mIdx] * 10 ** exp;
+      if (nextStep <= 0) break;
+      ticks = buildTicks(nextStep);
     }
   }
   return ticks;

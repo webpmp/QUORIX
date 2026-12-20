@@ -51,3 +51,17 @@ it('niceTicks produces >= 3 round in-range ticks for sub-panel ranges', () => {
   const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 14 });
   assert.ok(cci.length >= 3 && cci.includes(0));
 });
+
+it('niceTicks with minTicks=3 steps down to guarantee >= 3 ticks for OBV, volume, and ADX 25', () => {
+  const obv = niceTicks({ min: -122_000_000, max: 919_000_000, heightPx: 70, minSpacingPx: 24, minTicks: 3 });
+  assert.ok(obv.length >= 3 && obv.includes(0), `obv=${JSON.stringify(obv)}`);
+
+  const vol = niceTicks({ min: 0, max: 113_000_000, heightPx: 70, minSpacingPx: 24, minTicks: 3 });
+  assert.ok(vol.length >= 3 && vol.includes(0), `vol=${JSON.stringify(vol)}`);
+
+  const adx = niceTicks({ min: 0, max: 58, heightPx: 58, minSpacingPx: 14, minTicks: 3 });
+  assert.ok(adx.length >= 3, `adx=${JSON.stringify(adx)}`);
+
+  const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 14, minTicks: 3 });
+  assert.ok(cci.length >= 3 && cci.includes(0), `cci=${JSON.stringify(cci)}`);
+});
