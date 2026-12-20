@@ -18,7 +18,8 @@
     "prebuild": "npm test",
     "lint": "npm test && tsc --noEmit",
     "check:typography": "node scripts/check-typography.mjs",
-    "screenshots": "tsx scripts/capture-screenshots.ts"
+    "screenshots": "tsx scripts/capture-screenshots.ts",
+    "qtv:update-registry": "tsx scripts/build-company-registry.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
