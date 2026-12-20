@@ -26,3 +26,46 @@ export function resolveForcedChartState(
     ? (raw as ForcedChartState)
     : null;
 }
+
+export interface ChartStatusInput {
+  forcedState: ForcedChartState | null;
+  rawBarCount: number;
+  hasResolvedHistory: boolean;
+  isFetching: boolean;
+}
+
+export interface ChartStatusResult {
+  barSliceCount: number | 'all' | 'none';
+  hasResolvedHistoryAttempt: boolean;
+  isHistoryFetching: boolean;
+}
+
+/**
+ * Pure status decision wired by ChartWidget.
+ * When `forcedState` is null (normal loaded path or production build),
+ * it passes through the live fetch state unchanged.
+ */
+export function resolveChartStatus(input: ChartStatusInput): ChartStatusResult {
+  const { forcedState, rawBarCount, hasResolvedHistory, isFetching } = input;
+  if (!forcedState) {
+    return {
+      barSliceCount: 'all',
+      hasResolvedHistoryAttempt: rawBarCount > 0 || hasResolvedHistory,
+      isHistoryFetching: isFetching,
+    };
+  }
+  switch (forcedState) {
+    case 'loading-initial':
+      return { barSliceCount: 'none', hasResolvedHistoryAttempt: false, isHistoryFetching: true };
+    case 'loading-switch':
+      return { barSliceCount: 'all', hasResolvedHistoryAttempt: true, isHistoryFetching: true };
+    case 'empty':
+    case 'error-initial':
+      return { barSliceCount: 'none', hasResolvedHistoryAttempt: true, isHistoryFetching: false };
+    case 'error-stale':
+      return { barSliceCount: 'all', hasResolvedHistoryAttempt: true, isHistoryFetching: false };
+    case 'intraday-few-bars':
+    case 'all-studies-insufficient':
+      return { barSliceCount: 3, hasResolvedHistoryAttempt: rawBarCount > 0, isHistoryFetching: false };
+  }
+}

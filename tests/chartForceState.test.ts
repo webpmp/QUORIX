@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FORCE_CHART_STATES,
+  resolveChartStatus,
   resolveForcedChartState,
 } from '../src/utils/chartForceState';
 
@@ -21,4 +22,54 @@ test('chartForceState: returns null for missing or unknown forceState values', (
   assert.equal(resolveForcedChartState('', true), null);
   assert.equal(resolveForcedChartState('?foo=bar', true), null);
   assert.equal(resolveForcedChartState('?forceState=nonexistent', true), null);
+});
+
+test('resolveChartStatus: unset or production mode takes the live loaded path unchanged', () => {
+  const prodForced = resolveForcedChartState('?forceState=empty', false);
+  assert.equal(prodForced, null);
+  assert.deepEqual(
+    resolveChartStatus({
+      forcedState: prodForced,
+      rawBarCount: 120,
+      hasResolvedHistory: true,
+      isFetching: false,
+    }),
+    { barSliceCount: 'all', hasResolvedHistoryAttempt: true, isHistoryFetching: false }
+  );
+});
+
+test('resolveChartStatus: loading-initial forces no bars and fetching=true', () => {
+  assert.deepEqual(
+    resolveChartStatus({
+      forcedState: 'loading-initial',
+      rawBarCount: 120,
+      hasResolvedHistory: true,
+      isFetching: false,
+    }),
+    { barSliceCount: 'none', hasResolvedHistoryAttempt: false, isHistoryFetching: true }
+  );
+});
+
+test('resolveChartStatus: error-stale keeps cached bars with fetching=false', () => {
+  assert.deepEqual(
+    resolveChartStatus({
+      forcedState: 'error-stale',
+      rawBarCount: 120,
+      hasResolvedHistory: true,
+      isFetching: true,
+    }),
+    { barSliceCount: 'all', hasResolvedHistoryAttempt: true, isHistoryFetching: false }
+  );
+});
+
+test('resolveChartStatus: all-studies-insufficient slices to 3 bars', () => {
+  assert.deepEqual(
+    resolveChartStatus({
+      forcedState: 'all-studies-insufficient',
+      rawBarCount: 120,
+      hasResolvedHistory: true,
+      isFetching: false,
+    }),
+    { barSliceCount: 3, hasResolvedHistoryAttempt: true, isHistoryFetching: false }
+  );
 });
