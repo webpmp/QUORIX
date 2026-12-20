@@ -431,6 +431,29 @@ export function createLocalProvider(options?: {
   };
 }
 
+export function classifyLocalProviderError(err: unknown): string {
+  const e = err as { name?: string; code?: string; status?: number | string; message?: string; cause?: { code?: string } };
+  const msg = String(e?.message || '');
+  const code = String(e?.code || e?.cause?.code || '');
+  if (e?.name === 'AbortError' || e?.name === 'TimeoutError' || /timeout|timed\s*out/i.test(msg)) {
+    return 'timeout';
+  }
+  if (/empty/i.test(msg)) {
+    return 'empty response';
+  }
+  if (e?.status && /^\d{3}$/.test(String(e.status))) {
+    return `HTTP ${e.status}`;
+  }
+  const httpMatch = msg.match(/\bHTTP\s+(\d{3})\b/i);
+  if (httpMatch) {
+    return `HTTP ${httpMatch[1]}`;
+  }
+  if (/ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|fetch failed/i.test(`${code} ${msg}`)) {
+    return 'unreachable';
+  }
+  return 'model error';
+}
+
 export async function runQiProviderChain(params: {
   providers: Record<QiProviderId, QiProvider | undefined>;
   breaker: GeminiQuotaBreaker;
@@ -452,7 +475,9 @@ export async function runQiProviderChain(params: {
   result: QiGenerateResult | null;
   limitReached: boolean;
   geminiUnavailable: boolean;
+  localError?: string;
 }> {
+  let localError: string | undefined;
   const override = (params.providerOverride ?? process.env.QI_PROVIDER ?? '').trim().toLowerCase();
   if (override === 'none') {
     return { result: null, limitReached: false, geminiUnavailable: false };
@@ -578,10 +603,13 @@ export async function runQiProviderChain(params: {
           geminiUnavailable,
         };
       }
-    } catch {
+    } catch (err) {
+      if (id === 'local') {
+        localError = classifyLocalProviderError(err);
+      }
       // Continue to next provider
     }
   }
 
-  return { result: null, limitReached, geminiUnavailable };
+  return { result: null, limitReached, geminiUnavailable, ...(localError ? { localError } : {}) };
 }

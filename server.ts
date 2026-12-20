@@ -2555,7 +2555,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
   } else if (eff.mode !== "none") {
     qiStatusTracker.emit(requestId, dataPlan.length > 0 ? "ANALYZING FINANCIAL DATA" : "GENERATING ANALYSIS");
   }
-  let { result: chainRes, limitReached, geminiUnavailable } = await runQiProviderChain({
+  let { result: chainRes, limitReached, geminiUnavailable, localError } = await runQiProviderChain({
     providers: {
       gemini: ai ? createGeminiProvider(ai) : undefined,
       local: screen === "DES" || screen === "ANR" ? undefined : createLocalProvider(),
@@ -2734,7 +2734,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
         tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus() : "not configured"})`);
       }
       if (eff.mode === "auto" || eff.mode === "local") {
-        tried.push("Local (unavailable — check provider/model status)");
+        tried.push(`Local (${localError || "unavailable"})`);
       }
       reason = tried.join("; ");
       outputMsg = `No AI model is available right now (tried: ${reason}). Try a command such as DES NVDA or check your provider settings.`;
