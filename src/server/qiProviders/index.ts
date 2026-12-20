@@ -340,12 +340,12 @@ export function createLocalProvider(options?: {
   const apiKey = options?.apiKey || process.env.LOCAL_LLM_API_KEY || 'lm-studio';
   const fetchImpl = options?.fetchImpl ?? fetch;
 
-  let cachedAvailable: { ok: boolean; model?: string; expiresAt: number } | null = null;
+  let cachedAvailable: { ok: boolean; model?: string; error?: unknown; expiresAt: number } | null = null;
 
-  async function probeModels(): Promise<{ ok: boolean; model?: string }> {
+  async function probeModels(): Promise<{ ok: boolean; model?: string; error?: unknown }> {
     const now = Date.now();
     if (cachedAvailable && cachedAvailable.expiresAt > now) {
-      return { ok: cachedAvailable.ok, model: cachedAvailable.model };
+      return { ok: cachedAvailable.ok, model: cachedAvailable.model, error: cachedAvailable.error };
     }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1500);
@@ -355,17 +355,18 @@ export function createLocalProvider(options?: {
         signal: controller.signal,
       });
       if (!res.ok) {
-        cachedAvailable = { ok: false, expiresAt: now + 30_000 };
-        return { ok: false };
+        const httpErr = new Error(`Local LLM HTTP ${res.status}`);
+        cachedAvailable = { ok: false, error: httpErr, expiresAt: now + 30_000 };
+        return { ok: false, error: httpErr };
       }
       const data = await res.json();
       const firstModel = data?.data?.[0]?.id;
       const model = configuredModel || firstModel;
       cachedAvailable = { ok: Boolean(model), model, expiresAt: now + 30_000 };
       return { ok: Boolean(model), model };
-    } catch {
-      cachedAvailable = { ok: false, expiresAt: now + 30_000 };
-      return { ok: false };
+    } catch (err) {
+      cachedAvailable = { ok: false, error: err, expiresAt: now + 30_000 };
+      return { ok: false, error: err };
     } finally {
       clearTimeout(timer);
     }
@@ -384,6 +385,7 @@ export function createLocalProvider(options?: {
     async generate(req: QiGenerateRequest): Promise<QiGenerateResult> {
       const probe = await probeModels();
       if (!probe.ok || !probe.model) {
+        if (probe.error) throw probe.error;
         throw new Error('Local LLM unavailable');
       }
       const usedModel = req.model || probe.model;
@@ -448,7 +450,7 @@ export function classifyLocalProviderError(err: unknown): string {
   if (httpMatch) {
     return `HTTP ${httpMatch[1]}`;
   }
-  if (/ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|fetch failed/i.test(`${code} ${msg}`)) {
+  if (/ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|fetch failed|local llm unavailable/i.test(`${code} ${msg}`)) {
     return 'unreachable';
   }
   return 'model error';
