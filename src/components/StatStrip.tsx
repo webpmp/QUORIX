@@ -41,7 +41,7 @@ export const StatStrip: React.FC<StatStripProps> = ({ items, className = '' }) =
 
         return (
           <React.Fragment key={`${item.label}-${idx}`}>
-            {idx > 0 && <span className="text-zinc-600 select-none">·</span>}
+            {idx > 0 && <span className="text-zinc-400 select-none">·</span>}
             {item.onClick ? (
               <button
                 type="button"

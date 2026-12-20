@@ -139,7 +139,7 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
               <InfoTooltipIcon content={helpText} title={title} />
             </span>
           )}
-          {subtitle && <p className="text-[11px] text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
+          {subtitle && <p className="text-xs text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {hoverIdx !== null && dates[hoverIdx] ? (
