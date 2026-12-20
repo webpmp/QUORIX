@@ -1,4 +1,8 @@
 import type { GoogleGenAI } from '@google/genai';
+import {
+  isKnownRegistrySingleWordCompany,
+  resolvePreferredCompanyEntry,
+} from './quorixTvCompanyRegistry';
 
 export type AssetCategory = 'STOCK' | 'ETF' | 'FUND' | 'CRYPTO';
 export type AssetRelevance = 'PRIMARY' | 'SECONDARY' | 'MENTIONED';
@@ -236,49 +240,13 @@ export function hasFinancialContext(text: string): boolean {
   return FINANCIAL_CONTEXT_RE.test(text);
 }
 
-const KNOWN_SINGLE_WORD_COMPANIES = new Set([
-  'nvidia', 'nvidias', 'tesla', 'teslas', 'spacex', 'lilly', 'microsoft', 'alphabet', 'google',
-  'netflix', 'intel', 'amd', 'broadcom', 'palantir', 'coinbase', 'walmart', 'costco', 'disney',
-  'boeing', 'oracle', 'salesforce', 'micron', 'uber', 'spotify', 'infosys', 'cisco', 'adobe',
-  'paypal', 'shopify', 'airbnb', 'chevron', 'exxon', 'pfizer', 'moderna', 'merck', 'abbvie',
-  'amgen', 'gilead', 'starbucks', 'chipotle', 'nike', 'ferrari', 'toyota', 'honda', 'sony',
-  'apple', 'amazon', 'meta', 'zoom', 'snap', 'target', 'block', 'ford', 'visa', 'mastercard',
-  'boeing', 'lockheed', 'raytheon', 'northrop', 'qualcomm', 'arm', 'tsmc', 'asml', 'rivian',
-  'lucid', 'gamestop', 'snowflake', 'crowdstrike', 'servicenow', 'workday', 'datadog',
-  'monday.com', 'sandisk', 'anthropic', 'quantinuum',
-  // Tech / Software / AI / Cloud / Cybersecurity
-  'cloudflare', 'zscaler', 'okta', 'mongodb', 'twilio', 'hubspot', 'atlassian',
-  'autodesk', 'cadence', 'synopsys', 'intuit', 'fortinet', 'akamai', 'verisign',
-  'dropbox', 'asana', 'docusign', 'zoominfo', 'uipath', 'appian', 'guidewire',
-  'veeva', 'godaddy',
-  // Semiconductors & Quantum
-  'teradyne', 'marvell', 'skyworks', 'wolfspeed', 'infineon', 'renesas',
-  'globalfoundries', 'ambarella', 'synaptics', 'ionq', 'rigetti',
-  // Financial Services & Fintech
-  'jpmorgan', 'citigroup', 'blackrock', 'blackstone', 'sofi', 'chubb',
-  'aflac', 'metlife', 'prudential', 'barclays',
-  // Healthcare / Pharma / Biotech
-  'unitedhealth', 'astrazeneca', 'novartis', 'roche', 'sanofi', 'regeneron',
-  'biogen', 'illumina', 'biontech', 'alnylam', 'incyte', 'biomarin', 'sarepta',
-  'exelixis', 'dexcom', 'insulet', 'medtronic', 'stryker', 'danaher', 'bruker',
-  'humana', 'centene', 'molina', 'mckesson',
-  // Energy / Utilities / Materials
-  'conocophillips', 'halliburton', 'valero', 'occidental', 'enbridge', 'nextera',
-  'exelon', 'newmont', 'nucor', 'alcoa', 'linde', 'ecolab',
-  // Industrials / Aerospace & Defense / Auto
-  'caterpillar', 'deere', 'emerson', 'rockwell', 'fortive', 'paccar', 'cummins',
-  'trimble', 'xylem', 'pentair', 'textron', 'leidos', 'l3harris', 'transdigm',
-  'heico', 'howmet', 'stellantis', 'volkswagen', 'porsche', 'xpeng', 'polestar',
-  // Consumer / Retail / Food / Beverage
-  'pepsico', 'mondelez', 'conagra', 'kroger', 'albertsons', 'autozone', 'carmax',
-  'carvana', 'wayfair', 'etsy', 'chewy', 'lululemon', 'crocs', 'deckers',
-  // Telecom / Media / Entertainment / Travel
-  'comcast', 'verizon', 'nintendo', 'vodafone',
-  'roblox', 'draftkings', 'caesars', 'jetblue', 'ryanair',
-]);
-
-const COMPANY_SEARCH_ALIASES: Record<string, string> = {
+// Small, curated map reserved ONLY for genuine exceptions that cannot be derived
+// reliably from the SEC company registry (brand vs. legal name, possessives,
+// ticker preferences, or pre-IPO/alternative names).
+const MANUAL_COMPANY_OVERRIDES: Record<string, string> = {
   google: 'Alphabet',
+  'google llc': 'Alphabet',
+  'google inc': 'Alphabet',
   schwab: 'SCHW',
   santander: 'Banco Santander',
   cigna: 'The Cigna Group',
@@ -290,16 +258,16 @@ const COMPANY_SEARCH_ALIASES: Record<string, string> = {
   onsemi: 'ON',
   agilent: 'A',
   roku: 'ROKU',
-  'google llc': 'Alphabet',
-  'google inc': 'Alphabet',
   spacex: 'Space Exploration Technologies',
-  cerebras: 'Cerebras Systems',
-  'cerebras systems': 'Cerebras Systems',
-  'cerebras systems inc.': 'Cerebras Systems',
   lilly: 'Eli Lilly',
   nvidias: 'Nvidia',
   teslas: 'Tesla',
   apples: 'Apple',
+  anthropic: 'ANT',
+  zoom: 'ZM',
+  'monday.com': 'MNDY',
+  amazon: 'AMZN',
+  jpmorgan: 'JPM',
 };
 
 const NON_CORPORATE_CONTEXT_NOUNS = new Set([
@@ -448,12 +416,19 @@ function isTimePeriodReference(
       !isTimezoneReference(text, m.index, m[0], sym, Boolean(m[3])) &&
       !isTimePeriodReference(text, m.index, m[0], sym, Boolean(m[3]))
     ) {
-      // Skip bare uppercase geographic abbreviations after a comma (e.g., "WASHINGTON, DC",
-      // "Austin, TX") or "Washington DC" without a comma. Explicitly formatted tickers
-      // ($NVDA, (NYSE: ET)) are deliberate and must never be skipped, even after a comma.
+      // Skip bare uppercase 2-letter US state/DC abbreviations after a comma
+      // (e.g., "WASHINGTON, DC", "Austin, TX") or "Washington DC" without a comma.
+      // Explicitly formatted tickers ($NVDA, (NYSE: ET)) and comma-separated ticker
+      // lists (e.g., "EXTR, PLTR, ANET") must never be skipped.
       if (Boolean(m[3])) {
         const beforeToken = text.slice(Math.max(0, m.index - 24), m.index);
-        if (/[A-Za-z]{2,},\s*$/.test(beforeToken)) continue;
+        if (
+          sym.length === 2 &&
+          /^(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$/.test(sym) &&
+          (/(?:[A-Z][a-z]+|[a-z]{2,}),\s*$/.test(beforeToken) || /[A-Z]{6,},\s*$/.test(beforeToken))
+        ) {
+          continue;
+        }
         if (sym === 'DC' && /\bWashington\s+$/i.test(beforeToken)) continue;
       }
       add(sym, 'explicit_ticker', m[0]);
@@ -483,7 +458,7 @@ function isTimePeriodReference(
         const isPossessiveInTitle =
           source === 'title' && new RegExp(`\\b${w1.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:'s|’s)\\b`).test(text);
         if (
-          (KNOWN_SINGLE_WORD_COMPANIES.has(w1Lower) || COMPANY_SEARCH_ALIASES[w1Lower]) &&
+          (MANUAL_COMPANY_OVERRIDES[w1Lower] || isKnownRegistrySingleWordCompany(w1Lower)) &&
           !NON_CORPORATE_CONTEXT_NOUNS.has(nextWordLower)
         ) {
           if (!(AMBIGUOUS_ORDINARY_WORDS.has(w1Lower) && !contextOk && !isPossessiveInTitle)) {
@@ -575,7 +550,31 @@ export async function resolveEntityToInstrument(
   }
 
   try {
-    const aliasTarget = COMPANY_SEARCH_ALIASES[lower];
+    // 1. Manual company overrides (highest priority)
+    const overrideTarget = MANUAL_COMPANY_OVERRIDES[lower];
+    // 2. Local SEC company registry (when no manual override exists and method is company_name)
+    const registryEntry =
+      !overrideTarget && method === 'company_name'
+        ? resolvePreferredCompanyEntry(trimmed)
+        : null;
+
+    if (
+      registryEntry &&
+      !FALSE_POSITIVE_SYMBOLS.has(registryEntry.ticker) &&
+      !isPrivateCompanyInstrument(trimmed, registryEntry.ticker, registryEntry.name)
+    ) {
+      const asset: IdentifiedAssetRaw = {
+        symbol: registryEntry.ticker,
+        name: registryEntry.name,
+        category: 'STOCK',
+        relevance,
+      };
+      resolutionCache.set(cacheKey, { asset, timestamp: now });
+      return asset;
+    }
+
+    // 3. Existing Yahoo Finance search fallback
+    const aliasTarget = overrideTarget;
     const isAliasTicker = Boolean(aliasTarget && /^[A-Z]{1,5}$/.test(aliasTarget));
     const queryTerm = aliasTarget || trimmed;
     const url = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(
@@ -637,12 +636,12 @@ export async function resolveEntityToInstrument(
       const shortLower = (q.shortname || '').toLowerCase();
       const longLower = (q.longname || '').toLowerCase();
       const exactSym = method === 'explicit_ticker' && sym === trimmed.toUpperCase();
-      const searchTarget = (COMPANY_SEARCH_ALIASES[lower] || lower).toLowerCase();
+      const searchTarget = (MANUAL_COMPANY_OVERRIDES[lower] || lower).toLowerCase();
       const startsWithWordRe = new RegExp(`^${searchTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
       const startsWithCompany =
         startsWithWordRe.test(shortLower) || startsWithWordRe.test(longLower);
       const nameMatch =
-        Boolean(COMPANY_SEARCH_ALIASES[lower]) ||
+        Boolean(MANUAL_COMPANY_OVERRIDES[lower]) ||
         (searchTarget.length >= 4 && startsWithCompany);
 
       if (!exactSym && !nameMatch) {
