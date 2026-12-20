@@ -4,6 +4,7 @@ import { QiBadge } from './QiBadge';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
 import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
 import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
+import { RESERVED_COMMAND_TOKENS } from '../utils/terminalCommands';
 import { fetchFndFundamentals } from '../utils/fundamentalsClient';
 import { buildQiFundamentalsPayload, type QiFundamentalsPayload } from '../utils/qiFundamentals';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
@@ -2261,6 +2262,29 @@ export default function Workspace({
   const submitAiPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
+
+    // Direct terminal-command input belongs in Global Search, not ASK.
+    const tokens = trimmed.split(/\s+/);
+    const isDirectTerminalCommand =
+      !/[?.!,]$/.test(trimmed) &&
+      tokens.length >= 1 &&
+      tokens.length <= 2 &&
+      (tokens.length === 1
+        ? RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase())
+        : RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase()) ||
+          RESERVED_COMMAND_TOKENS.has(tokens[1].toUpperCase()));
+    if (isDirectTerminalCommand) {
+      setExamplesExpanded(false);
+      setMessages((prev) => [
+        ...prev,
+        { sender: 'user', text: trimmed },
+        {
+          sender: 'terminal',
+          text: `\`${trimmed}\` looks like a terminal command. Please enter terminal commands in **Global Search** at the top of the screen. You can ask natural-language questions here in ASK QUORIX.`,
+        },
+      ]);
+      return;
+    }
 
     const history = buildQiHistory(messages);
     setExamplesExpanded(false);
