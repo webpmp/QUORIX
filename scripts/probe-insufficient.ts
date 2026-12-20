@@ -79,7 +79,7 @@ async function probeForN(n: number) {
           stroke.includes('#3f3f46') || stroke.includes('#52525b') || stroke.includes('#18181b') ||
           stroke.includes('rgba(');
         if (!isGridOrFrame) {
-          const pts = (d.match(/[ML]\s*[-\d.]+/gi) || []).length;
+          const pts = Math.max(0, d.split(/[MLml]/).length - 1);
           if (pts > 0) dataPaths.push({ stroke, pts });
         }
       }
