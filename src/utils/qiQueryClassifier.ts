@@ -183,6 +183,15 @@ export function classifyVisualIntent(command: string): VisualIntent {
     return { kind: 'unsupported', rule: 6 };
   }
 
+  // Rule 2b: Single-date historical closing-price questions are ASK queries, not charts.
+  if (
+    /\bclos(?:e|ed|ing)(?:\s+price|\s+at)?\b/i.test(cmd) &&
+    !/\b(?:chart|graph|plot|gp)\b/i.test(cmd) &&
+    parseMarketSessionDate(cmd).dateStr
+  ) {
+    return { kind: 'none', rule: 2 };
+  }
+
   // Rule 4: Price chart when there is a price cue.
   if (CHART_INTENT_RE.test(cmd)) {
     const { period, periodNote } = parseChartPeriod(cmd);
