@@ -1,0 +1,322 @@
+{
+  "aapl-6m-patterns": [
+    {
+      "id": "aapl-6m-patterns-p0",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 29,
+      "endBarIndex": 47,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p1",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 45,
+      "endBarIndex": 107,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p2",
+      "type": "2B TOP",
+      "startBarIndex": 120,
+      "endBarIndex": 151,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p3",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 120,
+      "endBarIndex": 168,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p4",
+      "type": "2B TOP",
+      "startBarIndex": 150,
+      "endBarIndex": 167,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p5",
+      "type": "2B BOTTOM",
+      "startBarIndex": 160,
+      "endBarIndex": 176,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p6",
+      "type": "2B TOP",
+      "startBarIndex": 166,
+      "endBarIndex": 182,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p7",
+      "type": "RISE WEDGE",
+      "startBarIndex": 166,
+      "endBarIndex": 233,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p8",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 178,
+      "endBarIndex": 185,
+      "direction": "neutral"
+    },
+    {
+      "id": "aapl-6m-patterns-p9",
+      "type": "2B BOTTOM",
+      "startBarIndex": 180,
+      "endBarIndex": 234,
+      "direction": "neutral"
+    }
+  ],
+  "all-studies": [
+    {
+      "id": "all-studies-p0",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 29,
+      "endBarIndex": 47,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p1",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 45,
+      "endBarIndex": 107,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p2",
+      "type": "2B TOP",
+      "startBarIndex": 120,
+      "endBarIndex": 151,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p3",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 120,
+      "endBarIndex": 168,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p4",
+      "type": "2B TOP",
+      "startBarIndex": 150,
+      "endBarIndex": 167,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p5",
+      "type": "2B BOTTOM",
+      "startBarIndex": 160,
+      "endBarIndex": 176,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p6",
+      "type": "2B TOP",
+      "startBarIndex": 166,
+      "endBarIndex": 182,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p7",
+      "type": "RISE WEDGE",
+      "startBarIndex": 166,
+      "endBarIndex": 233,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p8",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 178,
+      "endBarIndex": 185,
+      "direction": "neutral"
+    },
+    {
+      "id": "all-studies-p9",
+      "type": "2B BOTTOM",
+      "startBarIndex": 180,
+      "endBarIndex": 234,
+      "direction": "neutral"
+    }
+  ],
+  "hover": [
+    {
+      "id": "hover-p0",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 29,
+      "endBarIndex": 47,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p1",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 45,
+      "endBarIndex": 107,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p2",
+      "type": "2B TOP",
+      "startBarIndex": 120,
+      "endBarIndex": 151,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p3",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 120,
+      "endBarIndex": 168,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p4",
+      "type": "2B TOP",
+      "startBarIndex": 150,
+      "endBarIndex": 167,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p5",
+      "type": "2B BOTTOM",
+      "startBarIndex": 160,
+      "endBarIndex": 176,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p6",
+      "type": "2B TOP",
+      "startBarIndex": 166,
+      "endBarIndex": 182,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p7",
+      "type": "RISE WEDGE",
+      "startBarIndex": 166,
+      "endBarIndex": 233,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p8",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 178,
+      "endBarIndex": 185,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-p9",
+      "type": "2B BOTTOM",
+      "startBarIndex": 180,
+      "endBarIndex": 234,
+      "direction": "neutral"
+    }
+  ],
+  "intraday": [
+    {
+      "id": "intraday-p0",
+      "type": "3 SOLDIERS",
+      "startBarIndex": 2,
+      "endBarIndex": 5,
+      "direction": "neutral"
+    },
+    {
+      "id": "intraday-p1",
+      "type": "SHOOT STAR",
+      "startBarIndex": 4,
+      "endBarIndex": 6,
+      "direction": "neutral"
+    }
+  ],
+  "hover-intraday": [
+    {
+      "id": "hover-intraday-p0",
+      "type": "3 SOLDIERS",
+      "startBarIndex": 2,
+      "endBarIndex": 5,
+      "direction": "neutral"
+    },
+    {
+      "id": "hover-intraday-p1",
+      "type": "SHOOT STAR",
+      "startBarIndex": 4,
+      "endBarIndex": 6,
+      "direction": "neutral"
+    }
+  ],
+  "header-narrow-all-studies": [
+    {
+      "id": "header-narrow-all-studies-p0",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 29,
+      "endBarIndex": 47,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p1",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 45,
+      "endBarIndex": 107,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p2",
+      "type": "2B TOP",
+      "startBarIndex": 120,
+      "endBarIndex": 151,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p3",
+      "type": "UNLABELED_STRUCTURAL",
+      "startBarIndex": 120,
+      "endBarIndex": 168,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p4",
+      "type": "2B TOP",
+      "startBarIndex": 150,
+      "endBarIndex": 167,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p5",
+      "type": "2B BOTTOM",
+      "startBarIndex": 160,
+      "endBarIndex": 176,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p6",
+      "type": "2B TOP",
+      "startBarIndex": 166,
+      "endBarIndex": 182,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p7",
+      "type": "RISE WEDGE",
+      "startBarIndex": 166,
+      "endBarIndex": 233,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p8",
+      "type": "ZONE_STRUCTURAL",
+      "startBarIndex": 178,
+      "endBarIndex": 185,
+      "direction": "neutral"
+    },
+    {
+      "id": "header-narrow-all-studies-p9",
+      "type": "2B BOTTOM",
+      "startBarIndex": 180,
+      "endBarIndex": 234,
+      "direction": "neutral"
+    }
+  ]
+}
