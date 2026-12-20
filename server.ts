@@ -87,6 +87,7 @@ import {
   buildDeterministicMarketSummary,
   type RawYahooQuote,
 } from "./src/server/marketSessionSnapshot";
+import { parseMarketSessionDate } from "./src/utils/marketSessionDateParser";
 import { loadQiFundamentals } from "./src/server/qiFundamentals";
 import {
   filterRotationCandidates,
@@ -799,6 +800,64 @@ async function fetchYahooQuoteSummary(symbol: string): Promise<any | null> {
     }
   }
   return null;
+}
+
+async function fetchYahooHistoricalClose(
+  symbol: string,
+  requestedDate: string
+): Promise<{
+  symbol: string;
+  name: string;
+  currency: string;
+  close: number;
+  tradingDate: string;
+  requestedDate: string;
+  adjusted: boolean;
+} | null> {
+  try {
+    const yfSymbol = mapToYahooSymbol(symbol.toUpperCase());
+    const url = `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yfSymbol)}?interval=1d&range=3mo`;
+    const res = await fetch(url, { headers: { "User-Agent": YAHOO_UA } });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const result = data?.chart?.result?.[0];
+    const meta = result?.meta;
+    const timestamps: number[] = result?.timestamp || [];
+    const closes: Array<number | null> = result?.indicators?.quote?.[0]?.close || [];
+    if (!meta || timestamps.length === 0 || closes.length === 0) return null;
+
+    const fmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/New_York",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+
+    let best: { tradingDate: string; close: number } | null = null;
+    for (let i = 0; i < timestamps.length; i++) {
+      const ts = timestamps[i];
+      const closeVal = closes[i];
+      if (typeof ts !== "number" || typeof closeVal !== "number" || !Number.isFinite(closeVal)) {
+        continue;
+      }
+      const dateStr = fmt.format(new Date(ts * 1000));
+      if (dateStr <= requestedDate) {
+        best = { tradingDate: dateStr, close: closeVal };
+      }
+    }
+    if (!best) return null;
+    return {
+      symbol: symbol.toUpperCase(),
+      name: meta.longName || meta.shortName || symbol.toUpperCase(),
+      currency: meta.currency || "USD",
+      close: best.close,
+      tradingDate: best.tradingDate,
+      requestedDate,
+      adjusted: best.tradingDate !== requestedDate,
+    };
+  } catch {
+    return null;
+  }
 }
 
 async function fetchYahooChartSnapshot(symbol: string): Promise<any | null> {
@@ -1805,7 +1864,60 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
   }
 
-  // 1a. Route market-session recap queries deterministically (zero LLM dependency)
+  // 1a. Route single-date historical closing-price queries deterministically (zero LLM hallucination)
+  if (
+    screen !== "DES" &&
+    screen !== "ANR" &&
+    /\bclos(?:e|ed|ing)(?:\s+price|\s+at)?\b/i.test(cmdStr) &&
+    !/\b(?:chart|graph|plot|gp)\b/i.test(cmdStr)
+  ) {
+    const parsedHistDate = parseMarketSessionDate(cmdStr);
+    const histTickers = extractTickersFromCommand(cmdStr, ticker);
+    if (parsedHistDate.dateStr && !parsedHistDate.isRange && histTickers.length > 0) {
+      const targetSym = histTickers[0];
+      const hist = await fetchYahooHistoricalClose(targetSym, parsedHistDate.dateStr);
+      if (hist) {
+        const adjNote = hist.adjusted
+          ? `\n\n*Note: ${hist.requestedDate} was not a trading day; showing the preceding trading session (${hist.tradingDate}).*`
+          : "";
+        const output =
+          `**${hist.symbol} Historical Closing Price**\n\n` +
+          `${hist.name} (${hist.symbol}) closed at **$${hist.close.toFixed(2)} ${hist.currency}** on **${hist.tradingDate}**.${adjNote}\n\n` +
+          `Source: Yahoo Finance historical market data.`;
+        console.log(
+          `[QI ANALYZE] route=historical_close provider=yahoo ticker=${hist.symbol} date=${hist.tradingDate} requested=${hist.requestedDate} elapsed=${Date.now() - startedAt}ms`
+        );
+        return res.json({
+          success: true,
+          output,
+          format: "markdown",
+          links: [],
+          headlines: [],
+          provider: "data",
+          dataProviders: ["Yahoo Finance"],
+          resolvedTickers: [hist.symbol],
+          grounded: true,
+          groundingType: "data",
+          modelUsed: "yahoo-finance-historical-close",
+          timestamp: new Date().toISOString(),
+        });
+      }
+      return res.json({
+        success: true,
+        output: `Historical closing price data for **${targetSym}** on **${parsedHistDate.dateStr}** is unavailable right now. No current quote was substituted.`,
+        format: "markdown",
+        links: [],
+        headlines: [],
+        provider: "data",
+        resolvedTickers: [targetSym],
+        grounded: false,
+        modelUsed: "yahoo-finance-historical-close",
+        timestamp: new Date().toISOString(),
+      });
+    }
+  }
+
+  // 1b. Route market-session recap queries deterministically (zero LLM dependency)
   const marketSessionIntent = classifyMarketSessionQuery(cmdStr, []);
   if (marketSessionIntent.isMarketSession && screen !== "DES" && screen !== "ANR") {
     if (marketSessionIntent.isRange) {
