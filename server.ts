@@ -937,7 +937,8 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
     if (clean && !found.includes(clean)) found.push(clean);
   };
 
-  const upper = command.toUpperCase();
+  const normalizedCommand = command.replace(/([A-Za-z]{1,5})['’]s\b/g, "$1");
+  const upper = normalizedCommand.toUpperCase();
 
   // 1. Named company/index keywords
   for (const [name, sym] of Object.entries(COMPANY_NAME_TO_TICKER)) {
@@ -972,9 +973,17 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
     /\b([a-zA-Z]{1,5})\s+(?:fundamentals|financials|revenue|sales|earnings|margins?|fcf|cash\s+flow|debt|chart|price|stock|share)\b/gi,
   ];
   for (const re of verbPatterns) {
-    for (const m of command.matchAll(re)) {
+    for (const m of normalizedCommand.matchAll(re)) {
       for (let idx = 1; idx < m.length; idx++) {
-        const tok = (m[idx] || "").toUpperCase();
+        let tok = (m[idx] || "").toUpperCase();
+        if (
+          tok.length >= 3 &&
+          tok.endsWith("S") &&
+          !KNOWN_EQUITY_TICKERS.has(tok) &&
+          KNOWN_EQUITY_TICKERS.has(tok.slice(0, -1))
+        ) {
+          tok = tok.slice(0, -1);
+        }
         if (tok && !TICKER_STOP_WORDS.has(tok)) add(tok);
       }
     }
@@ -2725,7 +2734,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
         tried.push(`Gemini (${ai ? qiQuotaBreaker.getStatus() : "not configured"})`);
       }
       if (eff.mode === "auto" || eff.mode === "local") {
-        tried.push("Local (unreachable)");
+        tried.push("Local (unavailable — check provider/model status)");
       }
       reason = tried.join("; ");
       outputMsg = `No AI model is available right now (tried: ${reason}). Try a command such as DES NVDA or check your provider settings.`;
