@@ -4996,7 +4996,7 @@ export default function ChartWidget({
                   strokeDasharray="2,2"
                 />
               ))}
-              {[100, 0, -100]
+              {[100, -100]
                 .concat(
                   [200, -200].filter(
                     (lvl) =>

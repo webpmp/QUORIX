@@ -77,7 +77,7 @@ async function main() {
         failed = true;
       }
       if (r.panelId === 'cci') {
-        for (const req of ['+100', '0', '-100']) {
+        for (const req of ['+100', '-100']) {
           if (!r.labels.includes(req)) {
             console.error(`CCI_GATE_FAIL: missing required label "${req}" in ${st.name} (got ${JSON.stringify(r.labels)})`);
             failed = true;
