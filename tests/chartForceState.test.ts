@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   FORCE_CHART_STATES,
   resolveChartStatus,
@@ -72,4 +74,13 @@ test('resolveChartStatus: all-studies-insufficient slices to 3 bars', () => {
     }),
     { barSliceCount: 3, hasResolvedHistoryAttempt: true, isHistoryFetching: false }
   );
+});
+
+test('ChartWidget.tsx imports and calls resolveChartStatus', () => {
+  const src = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/ChartWidget.tsx'),
+    'utf8'
+  );
+  assert.match(src, /import\s*\{[^}]*\bresolveChartStatus\b[^}]*\}\s*from\s*'\.\.\/utils\/chartForceState'/);
+  assert.match(src, /\bresolveChartStatus\s*\(/);
 });

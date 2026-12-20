@@ -67,7 +67,7 @@ import {
   StudyId,
   computeWilderRSIArray,
 } from '../utils/technicalStudies';
-import { resolveForcedChartState } from '../utils/chartForceState';
+import { resolveChartStatus, resolveForcedChartState } from '../utils/chartForceState';
 import {
   deriveChartDataPhase,
   getCachedMarketHistory,
@@ -610,15 +610,21 @@ export default function ChartWidget({
       ? historyState.bars
       : cachedEntry?.bars || [];
 
+  const chartStatus = resolveChartStatus({
+    forcedState: forcedChartState,
+    rawBarCount: rawActiveBars.length,
+    hasResolvedHistory:
+      (historyState !== null && historyState.key === currentKey) ||
+      resolvedEmptyKey === currentKey,
+    isFetching: Boolean(currentKey) && historyLoadingKey === currentKey,
+  });
+
   const activeBars =
-    forcedChartState === 'loading-initial' ||
-    forcedChartState === 'empty' ||
-    forcedChartState === 'error-initial'
+    chartStatus.barSliceCount === 'none'
       ? []
-      : forcedChartState === 'intraday-few-bars' ||
-          forcedChartState === 'all-studies-insufficient'
-        ? rawActiveBars.slice(-3)
-        : rawActiveBars;
+      : chartStatus.barSliceCount === 'all'
+        ? rawActiveBars
+        : rawActiveBars.slice(-chartStatus.barSliceCount);
 
   const activeSplits =
     historyState && historyState.key === currentKey
@@ -626,22 +632,8 @@ export default function ChartWidget({
       : cachedEntry?.splits || [];
 
   const hasUsableBars = activeBars.length > 0;
-  const hasResolvedHistoryAttempt =
-    forcedChartState === 'loading-initial'
-      ? false
-      : forcedChartState === 'empty' || forcedChartState === 'error-initial'
-        ? true
-        : hasUsableBars ||
-          (historyState !== null && historyState.key === currentKey) ||
-          resolvedEmptyKey === currentKey;
-  const isHistoryFetching =
-    forcedChartState === 'loading-initial' || forcedChartState === 'loading-switch'
-      ? true
-      : forcedChartState === 'empty' ||
-          forcedChartState === 'error-initial' ||
-          forcedChartState === 'error-stale'
-        ? false
-        : Boolean(currentKey) && historyLoadingKey === currentKey;
+  const hasResolvedHistoryAttempt = chartStatus.hasResolvedHistoryAttempt;
+  const isHistoryFetching = chartStatus.isHistoryFetching;
 
   const chartDataPhase = deriveChartDataPhase({
     hasStock: Boolean(stock),
