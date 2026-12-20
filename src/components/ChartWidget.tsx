@@ -5057,11 +5057,8 @@ export default function ChartWidget({
               className="block w-full overflow-visible"
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
-              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 14, minTicks: 3 })
-                .filter((lvl) => lvl === 25 || Math.abs(getAdxY(lvl) - getAdxY(25)) >= 8)
-                .concat(adxMax >= 25 ? [25] : [])
-                .filter((lvl, idx, arr) => arr.indexOf(lvl) === idx)
-                .sort((a, b) => a - b)
+              {[0, 25, 50]
+                .filter((lvl) => lvl <= Math.max(50, adxMax))
                 .map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
                   <line

@@ -76,3 +76,11 @@ it('niceTicks covers MACD ±4.2, ROC ±21%, CCI ±100/0, volume 0..113M with min
   const vol = niceTicks({ min: 0, max: 113_500_000, heightPx: 60, minSpacingPx: 18, minTicks: 3 });
   assert.ok(vol.length >= 3 && vol.includes(0));
 });
+
+it('minTicks yields to spacing on a 58px panel (OBV and CCI ranges)', () => {
+  const maxTicks58 = Math.floor((58 + 6) / 18); // 3
+  const obv = niceTicks({ min: -122_000_000, max: 919_000_000, heightPx: 58, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(obv.length <= maxTicks58, `obv=${JSON.stringify(obv)} exceeded maxTicks=${maxTicks58}`);
+  const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(cci.length <= maxTicks58, `cci=${JSON.stringify(cci)} exceeded maxTicks=${maxTicks58}`);
+});

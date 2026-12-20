@@ -79,8 +79,10 @@ export function niceTicks({
   };
 
   let ticks = buildTicks(chosenStep);
+  const maxTicks = Math.max(2, Math.floor((heightPx + 6) / 18));
   if (minTicks > 1 && ticks.length < minTicks) {
-    // Step down the NICE_MANTISSAS * 10^k sequence until at least minTicks fit inside [min, max]
+    // Step down the NICE_MANTISSAS * 10^k sequence until at least minTicks fit inside [min, max],
+    // without exceeding maxTicks (spacing always beats minTicks).
     let exp = Math.floor(Math.log10(chosenStep));
     const scaled = chosenStep / 10 ** exp;
     let mIdx = NICE_MANTISSAS.findIndex((m) => Math.abs(m - scaled) < 1e-6);
@@ -93,7 +95,9 @@ export function niceTicks({
       }
       const nextStep = NICE_MANTISSAS[mIdx] * 10 ** exp;
       if (nextStep <= 0) break;
-      ticks = buildTicks(nextStep);
+      const nextTicks = buildTicks(nextStep);
+      if (nextTicks.length > maxTicks) break;
+      ticks = nextTicks;
     }
   }
   return ticks;
