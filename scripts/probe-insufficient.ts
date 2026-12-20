@@ -5,7 +5,7 @@ const STUDIES = ['MACD', 'STOCH', 'CCI', 'ADX', 'ATR', 'OBV', 'ROC'];
 const EXPECTED_PANELS = ['price', 'volume', 'rsi', 'macd', 'stoch', 'cci', 'adx', 'atr', 'obv', 'roc'];
 const SUB_PANELS = ['volume', 'rsi', 'macd', 'stoch', 'cci', 'adx', 'atr', 'obv', 'roc'];
 
-const BAR_COUNTS = [3, 5, 8, 20];
+const BAR_COUNTS = [3, 8, 20];
 
 const REQUIRED_BARS: Record<string, string> = {
   volume: '1 (raw volume)',
@@ -67,16 +67,37 @@ async function probeForN(n: number) {
       const texts = Array.from(el.querySelectorAll('text')).map(t => (t.textContent || '').trim()).filter(Boolean);
       let nanCount = 0;
       let infCount = 0;
+      const dataPaths = [];
       for (const p of paths) {
         const d = p.getAttribute('d') || '';
         if (d.includes('NaN')) nanCount++;
         if (d.includes('Infinity')) infCount++;
+        const stroke = (p.getAttribute('stroke') || '').toLowerCase().trim();
+        const dash = p.getAttribute('stroke-dasharray');
+        const isGridOrFrame = !stroke || stroke === 'none' || Boolean(dash) ||
+          stroke.includes('#27272a') || stroke.includes('#1f2937') || stroke.includes('#333') ||
+          stroke.includes('#3f3f46') || stroke.includes('#52525b') || stroke.includes('#18181b') ||
+          stroke.includes('rgba(');
+        if (!isGridOrFrame) {
+          const pts = (d.match(/[ML]\s*[-\d.]+/gi) || []).length;
+          if (pts > 0) dataPaths.push({ stroke, pts });
+        }
       }
+      const maxPts = dataPaths.reduce((acc, dp) => Math.max(acc, dp.pts), 0);
+      const verdict = dataPaths.length === 0
+        ? 'no data line'
+        : maxPts === 1
+          ? 'single point'
+          : maxPts < 10
+            ? 'partial line (' + maxPts + ' points)'
+            : 'full line';
       details[id] = {
         pathCount: paths.length,
         rectCount: rects.length,
         nanCount,
         infCount,
+        dataPaths,
+        verdict,
         axisLabels: texts.slice(0, 8),
         textSnippet: (el.textContent || '').trim().slice(0, 100),
       };
@@ -102,7 +123,7 @@ async function main() {
         continue;
       }
       console.log(
-        `  [${id}] avail=${n} req="${REQUIRED_BARS[id]}" paths=${d.pathCount} rects=${d.rectCount} NaN=${d.nanCount} Infinity=${d.infCount} labels=${JSON.stringify(d.axisLabels)}`
+        `  [${id}] avail=${n} dataPaths=${d.dataPaths.length} pts=${JSON.stringify(d.dataPaths.map((x: any) => x.pts))} verdict="${d.verdict}" NaN=${d.nanCount} labels=${JSON.stringify(d.axisLabels)}`
       );
     }
   }
