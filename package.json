@@ -12,6 +12,7 @@
     "chart:diff": "tsx scripts/chart-pixel-diff.ts",
     "chart:census-patterns": "tsx scripts/census-patterns.ts",
     "chart:probe": "tsx scripts/probe-subpanels.ts",
+    "chart:probe-insufficient": "tsx scripts/probe-insufficient.ts",
     "chart:review": "tsx scripts/chart-review.ts",
     "test:all": "tsx --import ./tests/helpers/assetLoader.mjs --test tests/*.test.ts",
     "prebuild": "npm test",
