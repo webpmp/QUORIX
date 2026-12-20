@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   FORCE_CHART_STATES,
   resolveChartStatus,
+  resolveForcedBarCount,
   resolveForcedChartState,
 } from '../src/utils/chartForceState';
 
@@ -83,4 +84,25 @@ test('ChartWidget.tsx imports and calls resolveChartStatus', () => {
   );
   assert.match(src, /import\s*\{[^}]*\bresolveChartStatus\b[^}]*\}\s*from\s*'\.\.\/utils\/chartForceState'/);
   assert.match(src, /\bresolveChartStatus\s*\(/);
+});
+
+test('resolveForcedBarCount: ignored in production and parses positive integers in dev/test', () => {
+  assert.equal(resolveForcedBarCount('?bars=5', false), null);
+  assert.equal(resolveForcedBarCount('?bars=5', true), 5);
+  assert.equal(resolveForcedBarCount('?bars=8', true), 8);
+  assert.equal(resolveForcedBarCount('?bars=0', true), null);
+  assert.equal(resolveForcedBarCount('', true), null);
+});
+
+test('resolveChartStatus: respects forcedBarCount for all-studies-insufficient', () => {
+  assert.deepEqual(
+    resolveChartStatus({
+      forcedState: 'all-studies-insufficient',
+      rawBarCount: 120,
+      hasResolvedHistory: true,
+      isFetching: false,
+      forcedBarCount: 5,
+    }),
+    { barSliceCount: 5, hasResolvedHistoryAttempt: true, isHistoryFetching: false }
+  );
 });

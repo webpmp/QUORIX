@@ -27,11 +27,24 @@ export function resolveForcedChartState(
     : null;
 }
 
+export function resolveForcedBarCount(
+  search: string,
+  isDevOrTest: boolean
+): number | null {
+  if (!isDevOrTest) return null;
+  const params = new URLSearchParams(search);
+  const raw = params.get('bars');
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export interface ChartStatusInput {
   forcedState: ForcedChartState | null;
   rawBarCount: number;
   hasResolvedHistory: boolean;
   isFetching: boolean;
+  forcedBarCount?: number | null;
 }
 
 export interface ChartStatusResult {
@@ -46,7 +59,7 @@ export interface ChartStatusResult {
  * it passes through the live fetch state unchanged.
  */
 export function resolveChartStatus(input: ChartStatusInput): ChartStatusResult {
-  const { forcedState, rawBarCount, hasResolvedHistory, isFetching } = input;
+  const { forcedState, rawBarCount, hasResolvedHistory, isFetching, forcedBarCount } = input;
   if (!forcedState) {
     return {
       barSliceCount: 'all',
@@ -66,6 +79,10 @@ export function resolveChartStatus(input: ChartStatusInput): ChartStatusResult {
       return { barSliceCount: 'all', hasResolvedHistoryAttempt: true, isHistoryFetching: false };
     case 'intraday-few-bars':
     case 'all-studies-insufficient':
-      return { barSliceCount: 3, hasResolvedHistoryAttempt: rawBarCount > 0, isHistoryFetching: false };
+      return {
+        barSliceCount: forcedBarCount && forcedBarCount > 0 ? forcedBarCount : 3,
+        hasResolvedHistoryAttempt: rawBarCount > 0,
+        isHistoryFetching: false,
+      };
   }
 }

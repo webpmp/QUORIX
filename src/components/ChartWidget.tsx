@@ -67,7 +67,11 @@ import {
   StudyId,
   computeWilderRSIArray,
 } from '../utils/technicalStudies';
-import { resolveChartStatus, resolveForcedChartState } from '../utils/chartForceState';
+import {
+  resolveChartStatus,
+  resolveForcedBarCount,
+  resolveForcedChartState,
+} from '../utils/chartForceState';
 import {
   deriveChartDataPhase,
   getCachedMarketHistory,
@@ -610,6 +614,14 @@ export default function ChartWidget({
       ? historyState.bars
       : cachedEntry?.bars || [];
 
+  const forcedBarCount =
+    typeof window !== 'undefined'
+      ? resolveForcedBarCount(
+          window.location.search,
+          Boolean(import.meta.env.DEV || import.meta.env.MODE === 'test')
+        )
+      : null;
+
   const chartStatus = resolveChartStatus({
     forcedState: forcedChartState,
     rawBarCount: rawActiveBars.length,
@@ -617,6 +629,7 @@ export default function ChartWidget({
       (historyState !== null && historyState.key === currentKey) ||
       resolvedEmptyKey === currentKey,
     isFetching: Boolean(currentKey) && historyLoadingKey === currentKey,
+    forcedBarCount,
   });
 
   const activeBars =
