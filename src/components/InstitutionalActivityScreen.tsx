@@ -1294,7 +1294,7 @@ export default function InstitutionalActivityScreen({
                       NO INSTITUTIONAL HOLDINGS FOUND
                     </div>
                     <div className="text-zinc-400 text-xs">
-                      Enter a ticker in the global search to view institutional holdings. Example:{' '}
+                      Enter a ticker in Search to view institutional holdings. Example:{' '}
                       <button
                         type="button"
                         onClick={() => onExecuteCommand?.('INST NVDA')}
