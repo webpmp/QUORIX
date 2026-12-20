@@ -4025,18 +4025,23 @@ export default function ChartWidget({
                 </text>
               )}
 
-              <text
-                x={paddingLeft - 12}
-                y={volExtraHeight === 0 ? volPaddingTop + 6 : getVolY(visibleMaxVolume) + 3}
-                textAnchor="end"
-                fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#e4e4e7'}
-                fontSize="9.5"
-                fontFamily="monospace"
-                fontWeight="bold"
-                className="pointer-events-none"
-              >
-                {formatAxisVolume(visibleMaxVolume)}
-              </text>
+              {niceTicks({ min: 0, max: visibleMaxVolume, heightPx: volScaleHeight, minSpacingPx: 18, minTicks: 3 })
+                .filter((lvl) => lvl > 0)
+                .map((lvl) => (
+                  <text
+                    key={`vol-tick-${lvl}`}
+                    x={paddingLeft - 12}
+                    y={getVolY(lvl) + 3}
+                    textAnchor="end"
+                    fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
+                    fontSize="9.5"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                    className="pointer-events-none"
+                  >
+                    {formatAxisVolume(lvl)}
+                  </text>
+                ))}
               {isVolYZoomed && (
                 <text
                   x={paddingLeft - 12}
@@ -4991,7 +4996,7 @@ export default function ChartWidget({
                   strokeDasharray="2,2"
                 />
               ))}
-              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 14, minTicks: 3 }).map((lvl) => (
+              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl) => (
                 <text
                   key={`cci-lvl-${lvl}`}
                   x={paddingLeft - 6}

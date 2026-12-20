@@ -65,3 +65,14 @@ it('niceTicks with minTicks=3 steps down to guarantee >= 3 ticks for OBV, volume
   const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 14, minTicks: 3 });
   assert.ok(cci.length >= 3 && cci.includes(0), `cci=${JSON.stringify(cci)}`);
 });
+
+it('niceTicks covers MACD ±4.2, ROC ±21%, CCI ±100/0, volume 0..113M with minTicks=3', () => {
+  const macd = niceTicks({ min: -4.2, max: 4.2, heightPx: 92, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(macd.length >= 3 && macd.includes(0));
+  const roc = niceTicks({ min: -21, max: 21, heightPx: 58, minSpacingPx: 14, minTicks: 3 });
+  assert.ok(roc.length >= 3 && roc.includes(0));
+  const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(cci.length >= 3 && cci.includes(0));
+  const vol = niceTicks({ min: 0, max: 113_500_000, heightPx: 60, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(vol.length >= 3 && vol.includes(0));
+});
