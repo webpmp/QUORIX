@@ -149,3 +149,27 @@ test('PatternOverlayLayer: trendline style reduces width to 1px, finer dash, and
   assert.equal(PATTERN_TRENDLINE_STYLE.confirmedOpacity, 0.54);
   assert.equal(PATTERN_TRENDLINE_STYLE.formingOpacity, 0.33);
 });
+
+test('patternLabelPlacement: uncontested label at tier 0 gets no leader line', () => {
+  const items: PatternLabelInput[] = [
+    { id: 'uncontested', anchor: { x: 200, y: 120 }, size: { w: 40, h: 10 }, priority: 1, side: 'above' },
+  ];
+  const placed = placePatternLabels(items, DEFAULT_BOUNDS);
+  assert.equal(placed[0].hidden, false);
+  assert.equal(placed[0].leaderLine, undefined);
+});
+
+test('patternLabelPlacement: label pushed two tiers gets a 1px leader line', () => {
+  // Block tier 0 and tier 1 above and below with obstacles so label must move >= 2 tiers (24px > 8px)
+  const items: PatternLabelInput[] = [
+    { id: 'pushed', anchor: { x: 300, y: 150 }, size: { w: 40, h: 10 }, priority: 1, side: 'above' },
+  ];
+  const obstacles: Rect[] = [
+    { x: 260, y: 115, w: 80, h: 28 }, // blocks tier 0/1 above
+    { x: 260, y: 155, w: 80, h: 28 }, // blocks tier 0/1 below
+  ];
+  const placed = placePatternLabels(items, DEFAULT_BOUNDS, obstacles);
+  assert.equal(placed[0].hidden, false);
+  assert.ok(placed[0].leaderLine, 'label pushed >= 2 tiers should emit a leader line');
+  assert.equal(placed[0].leaderLine.strokeWidth, 1);
+});

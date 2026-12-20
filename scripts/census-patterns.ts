@@ -409,6 +409,9 @@ async function main() {
       }
 
       const tooltipCount = overlay ? overlay.querySelectorAll('[data-pattern-tooltip]').length : 0;
+      const leaderLines = overlay
+        ? Array.from(overlay.querySelectorAll('line')).filter(l => !l.getAttribute('stroke-dasharray')).length
+        : 0;
 
       return {
         state: stateId,
@@ -423,6 +426,7 @@ async function main() {
           labelVsLegend,
           labelOutsidePlot,
           labelVsTrendline,
+          leaderLines,
           labelVsZone,
           trendlineCrossingCandleBodies,
           pctVisibleCandlesCrossed,
@@ -449,6 +453,7 @@ async function main() {
     if (m.labelVsLegend > 0) failures.push(`${s.id}: labelVsLegend=${m.labelVsLegend} > 0`);
     if (m.labelOutsidePlot > 0) failures.push(`${s.id}: labelOutsidePlot=${m.labelOutsidePlot} > 0`);
     if (m.labelVsTrendline > 1) failures.push(`${s.id}: labelVsTrendline=${m.labelVsTrendline} > 1`);
+    if (m.leaderLines > 2) failures.push(`${s.id}: leaderLines=${m.leaderLines} > 2`);
     if (m.labelsMissingHalo > 0) failures.push(`${s.id}: labelsMissingHalo=${m.labelsMissingHalo} > 0`);
     if (m.maxTrendlineOpacity > 0.541) failures.push(`${s.id}: maxTrendlineOpacity=${m.maxTrendlineOpacity} > 0.54`);
     if (baseline && baseline[s.id]) {

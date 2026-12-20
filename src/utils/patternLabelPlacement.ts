@@ -159,8 +159,10 @@ export function placePatternLabels(
     }
 
     placedRects.push(chosen);
-    const edgePt = nearestPointOnRect(item.anchor, chosen);
-    const dist = Math.hypot(edgePt.x - item.anchor.x, edgePt.y - item.anchor.y);
+    const defaultRect = candidates[0];
+    const dispX = chosen.x - defaultRect.x;
+    const dispY = chosen.y - defaultRect.y;
+    const dist = Math.hypot(dispX, dispY);
 
     const out: PlacedPatternLabel = {
       id: item.id,
@@ -169,6 +171,7 @@ export function placePatternLabels(
     };
 
     if (dist > leaderThreshold) {
+      const edgePt = nearestPointOnRect(item.anchor, chosen);
       out.leaderLine = {
         x1: item.anchor.x,
         y1: item.anchor.y,
