@@ -76,6 +76,14 @@ async function main() {
       if (['volume', 'macd', 'cci', 'adx', 'atr', 'obv', 'roc'].includes(r.panelId) && r.minGap !== null && r.minGap < 5) {
         failed = true;
       }
+      if (r.panelId === 'cci') {
+        for (const req of ['+100', '0', '-100']) {
+          if (!r.labels.includes(req)) {
+            console.error(`CCI_GATE_FAIL: missing required label "${req}" in ${st.name} (got ${JSON.stringify(r.labels)})`);
+            failed = true;
+          }
+        }
+      }
     }
   }
 

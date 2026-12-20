@@ -4996,20 +4996,30 @@ export default function ChartWidget({
                   strokeDasharray="2,2"
                 />
               ))}
-              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl) => (
-                <text
-                  key={`cci-lvl-${lvl}`}
-                  x={paddingLeft - 6}
-                  y={getCciY(lvl) + 3}
-                  textAnchor="end"
-                  fill={lvl === 0 ? '#a1a1aa' : lvl >= 100 ? '#ef4444' : lvl <= -100 ? '#22c55e' : '#a1a1aa'}
-                  fontSize="8.5"
-                  fontFamily="monospace"
-                  fontWeight="bold"
-                >
-                  {lvl > 0 ? `+${lvl}` : lvl}
-                </text>
-              ))}
+              {[100, 0, -100]
+                .concat(
+                  [200, -200].filter(
+                    (lvl) =>
+                      lvl <= cciMax &&
+                      lvl >= cciMin &&
+                      Math.abs(getCciY(lvl) - getCciY(lvl > 0 ? 100 : -100)) >= 14
+                  )
+                )
+                .sort((a, b) => b - a)
+                .map((lvl) => (
+                  <text
+                    key={`cci-lvl-${lvl}`}
+                    x={paddingLeft - 6}
+                    y={getCciY(lvl) + 3}
+                    textAnchor="end"
+                    fill={lvl === 0 ? '#a1a1aa' : lvl >= 100 ? '#ef4444' : lvl <= -100 ? '#22c55e' : '#a1a1aa'}
+                    fontSize="8.5"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                  >
+                    {lvl > 0 ? `+${lvl}` : lvl}
+                  </text>
+                ))}
               <path
                 d={generateSeriesPath((b) => b.cci, getCciY)}
                 fill="none"
