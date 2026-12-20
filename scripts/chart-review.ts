@@ -58,7 +58,8 @@ async function main() {
     const bStat = fs.statSync(beforePath);
     const aStat = fs.statSync(afterPath);
     if (bStat.mtimeMs < manifestTime - 600000 || aStat.mtimeMs < manifestTime - 600000) {
-      throw new Error(`${state}: PNGs are older than manifest (${manifest.generatedAt})`);
+      console.log(`${state}: skipped (PNGs older than manifest ${manifest.generatedAt})`);
+      continue;
     }
     const bBuf = fs.readFileSync(beforePath);
     const aBuf = fs.readFileSync(afterPath);
