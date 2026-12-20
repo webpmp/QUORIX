@@ -2,6 +2,31 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent 
 import { StockData } from '../types';
 import { Info, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import { getPlotClipRect } from '../utils/plotClip';
+import { pickIdleVolumeBar } from '../utils/volumeReadout';
+import { niceTicks, getNiceTickStep } from '../utils/axisTicks';
+import {
+  computeLeftAxisPill,
+  computeXAxisPill,
+  doesPillOverlapTick,
+  doesXAxisPillOverlapTick,
+  doPillsOverlap,
+} from '../utils/axisPills';
+import {
+  formatOhlcLegendText,
+  getOhlcDirection,
+  pickIdleLegendBar,
+  pickOhlcLegendMode,
+  type OhlcLegendMode,
+} from '../utils/ohlcLegend';
+import {
+  CHART_DISPLAY_TZ,
+  computeTimeAxisTicks,
+  formatClockTime,
+  getTimeZoneAbbreviation,
+} from '../utils/xAxisTicks';
+import { computeCappedVolumeMax } from '../utils/volumeScale';
+import { CHART_THEME, withAlpha } from './chart/chartTheme';
 import {
   filterPatternsBySettings,
   getStructuralConfigForSensitivity,
@@ -42,6 +67,12 @@ import {
   StudyId,
   computeWilderRSIArray,
 } from '../utils/technicalStudies';
+import { deriveChartView, type ChartFetchError } from '../utils/chartView';
+import {
+  resolveChartStatus,
+  resolveForcedBarCount,
+  resolveForcedChartState,
+} from '../utils/chartForceState';
 import {
   deriveChartDataPhase,
   getCachedMarketHistory,
@@ -74,6 +105,8 @@ import {
   computeAutoObvRange,
   computeAutoPriceRange,
   computeChartBarGeometry,
+  computeVolumeBreakMarker,
+  isEmptyLiveBar,
   computeMacdPanelLayout,
   computeObvPanelLayout,
   computeOffscalePcBadgeLayout,
@@ -172,6 +205,17 @@ export default function ChartWidget({
 }: ChartWidgetProps) {
   const [chartType, setChartType] = useState<ChartType>('candle');
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+  const [ohlcLegendMode, setOhlcLegendMode] = useState<OhlcLegendMode>('full');
+
+  useLayoutEffect(() => {
+    const headerEl = priceHeaderRef.current;
+    const leftEl = priceHeaderLeftRef.current;
+    if (!headerEl || !leftEl) return;
+    const firstChildH = (leftEl.firstElementChild as HTMLElement | null)?.offsetHeight ?? 16;
+    if (headerEl.scrollHeight > firstChildH * 1.5 && ohlcLegendMode !== 'hidden') {
+      setOhlcLegendMode((prev) => (prev === 'full' ? 'short' : 'hidden'));
+    }
+  }, [ohlcLegendMode]);
   const hoverRafRef = useRef<number | null>(null);
   const pendingHoverIndexRef = useRef<number | null>(null);
   const scheduleHoverIndex = (nextIndex: number | null) => {
@@ -226,6 +270,8 @@ export default function ChartWidget({
   } | null>(null);
   const [resolvedEmptyKey, setResolvedEmptyKey] = useState<string | null>(initialResolvedEmptyKey);
   const [historyLoadingKey, setHistoryLoadingKey] = useState<string | null>(null);
+  const [historyFetchError, setHistoryFetchError] = useState<ChartFetchError>('none');
+  const [historyRetryNonce, setHistoryRetryNonce] = useState(0);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
   const chartPanelRef = useRef<HTMLDivElement | null>(null);
   const priceHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -501,14 +547,30 @@ export default function ChartWidget({
     }
 
     const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
 
     const loadHistory = async () => {
       setHistoryLoadingKey(key);
+      setHistoryFetchError('none');
       try {
         const res = await fetch(
           `/api/market/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(activeInt)}`,
           { signal: controller.signal }
         );
+        if (!res.ok) {
+          if (!cancelled) {
+            setHistoryFetchError('http');
+            if (!existingCached) {
+              setHistoryState({ key, bars: [] });
+              setResolvedEmptyKey(key);
+            }
+          }
+          return;
+        }
         const data = await res.json();
         if (!cancelled) {
           const bars: HistoryBar[] =
@@ -528,6 +590,7 @@ export default function ChartWidget({
               splits: data.splits,
               provider: data.provider,
             });
+            setHistoryFetchError('none');
             setResolvedEmptyKey(null);
           } else if (!existingCached) {
             setCachedMarketHistory(sym, activeInt, []);
@@ -537,13 +600,24 @@ export default function ChartWidget({
         }
       } catch (err) {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          if (timedOut && !cancelled) {
+            setHistoryFetchError('timeout');
+            if (!existingCached) {
+              setHistoryState({ key, bars: [] });
+              setResolvedEmptyKey(key);
+            }
+          }
           return;
         }
-        if (!cancelled && !existingCached) {
-          setHistoryState({ key, bars: [] });
-          setResolvedEmptyKey(key);
+        if (!cancelled) {
+          setHistoryFetchError('network');
+          if (!existingCached) {
+            setHistoryState({ key, bars: [] });
+            setResolvedEmptyKey(key);
+          }
         }
       } finally {
+        window.clearTimeout(timeoutId);
         if (!cancelled) {
           setHistoryLoadingKey((prev) => (prev === key ? null : prev));
         }
@@ -553,15 +627,49 @@ export default function ChartWidget({
     loadHistory();
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
       controller.abort();
       setHistoryLoadingKey((prev) => (prev === key ? null : prev));
     };
-  }, [sym, interval]);
+  }, [sym, interval, historyRetryNonce]);
 
-  const activeBars =
+  const forcedChartState =
+    typeof window !== 'undefined'
+      ? resolveForcedChartState(
+          window.location.search,
+          Boolean(import.meta.env.DEV || import.meta.env.MODE === 'test')
+        )
+      : null;
+
+  const rawActiveBars =
     historyState && historyState.key === currentKey
       ? historyState.bars
       : cachedEntry?.bars || [];
+
+  const forcedBarCount =
+    typeof window !== 'undefined'
+      ? resolveForcedBarCount(
+          window.location.search,
+          Boolean(import.meta.env.DEV || import.meta.env.MODE === 'test')
+        )
+      : null;
+
+  const chartStatus = resolveChartStatus({
+    forcedState: forcedChartState,
+    rawBarCount: rawActiveBars.length,
+    hasResolvedHistory:
+      (historyState !== null && historyState.key === currentKey) ||
+      resolvedEmptyKey === currentKey,
+    isFetching: Boolean(currentKey) && historyLoadingKey === currentKey,
+    forcedBarCount,
+  });
+
+  const activeBars =
+    chartStatus.barSliceCount === 'none'
+      ? []
+      : chartStatus.barSliceCount === 'all'
+        ? rawActiveBars
+        : rawActiveBars.slice(-chartStatus.barSliceCount);
 
   const activeSplits =
     historyState && historyState.key === currentKey
@@ -569,11 +677,27 @@ export default function ChartWidget({
       : cachedEntry?.splits || [];
 
   const hasUsableBars = activeBars.length > 0;
-  const hasResolvedHistoryAttempt =
-    hasUsableBars ||
-    (historyState !== null && historyState.key === currentKey) ||
-    resolvedEmptyKey === currentKey;
-  const isHistoryFetching = Boolean(currentKey) && historyLoadingKey === currentKey;
+  const hasResolvedHistoryAttempt = chartStatus.hasResolvedHistoryAttempt;
+  const isHistoryFetching = chartStatus.isHistoryFetching;
+
+  const effectiveFetchError: ChartFetchError =
+    forcedChartState === 'error-initial' || forcedChartState === 'error-stale'
+      ? 'http'
+      : historyFetchError;
+
+  const chartView = deriveChartView({
+    barCount: activeBars.length,
+    hasResolvedHistory: hasResolvedHistoryAttempt,
+    isFetching: isHistoryFetching,
+    fetchError: effectiveFetchError,
+    hasCachedBars: Boolean(cachedEntry?.bars?.length),
+    dataQuality: historyState?.dataQuality,
+  });
+
+  const handleRetryHistory = () => {
+    setHistoryFetchError('none');
+    setHistoryRetryNonce((n) => n + 1);
+  };
 
   const chartDataPhase = deriveChartDataPhase({
     hasStock: Boolean(stock),
@@ -664,12 +788,23 @@ export default function ChartWidget({
     if (typeof bar.timestamp !== 'number') return bar.date;
     const d = new Date(bar.timestamp * 1000);
     if (['5m', '15m', '30m', '1h', '1D', '1W'].includes(interval)) {
-      const hm = d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit' });
+      const hm = formatClockTime(bar.timestamp, CHART_DISPLAY_TZ);
+      const tzSuffix =
+        mode === 'crosshair'
+          ? (() => {
+              const abbr = getTimeZoneAbbreviation(bar.timestamp, CHART_DISPLAY_TZ);
+              return abbr ? ` ${abbr}` : '';
+            })()
+          : '';
       if (includeDateForIntraday || interval === '1W') {
-        const md = d.toLocaleDateString([], { month: 'numeric', day: 'numeric' });
-        return `${md} ${hm}`;
+        const md = d.toLocaleDateString([], {
+          timeZone: CHART_DISPLAY_TZ,
+          month: 'numeric',
+          day: 'numeric',
+        });
+        return `${md} ${hm}${tzSuffix}`;
       }
-      return hm;
+      return `${hm}${tzSuffix}`;
     }
     if (isLongDailyInterval) {
       const monthShort = d.toLocaleDateString('en-US', { month: 'short' });
@@ -1472,6 +1607,18 @@ export default function ChartWidget({
   const priceVolMaxLabels = maxLabels;
   const priceVolLabelStep = labelStep;
   const lastIdx = history.length - 1;
+  const visibleStartForLabels = clampedXForLabels ? clampedXForLabels.start : 0;
+  const visibleEndForLabels = clampedXForLabels ? clampedXForLabels.end : Math.max(0, history.length - 1);
+  const visibleBarsForLabels = history.slice(visibleStartForLabels, visibleEndForLabels + 1);
+  const timeAxisTicks = computeTimeAxisTicks({
+    bars: visibleBarsForLabels,
+    interval,
+    plotWidthPx: adjWidth,
+    minLabelGapPx,
+  }).map((t) => ({
+    index: visibleStartForLabels + t.index,
+    label: t.label,
+  }));
 
   const formatAxisSigned = (val: number) => {
     if (Math.abs(val) >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(1)}B`;
@@ -1790,7 +1937,12 @@ export default function ChartWidget({
     setIsPlotPanning(true);
   };
 
-  const priceTickStep = priceRange / 4;
+  const priceTicks = niceTicks({
+    min: minPrice,
+    max: maxPrice,
+    heightPx: priceAdjHeight,
+  });
+  const priceTickStep = getNiceTickStep(priceTicks, priceRange / 4);
   const formatAxisPrice = (val: number) => {
     if (typeof val !== 'number' || !Number.isFinite(val)) return '--';
     if (priceTickStep < 0.01) return val.toFixed(4);
@@ -1809,7 +1961,9 @@ export default function ChartWidget({
     ? history.map((h) => h.volMa).filter((v): v is number => typeof v === 'number' && !isNaN(v))
     : [];
   const peakRenderedVolume = Math.max(...volSeries, ...volMaSeries, 0);
-  const autoMaxVolume = Math.max(peakRenderedVolume, 1);
+  const visibleVolSeries = volSeries.slice(visibleStartForLabels, visibleEndForLabels + 1);
+  const { maxVolume: cappedVolMax } = computeCappedVolumeMax(visibleVolSeries);
+  const autoMaxVolume = Math.max(cappedVolMax, 1);
   const sortedPositiveVols = volSeries.filter((v) => v > 0).sort((a, b) => a - b);
   const lowPositiveVolume =
     sortedPositiveVols.length > 0
@@ -2040,6 +2194,28 @@ export default function ChartWidget({
       ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
       : 'grid-cols-2 sm:grid-cols-5';
 
+  const renderSubPanelInfoIcon = (id: string, title: string, description: string) => (
+    <div className="relative group pointer-events-auto inline-flex items-center">
+      <button
+        type="button"
+        aria-label={`How to read ${title}`}
+        data-subpanel-info={id}
+        className="text-zinc-300 hover:text-[#38bdf8] focus:text-[#38bdf8] focus:outline-none cursor-help p-0.5 inline-flex items-center justify-center"
+      >
+        <Info size={12} />
+      </button>
+      <div
+        role="tooltip"
+        className="hidden group-hover:block group-focus-within:block absolute right-0 bottom-full mb-1.5 w-[300px] z-50 bg-[#0a0a0a] border border-[#444] rounded p-2.5 shadow-2xl shadow-black/95 normal-case tracking-normal font-mono font-normal text-xs leading-relaxed text-zinc-300 text-left select-text"
+      >
+        <div className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] border-b border-[#3a3a3a] pb-1 mb-1.5">
+          {title}
+        </div>
+        <p>{description}</p>
+      </div>
+    </div>
+  );
+
   // Active overlay readout legend items
   const activeOverlayItems = hoveredData
     ? [
@@ -2052,6 +2228,33 @@ export default function ChartWidget({
         showPsar && { id: 'psar' as StudyId, label: 'PSAR', val: hoveredData.psar, colorClass: 'text-[#fbbf24]' },
       ].filter((x): x is { id: StudyId; label: string; val: number | undefined; colorClass: string } => Boolean(x))
     : [];
+
+  useLayoutEffect(() => {
+    const headerEl = priceHeaderRef.current;
+    const leftEl = priceHeaderLeftRef.current;
+    if (!headerEl || !leftEl) return;
+    const recompute = () => {
+      const headerW = headerEl.clientWidth;
+      let rightControlsW = 0;
+      for (const child of Array.from(headerEl.children)) {
+        if (child === leftEl) continue;
+        rightControlsW += (child as HTMLElement).getBoundingClientRect().width + 12;
+      }
+      let nonLegendW = 0;
+      for (const child of Array.from(leftEl.children)) {
+        if ((child as HTMLElement).hasAttribute('data-ohlc-legend')) continue;
+        nonLegendW += (child as HTMLElement).getBoundingClientRect().width + 12;
+      }
+      const availableW = Math.max(0, headerW - rightControlsW - nonLegendW);
+      const nextMode = pickOhlcLegendMode(availableW, 300, 72);
+      setOhlcLegendMode((prev) => (prev === nextMode ? prev : nextMode));
+    };
+    recompute();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(recompute);
+    ro.observe(headerEl);
+    return () => ro.disconnect();
+  }, [width, activeOverlayItems.length, showPatterns]);
 
   const structuralBadgeText =
     showPatterns && chartType === 'candle' && hoveredPatterns.structural
@@ -2166,7 +2369,7 @@ export default function ChartWidget({
           y1={padTop}
           x2={getX(hoverIndex)}
           y2={padTop + adjH}
-          stroke="#ff9900"
+          stroke={CHART_THEME.ui.select}
           strokeWidth="0.8"
           strokeDasharray="2,2"
         />
@@ -2516,13 +2719,22 @@ export default function ChartWidget({
                 INCOMPLETE
               </span>
             )}
-            {historyState?.dataQuality === 'stale' && (
+            {(historyState?.dataQuality === 'stale' || chartView.showStaleTag) && (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/40"
-                title={historyState.dataNotice || 'Latest historical candle is materially older than current market session.'}
+                title={historyState?.dataNotice || chartView.message || 'Latest historical candle is materially older than current market session.'}
               >
                 STALE
               </span>
+            )}
+            {chartView.showRetry && chartView.kind === 'stale' && (
+              <button
+                type="button"
+                onClick={handleRetryHistory}
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-zinc-900 text-zinc-200 border border-zinc-600 hover:border-amber-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 cursor-pointer"
+              >
+                RETRY
+              </button>
             )}
           </div>
 
@@ -2534,9 +2746,9 @@ export default function ChartWidget({
                   key={int}
                   type="button"
                   onClick={() => setInterval(int)}
-                  className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-all cursor-pointer border-r border-[#3a3a3a] last:border-0 ${
+                  className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-all cursor-pointer border-r border-[#3a3a3a] last:border-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
                     interval === int
-                      ? 'bg-[#00ff00] text-black font-extrabold'
+                      ? 'bg-chart-select text-black font-extrabold'
                       : 'text-zinc-300 hover:text-white hover:bg-zinc-900'
                   }`}
                   title={
@@ -2570,8 +2782,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('candle')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'candle' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                  chartType === 'candle' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 CANDLES
@@ -2579,8 +2791,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('line')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'line' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                  chartType === 'line' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 LINE
@@ -2588,8 +2800,8 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('area')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer ${
-                  chartType === 'area' ? 'bg-[#ff9900] text-black' : 'text-zinc-300 hover:text-white'
+                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                  chartType === 'area' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
                 AREA
@@ -2599,7 +2811,7 @@ export default function ChartWidget({
             <button
               type="button"
               onClick={() => setIsStudiesModalOpen(true)}
-              className="px-3 py-1 rounded border border-[#3498db] bg-[#0a1931]/60 hover:bg-[#3498db] text-[#3498db] hover:text-black text-xs sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="px-3 py-1 rounded border border-chart-action bg-[#0a1931]/60 hover:bg-chart-action text-chart-action hover:text-black text-xs sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80"
               title="Choose overlays, momentum oscillators, and volatility studies"
             >
               STUDIES ({activeStudies.length})
@@ -2640,51 +2852,150 @@ export default function ChartWidget({
               rx="2"
               fill={
                 isYAxisDragging
-                  ? 'rgba(255, 153, 0, 0.12)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.12)
                   : isYAxisHovered
-                  ? 'rgba(255, 153, 0, 0.06)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.06)
                   : 'transparent'
               }
               stroke={
                 isYAxisDragging
-                  ? 'rgba(255, 153, 0, 0.45)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.45)
                   : isYAxisHovered || isYZoomed
-                  ? 'rgba(255, 153, 0, 0.22)'
+                  ? withAlpha(CHART_THEME.ui.select, 0.22)
                   : 'transparent'
               }
               strokeWidth="1"
             />
 
             {/* Horizontal Grid lines */}
-            {[0, 0.25, 0.5, 0.75, 1].map((pct, i) => {
-              const hVal = pricePaddingTop + pct * priceAdjHeight;
-              const priceVal = maxPrice - pct * priceRange;
+            {(() => {
+              const lastBarClose =
+                history.length > 0 ? (livePrice ?? history[history.length - 1]?.close) : undefined;
+              const currentPriceLabel =
+                typeof lastBarClose === 'number' && Number.isFinite(lastBarClose)
+                  ? formatAxisPrice(lastBarClose)
+                  : null;
+              const currentPricePill =
+                currentPriceLabel && typeof lastBarClose === 'number'
+                  ? computeLeftAxisPill({
+                      rawY: getY(lastBarClose),
+                      plotTop: pricePaddingTop,
+                      plotBottom: pricePaddingTop + priceAdjHeight,
+                      gutterRightX: paddingLeft,
+                      pillWidth: Math.min(paddingLeft - 6, Math.max(40, currentPriceLabel.length * 6.2 + 10)),
+                      pillHeight: 16,
+                    })
+                  : null;
+
+              const hoveredBarClose =
+                hoverIndex !== null && history[hoverIndex] ? history[hoverIndex].close : undefined;
+              const hoverPriceLabel =
+                typeof hoveredBarClose === 'number' && Number.isFinite(hoveredBarClose)
+                  ? formatAxisPrice(hoveredBarClose)
+                  : null;
+              const hoverPricePill =
+                hoverPriceLabel && typeof hoveredBarClose === 'number'
+                  ? computeLeftAxisPill({
+                      rawY: getY(hoveredBarClose),
+                      plotTop: pricePaddingTop,
+                      plotBottom: pricePaddingTop + priceAdjHeight,
+                      gutterRightX: paddingLeft,
+                      pillWidth: Math.min(paddingLeft - 6, Math.max(40, hoverPriceLabel.length * 6.2 + 10)),
+                      pillHeight: 16,
+                    })
+                  : null;
+
               return (
-                <g key={i}>
-                  <line
-                    x1={priceVolPaddingLeft}
-                    y1={hVal}
-                    x2={width - paddingRight}
-                    y2={hVal}
-                    stroke="#222"
-                    strokeWidth="1"
-                    strokeDasharray="2,2"
-                  />
-                  <text
-                    x={paddingLeft - 12}
-                    y={hVal + 3}
-                    textAnchor="end"
-                    fill={isYAxisHovered || isYAxisDragging ? '#ff9900' : '#e4e4e7'}
-                    fontSize="9.5"
-                    fontFamily="monospace"
-                    fontWeight="bold"
-                    className="pointer-events-none"
-                  >
-                    {formatAxisPrice(priceVal)}
-                  </text>
-                </g>
+                <>
+                  {priceTicks.map((priceVal, i) => {
+                    const hVal = getY(priceVal);
+                    const overlapsCurrent =
+                      currentPricePill !== null &&
+                      doesPillOverlapTick(currentPricePill.centerY, currentPricePill.height, hVal);
+                    const overlapsHover =
+                      hoverPricePill !== null &&
+                      doesPillOverlapTick(hoverPricePill.centerY, hoverPricePill.height, hVal);
+                    return (
+                      <g key={i}>
+                        <line
+                          x1={priceVolPaddingLeft}
+                          y1={hVal}
+                          x2={width - paddingRight}
+                          y2={hVal}
+                          stroke={CHART_THEME.ui.grid}
+                          strokeWidth="1"
+                          strokeDasharray="2,2"
+                        />
+                        {!overlapsCurrent && !overlapsHover && (
+                          <text
+                            x={paddingLeft - 12}
+                            y={hVal + 3}
+                            textAnchor="end"
+                            fill={isYAxisHovered || isYAxisDragging ? CHART_THEME.ui.select : CHART_THEME.ui.axisLabel}
+                            fontSize="9.5"
+                            fontFamily="monospace"
+                            fontWeight="bold"
+                            className="pointer-events-none"
+                          >
+                            {formatAxisPrice(priceVal)}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+                  {currentPricePill &&
+                    currentPriceLabel &&
+                    !(hoverPricePill && doPillsOverlap(currentPricePill, hoverPricePill, 2)) && (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={currentPricePill.x}
+                        y={currentPricePill.y}
+                        width={currentPricePill.width}
+                        height={currentPricePill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.select}
+                      />
+                      <text
+                        x={currentPricePill.textX}
+                        y={currentPricePill.textY}
+                        textAnchor="end"
+                        fill={CHART_THEME.ui.panelBg}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {currentPriceLabel}
+                      </text>
+                    </g>
+                  )}
+                  {hoverPricePill && hoverPriceLabel && (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={hoverPricePill.x}
+                        y={hoverPricePill.y}
+                        width={hoverPricePill.width}
+                        height={hoverPricePill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.panelBg}
+                        stroke={CHART_THEME.ui.border}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={hoverPricePill.textX}
+                        y={hoverPricePill.textY}
+                        textAnchor="end"
+                        fill={CHART_THEME.ui.text}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {hoverPriceLabel}
+                      </text>
+                    </g>
+                  )}
+                </>
               );
-            })}
+            })()}
 
             {/* Support / Resistance Levels Overlay */}
             {showLevels && (() => {
@@ -2754,7 +3065,7 @@ export default function ChartWidget({
                         y1={hiLineY}
                         x2={plotRight}
                         y2={hiLineY}
-                        stroke="rgba(0, 255, 0, 0.45)"
+                        stroke={withAlpha(CHART_THEME.direction.up, 0.45)}
                         strokeWidth="1"
                         strokeDasharray="3,3"
                       />
@@ -2764,7 +3075,7 @@ export default function ChartWidget({
                           y1={hiLineY}
                           x2={plotRight + 2.5}
                           y2={hiLabel.labelY}
-                          stroke="rgba(0, 255, 0, 0.55)"
+                          stroke={withAlpha(CHART_THEME.direction.up, 0.55)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2773,7 +3084,7 @@ export default function ChartWidget({
                           data-level-label="HI"
                           x={plotRight + 3}
                           y={hiLabel.labelY + 3}
-                          fill="#00ff00"
+                          fill={CHART_THEME.direction.up}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2790,7 +3101,7 @@ export default function ChartWidget({
                         y1={loLineY}
                         x2={plotRight}
                         y2={loLineY}
-                        stroke="rgba(255, 68, 68, 0.45)"
+                        stroke={withAlpha(CHART_THEME.direction.down, 0.45)}
                         strokeWidth="1"
                         strokeDasharray="3,3"
                       />
@@ -2800,7 +3111,7 @@ export default function ChartWidget({
                           y1={loLineY}
                           x2={plotRight + 2.5}
                           y2={loLabel.labelY}
-                          stroke="rgba(255, 68, 68, 0.55)"
+                          stroke={withAlpha(CHART_THEME.direction.down, 0.55)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2809,7 +3120,7 @@ export default function ChartWidget({
                           data-level-label="LO"
                           x={plotRight + 3}
                           y={loLabel.labelY + 3}
-                          fill="#ff4444"
+                          fill={CHART_THEME.direction.down}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2826,7 +3137,7 @@ export default function ChartWidget({
                         y1={pcLineY}
                         x2={plotRight}
                         y2={pcLineY}
-                        stroke="rgba(52, 152, 219, 0.65)"
+                        stroke={withAlpha(CHART_THEME.ui.action, 0.65)}
                         strokeWidth="1"
                         strokeDasharray="4,3"
                       />
@@ -2836,7 +3147,7 @@ export default function ChartWidget({
                           y1={pcLineY}
                           x2={plotRight + 2.5}
                           y2={pcLabel.labelY}
-                          stroke="rgba(52, 152, 219, 0.7)"
+                          stroke={withAlpha(CHART_THEME.ui.action, 0.7)}
                           strokeWidth="0.8"
                         />
                       )}
@@ -2845,7 +3156,7 @@ export default function ChartWidget({
                           data-level-label="PC"
                           x={plotRight + 3}
                           y={pcLabel.labelY + 3}
-                          fill="#3498db"
+                          fill={CHART_THEME.ui.action}
                           fontSize="8"
                           fontFamily="monospace"
                           fontWeight="bold"
@@ -2868,14 +3179,14 @@ export default function ChartWidget({
                         height={offscaleBadge.layout.height}
                         rx="2"
                         fill="rgba(5, 16, 30, 0.88)"
-                        stroke="rgba(52, 152, 219, 0.6)"
+                        stroke={withAlpha(CHART_THEME.ui.action, 0.6)}
                         strokeWidth="0.9"
                       />
                       <text
                         x={offscaleBadge.layout.x + offscaleBadge.layout.width / 2}
                         y={offscaleBadge.layout.y + 9.5}
                         textAnchor="middle"
-                        fill="#3498db"
+                        fill={CHART_THEME.ui.action}
                         fontSize="8"
                         fontFamily="monospace"
                         fontWeight="bold"
@@ -2894,18 +3205,18 @@ export default function ChartWidget({
             {/* Bollinger Bands Envelope */}
             {showBb && (
               <g>
-                <path d={generateBollingerFillPath()} fill="rgba(96, 165, 250, 0.08)" />
+                <path d={generateBollingerFillPath()} fill={withAlpha(CHART_THEME.series.bb, 0.08)} />
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbUpper, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1.1"
                   opacity="0.85"
                 />
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbMid, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1"
                   strokeDasharray="3,3"
                   opacity="0.65"
@@ -2913,7 +3224,7 @@ export default function ChartWidget({
                 <path
                   d={generatePriceVolSeriesPath((b) => b.bbLower, getY)}
                   fill="none"
-                  stroke="#60a5fa"
+                  stroke={CHART_THEME.series.bb}
                   strokeWidth="1.1"
                   opacity="0.85"
                 />
@@ -2922,19 +3233,27 @@ export default function ChartWidget({
 
             {/* Area & Line Charts */}
             {chartType === 'area' && (
-              <path
-                d={generateAreaPath()}
-                fill="url(#grad-chart)"
-                stroke="#00ff00"
-                strokeWidth="1.5"
-              />
+              <>
+                <path
+                  d={generateAreaPath()}
+                  fill="url(#grad-chart)"
+                  stroke="none"
+                />
+                <path
+                  d={generateLinePath()}
+                  fill="none"
+                  stroke={CHART_THEME.direction.up}
+                  strokeWidth="1.5"
+                  strokeLinejoin="round"
+                />
+              </>
             )}
 
             {chartType === 'line' && (
               <path
                 d={generateLinePath()}
                 fill="none"
-                stroke="#00ff00"
+                stroke={CHART_THEME.direction.up}
                 strokeWidth="1.8"
                 strokeLinejoin="round"
               />
@@ -2962,8 +3281,24 @@ export default function ChartWidget({
                 const highY = getY(h.high);
                 const lowY = getY(h.low);
 
+                if (isEmptyLiveBar(h, i === history.length - 1)) {
+                  return (
+                    <g key={`candle-${i}`}>
+                      <line
+                        x1={xPos - candleWidth / 2}
+                        y1={closeY}
+                        x2={xPos + candleWidth / 2}
+                        y2={closeY}
+                        stroke={CHART_THEME.ui.textMuted}
+                        strokeWidth={1}
+                        data-empty-bar-tick="true"
+                      />
+                    </g>
+                  );
+                }
+
                 const isUp = h.close >= h.open;
-                const color = isUp ? '#00ff00' : '#ff4444';
+                const color = isUp ? CHART_THEME.direction.up : CHART_THEME.direction.down;
 
                 const topCandle = Math.min(openY, closeY);
                 const botCandle = Math.max(openY, closeY);
@@ -2971,15 +3306,16 @@ export default function ChartWidget({
 
                 return (
                   <g key={`candle-${i}`}>
-                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth={wickStrokeWidth} />
+                    <line x1={xPos} y1={highY} x2={xPos} y2={lowY} stroke={color} strokeWidth={wickStrokeWidth} shapeRendering={barStep >= 8 ? 'crispEdges' : undefined} />
                     <rect
                       x={xPos - candleWidth / 2}
                       y={topCandle}
                       width={candleWidth}
                       height={candleHeight}
-                      fill={isUp ? 'black' : color}
+                      fill={isUp ? withAlpha(CHART_THEME.direction.up, 0.12) : color}
                       stroke={color}
                       strokeWidth={candleStrokeWidth}
+                      shapeRendering={barStep >= 8 ? 'crispEdges' : undefined}
                       className="cursor-crosshair"
                     />
                   </g>
@@ -2991,7 +3327,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.sma50, getY)}
                 fill="none"
-                stroke="#eab308"
+                stroke={CHART_THEME.series.sma50}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3000,7 +3336,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.ema20, getY)}
                 fill="none"
-                stroke="#f472b6"
+                stroke={CHART_THEME.series.ema20}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3009,7 +3345,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.ema9, getY)}
                 fill="none"
-                stroke="#38bdf8"
+                stroke={CHART_THEME.series.ema9}
                 strokeWidth="1.4"
                 opacity="0.9"
               />
@@ -3018,7 +3354,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath((b) => b.vwap, getY)}
                 fill="none"
-                stroke="#2dd4bf"
+                stroke={CHART_THEME.series.vwap}
                 strokeWidth="1.5"
                 strokeDasharray="5,2"
                 opacity="0.9"
@@ -3028,7 +3364,7 @@ export default function ChartWidget({
               <path
                 d={generatePriceVolSeriesPath(getMA3, getY)}
                 fill="none"
-                stroke="#ff9900"
+                stroke={CHART_THEME.ui.select}
                 strokeWidth="1.5"
                 strokeDasharray="4,2"
                 opacity="0.85"
@@ -3045,7 +3381,7 @@ export default function ChartWidget({
                     cx={getPriceVolX(i)}
                     cy={getY(h.psar)}
                     r={psarRadius}
-                    fill={h.psarUp ? '#00ff00' : '#ff4444'}
+                    fill={h.psarUp ? CHART_THEME.direction.up : CHART_THEME.direction.down}
                     opacity="0.9"
                   />
                 );
@@ -3058,7 +3394,7 @@ export default function ChartWidget({
                   y1={getY(anchorPrice)}
                   x2={width - paddingRight}
                   y2={getY(anchorPrice)}
-                  stroke="rgba(255, 153, 0, 0.35)"
+                  stroke={withAlpha(CHART_THEME.ui.select, 0.35)}
                   strokeWidth="1"
                   strokeDasharray="2,3"
                 />
@@ -3066,7 +3402,7 @@ export default function ChartWidget({
                   cx={getPriceVolX(lastIdx)}
                   cy={getY(anchorPrice)}
                   r="2.5"
-                  fill="#ff9900"
+                  fill={CHART_THEME.ui.select}
                   stroke="#000"
                   strokeWidth="1"
                 >
@@ -3204,7 +3540,7 @@ export default function ChartWidget({
                       y1={pricePaddingTop}
                       x2={splitX}
                       y2={pricePaddingTop + priceAdjHeight}
-                      stroke="#9b59b6"
+                      stroke={CHART_THEME.series.rsi}
                       strokeWidth="1.2"
                       strokeDasharray="3,3"
                       opacity="0.75"
@@ -3217,7 +3553,7 @@ export default function ChartWidget({
                       height={labelHeight}
                       rx="2"
                       fill="rgba(25, 10, 35, 0.92)"
-                      stroke="#9b59b6"
+                      stroke={CHART_THEME.series.rsi}
                       strokeWidth="1"
                     />
                     <text
@@ -3253,47 +3589,58 @@ export default function ChartWidget({
             </g>
 
             {/* Vertical Time Axis ticks */}
-            {history.map((h, i) => {
-              const tickX = getPriceVolX(i);
-              if (tickX < plotLeft || tickX > plotLeft + adjWidth) {
-                return null;
-              }
-              const showTick =
-                i === lastIdx ||
-                (i % priceVolLabelStep === 0 &&
-                  getPriceVolX(lastIdx) - tickX >= minLabelGapPx * 0.78);
-              if (showTick) {
+            {(() => {
+              const hoverXAxisPill =
+                hoverIndex !== null && history[hoverIndex] && formattedHoveredDate
+                  ? computeXAxisPill({
+                      rawX: getPriceVolX(hoverIndex),
+                      minX: 2,
+                      maxX: width - paddingRight,
+                      axisY: pricePaddingTop + priceAdjHeight + 4,
+                      pillWidth: Math.max(54, formattedHoveredDate.length * 6.5 + 12),
+                      pillHeight: 16,
+                    })
+                  : null;
+              return timeAxisTicks.map((tick) => {
+                const tickX = getPriceVolX(tick.index);
+                if (tickX < plotLeft - 4 || tickX > plotLeft + adjWidth + 4) {
+                  return null;
+                }
                 const anchor =
                   tickX < plotLeft + 28
                     ? 'start'
                     : tickX > plotLeft + adjWidth - 28
                       ? 'end'
                       : 'middle';
+                const overlapsDatePill =
+                  hoverXAxisPill !== null &&
+                  doesXAxisPillOverlapTick(hoverXAxisPill, tickX, tick.label, anchor, 4);
                 return (
-                  <g key={`text-${i}`}>
+                  <g key={`text-${tick.index}`}>
                     <line
                       x1={tickX}
                       y1={pricePaddingTop + priceAdjHeight + 4}
                       x2={tickX}
                       y2={pricePaddingTop + priceAdjHeight + 7}
-                      stroke="#444"
+                      stroke={CHART_THEME.ui.axisTick}
                     />
-                    <text
-                      x={tickX}
-                      y={pricePaddingTop + priceAdjHeight + 17}
-                      textAnchor={anchor}
-                      fill="#e4e4e7"
-                      fontSize="12"
-                      fontFamily="monospace"
-                      fontWeight="bold"
-                    >
-                      {formatBarLabel(h)}
-                    </text>
+                    {!overlapsDatePill && (
+                      <text
+                        x={tickX}
+                        y={pricePaddingTop + priceAdjHeight + 17}
+                        textAnchor={anchor}
+                        fill={CHART_THEME.ui.axisLabel}
+                        fontSize="12"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {tick.label}
+                      </text>
+                    )}
                   </g>
                 );
-              }
-              return null;
-            })}
+              });
+            })()}
 
             {/* Interactive hover detection & vertical pan stripes */}
             {history.map((_, i) => {
@@ -3321,7 +3668,7 @@ export default function ChartWidget({
                   y1={pricePaddingTop}
                   x2={getPriceVolX(hoverIndex)}
                   y2={pricePaddingTop + priceAdjHeight}
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth="0.8"
                   strokeDasharray="2,2"
                 />
@@ -3333,11 +3680,47 @@ export default function ChartWidget({
                       cx={getPriceVolX(hoverIndex)}
                       cy={getY(history[hoverIndex].close)}
                       r="4"
-                      fill="#ff9900"
+                      fill={CHART_THEME.ui.select}
                       stroke="black"
                       strokeWidth="1.5"
                     />
                   )}
+                {formattedHoveredDate && (() => {
+                  const pillWidth = Math.max(54, formattedHoveredDate.length * 6.5 + 12);
+                  const xPill = computeXAxisPill({
+                    rawX: getPriceVolX(hoverIndex),
+                    minX: 2,
+                    maxX: width - paddingRight,
+                    axisY: pricePaddingTop + priceAdjHeight + 4,
+                    pillWidth,
+                    pillHeight: 16,
+                  });
+                  return (
+                    <g className="pointer-events-none">
+                      <rect
+                        x={xPill.x}
+                        y={xPill.y}
+                        width={xPill.width}
+                        height={xPill.height}
+                        rx={2}
+                        fill={CHART_THEME.ui.panelBg}
+                        stroke={CHART_THEME.ui.border}
+                        strokeWidth="1"
+                      />
+                      <text
+                        x={xPill.textX}
+                        y={xPill.textY}
+                        textAnchor="middle"
+                        fill={CHART_THEME.ui.text}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                      >
+                        {formattedHoveredDate}
+                      </text>
+                    </g>
+                  );
+                })()}
               </g>
             )}
 
@@ -3369,21 +3752,49 @@ export default function ChartWidget({
             <defs>
               <clipPath id="gp-price-plot-clip">
                 <rect
-                  x={priceVolPaddingLeft - 8}
-                  y={pricePaddingTop - 3}
-                  width={priceVolAdjWidth + 16}
-                  height={priceAdjHeight + 6}
+                  {...getPlotClipRect({
+                    plotLeft: priceVolPaddingLeft,
+                    plotWidth: priceVolAdjWidth,
+                    top: pricePaddingTop - 3,
+                    height: priceAdjHeight + 6,
+                  })}
                 />
               </clipPath>
               <linearGradient id="grad-chart" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#00ff00" stopOpacity="0.2" />
+                <stop offset="0%" stopColor={CHART_THEME.direction.up} stopOpacity="0.2" />
                 <stop offset="100%" stopColor="#000000" stopOpacity="0.0" />
               </linearGradient>
             </defs>
           </svg>
-          <div ref={priceHeaderRef} className={PRICE_VOL_PANEL_HEADER_CLASS}>
+          <div ref={priceHeaderRef} data-price-header="true" className={PRICE_VOL_PANEL_HEADER_CLASS}>
             <div ref={priceHeaderLeftRef} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 min-w-0 min-h-[16px]">
-              <span className="text-zinc-300">PRICE HISTORY</span>
+              {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               {activeOverlayItems.map((item) => (
                 <span key={item.id} className={`${item.colorClass} tabular-nums`}>
                   {item.label}: {typeof item.val === 'number' ? item.val.toFixed(2) : '--'}
@@ -3438,9 +3849,17 @@ export default function ChartWidget({
               ref={priceHeaderYScaleRef}
               className="relative z-10 pointer-events-auto flex items-center justify-end gap-2 shrink-0 min-w-[148px]"
             >
-              <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
-                X: {(history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1).toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
-              </span>
+              {(() => {
+                const xZoomFactor =
+                  history.length > 1 ? (history.length - 1) / Math.max(xSpan, 1) : 1;
+                const showZoomReadout =
+                  shouldShowYScaleIndicator(xZoomFactor) || isPriceYScaleVisible;
+                return showZoomReadout ? (
+                  <span className="text-[#ff9900] font-bold tabular-nums shrink-0">
+                    X: {xZoomFactor.toFixed(2)}x Y: {yZoomFactor.toFixed(2)}x
+                  </span>
+                ) : null;
+              })()}
               <button
                 type="button"
                 onClick={() => resetChartPanel('price')}
@@ -3496,7 +3915,33 @@ export default function ChartWidget({
           ) : !stock?.symbol?.trim() ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                <span className="text-zinc-300">PRICE HISTORY</span>
+                {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               </div>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center font-mono select-none px-4 pointer-events-none">
                 <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -3517,7 +3962,33 @@ export default function ChartWidget({
           ) : chartDataPhase === 'pending' ? (
             <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                <span className="text-zinc-300">PRICE HISTORY</span>
+                {ohlcLegendMode !== 'hidden' && (() => {
+                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
+                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
+                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
+                const legendPrevClose = isHovering
+                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
+                  : idlePicked?.prevClose;
+                if (!legendBar) return null;
+                const dirBase =
+                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
+                    ? legendPrevClose
+                    : legendBar.open;
+                return (
+                  <span
+                    data-ohlc-legend={ohlcLegendMode}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
+                    style={{
+                      color:
+                        getOhlcDirection(dirBase, legendBar.close) === 'up'
+                          ? CHART_THEME.direction.up
+                          : CHART_THEME.direction.down,
+                    }}
+                  >
+                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                  </span>
+                );
+              })()}
               </div>
             </div>
           ) : (
@@ -3537,13 +4008,29 @@ export default function ChartWidget({
                     DATA PROVIDERS: LIVE YAHOO FINANCE / ALPHA VANTAGE
                   </div>
                 </>
-              ) : (
+              ) : chartView.kind === 'error' ? (
                 <>
-                  <p className="text-xs text-zinc-300">
-                    NO HISTORICAL DATA AVAILABLE FOR
+                  <p className="text-xs text-rose-400 font-bold">
+                    {chartView.message || "Couldn't load data"}
                   </p>
                   <div className="text-white font-extrabold text-xl sm:text-2xl tracking-wider mt-1.5 mb-2">
                     {stock.symbol}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRetryHistory}
+                    className="mt-1 px-3 py-1 rounded text-xs font-bold bg-zinc-900 text-zinc-100 border border-zinc-600 hover:border-amber-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-zinc-300">
+                    No data for this range
+                  </p>
+                  <div className="text-white font-extrabold text-xl sm:text-2xl tracking-wider mt-1.5 mb-2">
+                    {stock.symbol} · {interval}
                   </div>
                   <div className="text-xs text-zinc-300">
                     DATA PROVIDERS: LIVE YAHOO FINANCE / ALPHA VANTAGE
@@ -3579,16 +4066,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isVolYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isVolYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isVolYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isVolYAxisHovered || isVolYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -3603,7 +4090,7 @@ export default function ChartWidget({
                     y1={yVal}
                     x2={width - paddingRight}
                     y2={yVal}
-                    stroke="#222"
+                    stroke={CHART_THEME.ui.grid}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -3649,18 +4136,23 @@ export default function ChartWidget({
                 </text>
               )}
 
-              <text
-                x={paddingLeft - 12}
-                y={volExtraHeight === 0 ? volPaddingTop + 6 : getVolY(visibleMaxVolume) + 3}
-                textAnchor="end"
-                fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#e4e4e7'}
-                fontSize="9.5"
-                fontFamily="monospace"
-                fontWeight="bold"
-                className="pointer-events-none"
-              >
-                {formatAxisVolume(visibleMaxVolume)}
-              </text>
+              {niceTicks({ min: 0, max: visibleMaxVolume, heightPx: volScaleHeight, minSpacingPx: 18, minTicks: 3 })
+                .filter((lvl) => lvl > 0)
+                .map((lvl) => (
+                  <text
+                    key={`vol-tick-${lvl}`}
+                    x={paddingLeft - 12}
+                    y={getVolY(lvl) + 3}
+                    textAnchor="end"
+                    fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
+                    fontSize="9.5"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                    className="pointer-events-none"
+                  >
+                    {formatAxisVolume(lvl)}
+                  </text>
+                ))}
               {isVolYZoomed && (
                 <text
                   x={paddingLeft - 12}
@@ -3695,22 +4187,50 @@ export default function ChartWidget({
                     typeof h?.volume === 'number' && Number.isFinite(h.volume)
                       ? Math.max(0, h.volume)
                       : 0;
-                  const rawBarY = getVolY(safeVol);
+                  const isAboveCap = safeVol > visibleMaxVolume;
+                  const rawBarY = getVolY(Math.min(safeVol, visibleMaxVolume));
                   const rawBarH = Math.max(0, volBaselineY - rawBarY);
                   const barH = safeVol > 0 ? Math.max(2, rawBarH) : 1;
                   const barY = volBaselineY - barH;
+                  const isEmptyTick = isEmptyLiveBar(h, i === history.length - 1);
                   const isGreen = (h?.close ?? 0) >= (h?.open ?? 0);
+                  const barStroke = isEmptyTick
+                    ? CHART_THEME.ui.textMuted
+                    : isGreen
+                      ? CHART_THEME.direction.up
+                      : CHART_THEME.direction.down;
+                  const barFill = isEmptyTick
+                    ? CHART_THEME.ui.textMuted
+                    : isGreen
+                      ? withAlpha(CHART_THEME.direction.up, volFillAlpha)
+                      : withAlpha(CHART_THEME.direction.down, volFillAlpha);
+                  const breakSlashes = isAboveCap && barH >= 10
+                    ? computeVolumeBreakMarker(barX, barY, priceVolBarWidth)
+                    : [];
                   return (
-                    <rect
-                      key={`vol-bar-${i}`}
-                      x={barX}
-                      y={barY}
-                      width={priceVolBarWidth}
-                      height={barH}
-                      fill={isGreen ? `rgba(0, 255, 0, ${volFillAlpha})` : `rgba(255, 68, 68, ${volFillAlpha})`}
-                      stroke={isGreen ? '#00ff00' : '#ff4444'}
-                      strokeWidth={volStrokeWidth}
-                    />
+                    <g key={`vol-bar-${i}`}>
+                      <rect
+                        x={barX}
+                        y={barY}
+                        width={priceVolBarWidth}
+                        height={barH}
+                        fill={barFill}
+                        stroke={barStroke}
+                        strokeWidth={isEmptyTick ? 1 : volStrokeWidth}
+                        data-empty-bar-tick={isEmptyTick ? 'true' : undefined}
+                      />
+                      {breakSlashes.map((slash, si) => (
+                        <rect
+                          key={`vol-break-${i}-${si}`}
+                          x={slash.x}
+                          y={slash.y}
+                          width={slash.width}
+                          height={slash.height}
+                          fill={CHART_THEME.ui.panelBg}
+                          data-vol-break="true"
+                        />
+                      ))}
+                    </g>
                   );
                 })}
 
@@ -3718,7 +4238,7 @@ export default function ChartWidget({
                   <path
                     d={generatePriceVolSeriesPath((b) => b.volMa, getVolY)}
                     fill="none"
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth={scaleLineStroke(1.4)}
                     opacity="0.9"
                   />
@@ -3747,7 +4267,7 @@ export default function ChartWidget({
                   y1={volPaddingTop}
                   x2={getPriceVolX(hoverIndex)}
                   y2={volBaselineY}
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth="0.8"
                   strokeDasharray="2,2"
                 />
@@ -3781,28 +4301,41 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-vol-plot-clip">
                   <rect
-                    x={priceVolPaddingLeft - 8}
-                    y={volPaddingTop - 1}
-                    width={priceVolAdjWidth + 16}
-                    height={volPlotHeight + 2}
+                    {...getPlotClipRect({
+                      plotLeft: priceVolPaddingLeft,
+                      plotWidth: priceVolAdjWidth,
+                      top: volPaddingTop - 1,
+                      height: volPlotHeight + 2,
+                    })}
                   />
                 </clipPath>
               </defs>
             </svg>
             <div className={PRICE_VOL_PANEL_HEADER_CLASS}>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                <span className="text-zinc-300 tabular-nums">
-                  VOLUME:{' '}
-                  {typeof hoveredData.volume === 'number' && Number.isFinite(hoveredData.volume)
-                    ? formatAxisVolume(hoveredData.volume)
-                    : '--'}
-                </span>
-                {showVolMaStudy && (
-                  <span className="text-[#ff9900] tabular-nums">
-                    MA(20): {typeof hoveredData.volMa === 'number' ? formatAxisVolume(hoveredData.volMa) : '--'}
-                  </span>
-                )}
-              </div>
+              {(() => {
+                const volumeReadoutBar =
+                  hoverIndex !== null ? hoveredData : pickIdleVolumeBar(history);
+                return (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                    <span className="text-zinc-300 tabular-nums">
+                      VOLUME:{' '}
+                      {volumeReadoutBar &&
+                      typeof volumeReadoutBar.volume === 'number' &&
+                      Number.isFinite(volumeReadoutBar.volume)
+                        ? formatAxisVolume(volumeReadoutBar.volume)
+                        : '--'}
+                    </span>
+                    {showVolMaStudy && (
+                      <span className="tabular-nums" style={{ color: CHART_THEME.ui.select }}>
+                        MA(20):{' '}
+                        {volumeReadoutBar && typeof volumeReadoutBar.volMa === 'number'
+                          ? formatAxisVolume(volumeReadoutBar.volMa)
+                          : '--'}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="flex items-center gap-2 shrink-0 self-start">
                 {shouldShowYScaleIndicator(volYZoomFactor) && (
                   <span className="text-[#ff9900] font-bold tabular-nums">
@@ -3890,16 +4423,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isRsiYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isRsiYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isRsiYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isRsiYAxisHovered || isRsiYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -3911,14 +4444,14 @@ export default function ChartWidget({
                   y={getRsiY(100)}
                   width={width - plotLeft - paddingRight}
                   height={Math.max(0, getRsiY(70) - getRsiY(100))}
-                  fill="rgba(239, 68, 68, 0.08)"
+                  fill={withAlpha(CHART_THEME.zones.overbought, 0.08)}
                 />
                 <rect
                   x={plotLeft}
                   y={getRsiY(30)}
                   width={width - plotLeft - paddingRight}
                   height={Math.max(0, getRsiY(0) - getRsiY(30))}
-                  fill="rgba(34, 197, 94, 0.08)"
+                  fill={withAlpha(CHART_THEME.zones.oversold, 0.08)}
                 />
               </g>
 
@@ -3969,7 +4502,7 @@ export default function ChartWidget({
               {visibleRefLevels.map((level) => {
                 const yVal = getRsiY(level);
                 const strokeColor =
-                  level === 50 ? '#333' : level === 70 ? 'rgba(239, 68, 68, 0.5)' : 'rgba(34, 197, 94, 0.5)';
+                  level === 50 ? '#333' : level === 70 ? withAlpha(CHART_THEME.zones.overbought, 0.5) : withAlpha(CHART_THEME.zones.oversold, 0.5);
                 const textColor =
                   isRsiYAxisHovered || isRsiYAxisDragging
                     ? '#ff9900'
@@ -4025,7 +4558,7 @@ export default function ChartWidget({
                 <path
                   d={rsiList.map((val, i) => `${i === 0 ? 'M' : 'L'}${getX(i)},${getRsiY(val)}`).join(' ')}
                   fill="none"
-                  stroke="#9b59b6"
+                  stroke={CHART_THEME.series.rsi}
                   strokeWidth={scaleLineStroke(1.5)}
                   strokeLinejoin="round"
                 />
@@ -4054,7 +4587,7 @@ export default function ChartWidget({
                     y1={rsiPaddingTop}
                     x2={getX(hoverIndex)}
                     y2={rsiPaddingTop + rsiAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -4064,7 +4597,7 @@ export default function ChartWidget({
                         cx={getX(hoverIndex)}
                         cy={getRsiY(rsiList[hoverIndex])}
                         r="3"
-                        fill="#ff9900"
+                        fill={CHART_THEME.ui.select}
                         stroke="black"
                         strokeWidth="1"
                       />
@@ -4101,10 +4634,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-rsi-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={rsiPaddingTop - 3}
-                    width={adjWidth + 16}
-                    height={rsiAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: rsiPaddingTop - 3,
+                      height: rsiAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4113,7 +4648,7 @@ export default function ChartWidget({
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                 <span className="text-zinc-300 inline-flex items-center gap-1.5">
                   <span>RSI OSCILLATOR (14)</span>
-                  <span className="text-[#9b59b6] tabular-nums">
+                  <span className="tabular-nums" style={{ color: CHART_THEME.series.rsi }}>
                     {typeof currentRsi === 'number' && Number.isFinite(currentRsi)
                       ? currentRsi.toFixed(1)
                       : '--'}
@@ -4200,23 +4735,23 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isMacdYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isMacdYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isMacdYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isMacdYAxisHovered || isMacdYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
               />
 
               {/* Top & bottom scale guides */}
-              {[macdMax, macdMin].map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
                 <line
                   key={`macd-bound-${idx}`}
                   x1={macdPlotLeft}
@@ -4236,11 +4771,11 @@ export default function ChartWidget({
                 y1={getMacdY(0)}
                 x2={macdPlotRight}
                 y2={getMacdY(0)}
-                stroke="#333"
+                stroke={CHART_THEME.ui.border}
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {[macdMax, 0, macdMin].map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
                 <text
                   key={`macd-lbl-${idx}`}
                   data-macd-axis-tick={idx === 0 ? 'max' : idx === 1 ? 'zero' : 'min'}
@@ -4275,7 +4810,7 @@ export default function ChartWidget({
                       y={barTop}
                       width={macdBarWidth}
                       height={barH}
-                      fill={pos ? 'rgba(0, 255, 0, 0.35)' : 'rgba(255, 68, 68, 0.35)'}
+                      fill={pos ? withAlpha(CHART_THEME.series.macdHistUp, 0.35) : withAlpha(CHART_THEME.series.macdHistDown, 0.35)}
                     />
                   );
                 })}
@@ -4284,14 +4819,14 @@ export default function ChartWidget({
                   data-macd-line="true"
                   d={generateMacdSeriesPath((b) => b.macd)}
                   fill="none"
-                  stroke="#38bdf8"
+                  stroke={CHART_THEME.series.ema9}
                   strokeWidth={scaleLineStroke(1.4)}
                 />
                 <path
                   data-macd-signal-line="true"
                   d={generateMacdSeriesPath((b) => b.macdSignal)}
                   fill="none"
-                  stroke="#ff9900"
+                  stroke={CHART_THEME.ui.select}
                   strokeWidth={scaleLineStroke(1.3)}
                 />
               </g>
@@ -4320,7 +4855,7 @@ export default function ChartWidget({
                     y1={macdPadTop}
                     x2={getMacdX(hoverIndex)}
                     y2={macdPadTop + macdAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -4368,10 +4903,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-macd-plot-clip">
                   <rect
-                    x={macdPlotLeft}
-                    y={macdPadTop - 3}
-                    width={adjWidth}
-                    height={macdAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft: macdPlotLeft,
+                      plotWidth: adjWidth,
+                      top: macdPadTop - 3,
+                      height: macdAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4385,7 +4922,7 @@ export default function ChartWidget({
                 <span className="text-[#ff9900]">
                   S: {typeof hoveredData.macdSignal === 'number' && Number.isFinite(hoveredData.macdSignal) ? hoveredData.macdSignal.toFixed(2) : '--'}
                 </span>
-                <span className={(hoveredData.macdHist ?? 0) >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}>
+                <span style={{ color: (hoveredData.macdHist ?? 0) >= 0 ? CHART_THEME.direction.up : CHART_THEME.direction.down }}>
                   H: {typeof hoveredData.macdHist === 'number' && Number.isFinite(hoveredData.macdHist) ? hoveredData.macdHist.toFixed(2) : '--'}
                 </span>
               </div>
@@ -4468,14 +5005,14 @@ export default function ChartWidget({
                 y={getStochY(100)}
                 width={width - plotLeft - paddingRight}
                 height={getStochY(80) - getStochY(100)}
-                fill="rgba(239, 68, 68, 0.08)"
+                fill={withAlpha(CHART_THEME.zones.overbought, 0.08)}
               />
               <rect
                 x={plotLeft}
                 y={getStochY(20)}
                 width={width - plotLeft - paddingRight}
                 height={getStochY(0) - getStochY(20)}
-                fill="rgba(34, 197, 94, 0.08)"
+                fill={withAlpha(CHART_THEME.zones.oversold, 0.08)}
               />
               {[20, 50, 80].map((lvl) => (
                 <g key={`stoch-lvl-${lvl}`}>
@@ -4484,7 +5021,7 @@ export default function ChartWidget({
                     y1={getStochY(lvl)}
                     x2={width - paddingRight}
                     y2={getStochY(lvl)}
-                    stroke={lvl === 50 ? '#333' : lvl === 80 ? 'rgba(239,68,68,0.5)' : 'rgba(34,197,94,0.5)'}
+                    stroke={lvl === 50 ? '#333' : lvl === 80 ? withAlpha(CHART_THEME.zones.overbought, 0.5) : withAlpha(CHART_THEME.zones.oversold, 0.5)}
                     strokeWidth="1"
                     strokeDasharray="2,2"
                   />
@@ -4504,13 +5041,13 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.stochK, getStochY)}
                 fill="none"
-                stroke="#22d3ee"
+                stroke={CHART_THEME.series.stochK}
                 strokeWidth={scaleLineStroke(1.4)}
               />
               <path
                 d={generateSeriesPath((b) => b.stochD, getStochY)}
                 fill="none"
-                stroke="#f97316"
+                stroke={CHART_THEME.series.stochD}
                 strokeWidth={scaleLineStroke(1.2)}
                 strokeDasharray="3,2"
               />
@@ -4526,15 +5063,18 @@ export default function ChartWidget({
                   %D: {typeof hoveredData.stochD === 'number' ? hoveredData.stochD.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('stoch')}
-                title="Hide Stochastic study"
-                aria-label="Hide Stochastic study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('stoch', 'STOCH (14,3,3)', 'Stochastic Oscillator (%K/%D) measures momentum between recent high/low; >80 overbought, <20 oversold.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('stoch')}
+                  title="Hide Stochastic study"
+                  aria-label="Hide Stochastic study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4556,33 +5096,45 @@ export default function ChartWidget({
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {[100, 0, -100].map((lvl) => (
-                <g key={`cci-lvl-${lvl}`}>
-                  <line
-                    x1={plotLeft}
-                    y1={getCciY(lvl)}
-                    x2={width - paddingRight}
-                    y2={getCciY(lvl)}
-                    stroke={lvl === 0 ? '#333' : lvl === 100 ? 'rgba(239,68,68,0.45)' : 'rgba(34,197,94,0.45)'}
-                    strokeWidth="1"
-                    strokeDasharray="2,2"
-                  />
+                <line
+                  key={`cci-ref-${lvl}`}
+                  x1={plotLeft}
+                  y1={getCciY(lvl)}
+                  x2={width - paddingRight}
+                  y2={getCciY(lvl)}
+                  stroke={lvl === 0 ? '#333' : lvl === 100 ? withAlpha(CHART_THEME.zones.overbought, 0.45) : withAlpha(CHART_THEME.zones.oversold, 0.45)}
+                  strokeWidth="1"
+                  strokeDasharray="2,2"
+                />
+              ))}
+              {[100, -100]
+                .concat(
+                  [200, -200].filter(
+                    (lvl) =>
+                      lvl <= cciMax &&
+                      lvl >= cciMin &&
+                      Math.abs(getCciY(lvl) - getCciY(lvl > 0 ? 100 : -100)) >= 14
+                  )
+                )
+                .sort((a, b) => b - a)
+                .map((lvl) => (
                   <text
+                    key={`cci-lvl-${lvl}`}
                     x={paddingLeft - 6}
                     y={getCciY(lvl) + 3}
                     textAnchor="end"
-                    fill={lvl === 0 ? '#a1a1aa' : lvl === 100 ? '#ef4444' : '#22c55e'}
+                    fill={lvl === 0 ? '#a1a1aa' : lvl >= 100 ? '#ef4444' : lvl <= -100 ? '#22c55e' : '#a1a1aa'}
                     fontSize="8.5"
                     fontFamily="monospace"
                     fontWeight="bold"
                   >
                     {lvl > 0 ? `+${lvl}` : lvl}
                   </text>
-                </g>
-              ))}
+                ))}
               <path
                 d={generateSeriesPath((b) => b.cci, getCciY)}
                 fill="none"
-                stroke="#a3e635"
+                stroke={CHART_THEME.series.cci}
                 strokeWidth={scaleLineStroke(1.4)}
               />
               {renderPanelHoverStripes('cci')}
@@ -4594,15 +5146,18 @@ export default function ChartWidget({
                   {typeof hoveredData.cci === 'number' ? hoveredData.cci.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('cci')}
-                title="Hide CCI study"
-                aria-label="Hide CCI study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('cci', 'CCI (20)', 'Commodity Channel Index measures deviation from average price; >+100 overbought, <-100 oversold.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('cci')}
+                  title="Hide CCI study"
+                  aria-label="Hide CCI study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4623,7 +5178,9 @@ export default function ChartWidget({
               className="block w-full overflow-visible"
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
-              {[25, Math.round(adxMax)].map((lvl, idx) => (
+              {[0, 25, 50]
+                .filter((lvl) => lvl <= Math.max(50, adxMax))
+                .map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -4650,14 +5207,14 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.plusDi, getAdxY)}
                 fill="none"
-                stroke="#00ff00"
+                stroke={CHART_THEME.direction.up}
                 strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
               <path
                 d={generateSeriesPath((b) => b.minusDi, getAdxY)}
                 fill="none"
-                stroke="#ff4444"
+                stroke={CHART_THEME.direction.down}
                 strokeWidth={scaleLineStroke(1.1)}
                 opacity="0.8"
               />
@@ -4675,22 +5232,25 @@ export default function ChartWidget({
                 <span className="text-zinc-200">
                   ADX: {typeof hoveredData.adx === 'number' ? hoveredData.adx.toFixed(1) : '--'}
                 </span>
-                <span className="text-[#00ff00]">
+                <span style={{ color: CHART_THEME.direction.up }}>
                   +DI: {typeof hoveredData.plusDi === 'number' ? hoveredData.plusDi.toFixed(1) : '--'}
                 </span>
-                <span className="text-[#ff4444]">
+                <span style={{ color: CHART_THEME.direction.down }}>
                   -DI: {typeof hoveredData.minusDi === 'number' ? hoveredData.minusDi.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('adx')}
-                title="Hide ADX / DMI study"
-                aria-label="Hide ADX / DMI study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('adx', 'ADX (14)', 'Average Directional Index measures trend strength (>25 trending) with +DI/-DI directional lines.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('adx')}
+                  title="Hide ADX / DMI study"
+                  aria-label="Hide ADX / DMI study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4721,23 +5281,23 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isAtrYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isAtrYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isAtrYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isAtrYAxisHovered || isAtrYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
               />
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {[atrMax, (atrMax + atrMin) / 2, atrMin].map((lvl, idx) => (
+              {niceTicks({ min: atrMin, max: atrMax, heightPx: atrAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
                 <g key={`atr-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -4770,7 +5330,7 @@ export default function ChartWidget({
                   data-atr-line="true"
                   d={generateSeriesPath((b) => b.atr, getAtrY)}
                   fill="none"
-                  stroke="#f59e0b"
+                  stroke={CHART_THEME.series.atr}
                   strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
@@ -4799,7 +5359,7 @@ export default function ChartWidget({
                     y1={atrPadTop}
                     x2={getX(hoverIndex)}
                     y2={atrPadTop + atrAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -4847,10 +5407,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-atr-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={atrPadTop - 3}
-                    width={adjWidth + 16}
-                    height={atrAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: atrPadTop - 3,
+                      height: atrAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -4868,15 +5430,18 @@ export default function ChartWidget({
                     Y-SCALE: {atrYZoomFactor.toFixed(2)}×
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => toggleStudy('atr')}
-                  title="Hide ATR study"
-                  aria-label="Hide ATR study"
-                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
-                >
-                  <X size={11} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderSubPanelInfoIcon('atr', 'ATR (14)', 'Average True Range measures daily price volatility in dollars; rising ATR indicates expanding range.')}
+                  <button
+                    type="button"
+                    onClick={() => toggleStudy('atr')}
+                    title="Hide ATR study"
+                    aria-label="Hide ATR study"
+                    className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -4908,16 +5473,16 @@ export default function ChartWidget({
                 rx="2"
                 fill={
                   isObvYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.12)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.12)
                     : isObvYAxisHovered
-                    ? 'rgba(255, 153, 0, 0.06)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.06)
                     : 'transparent'
                 }
                 stroke={
                   isObvYAxisDragging
-                    ? 'rgba(255, 153, 0, 0.45)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.45)
                     : isObvYAxisHovered || isObvYZoomed
-                    ? 'rgba(255, 153, 0, 0.22)'
+                    ? withAlpha(CHART_THEME.ui.select, 0.22)
                     : 'transparent'
                 }
                 strokeWidth="1"
@@ -4931,14 +5496,14 @@ export default function ChartWidget({
                   y1={getObvY(0)}
                   x2={width - paddingRight}
                   y2={getObvY(0)}
-                  stroke="#333"
+                  stroke={CHART_THEME.ui.border}
                   strokeWidth="1"
                   strokeDasharray="2,2"
                 />
               )}
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {[obvMax, (obvMax + obvMin) / 2, obvMin].map((lvl, idx) => (
+              {niceTicks({ min: obvMin, max: obvMax, heightPx: obvAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
                 <g key={`obv-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -4971,7 +5536,7 @@ export default function ChartWidget({
                   data-obv-line="true"
                   d={generateSeriesPath((b) => b.obv, getObvY)}
                   fill="none"
-                  stroke="#06b6d4"
+                  stroke={CHART_THEME.series.obv}
                   strokeWidth={scaleLineStroke(1.5)}
                 />
               </g>
@@ -5000,7 +5565,7 @@ export default function ChartWidget({
                     y1={obvPadTop}
                     x2={getX(hoverIndex)}
                     y2={obvPadTop + obvAdjHeight}
-                    stroke="#ff9900"
+                    stroke={CHART_THEME.ui.select}
                     strokeWidth="0.8"
                     strokeDasharray="2,2"
                   />
@@ -5048,10 +5613,12 @@ export default function ChartWidget({
               <defs>
                 <clipPath id="gp-obv-plot-clip">
                   <rect
-                    x={plotLeft - 8}
-                    y={obvPadTop - 3}
-                    width={adjWidth + 16}
-                    height={obvAdjHeight + 6}
+                    {...getPlotClipRect({
+                      plotLeft,
+                      plotWidth: adjWidth,
+                      top: obvPadTop - 3,
+                      height: obvAdjHeight + 6,
+                    })}
                   />
                 </clipPath>
               </defs>
@@ -5071,15 +5638,18 @@ export default function ChartWidget({
                     Y-SCALE: {obvYZoomFactor.toFixed(2)}×
                   </span>
                 )}
-                <button
-                  type="button"
-                  onClick={() => toggleStudy('obv')}
-                  title="Hide OBV study"
-                  aria-label="Hide OBV study"
-                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
-                >
-                  <X size={11} />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {renderSubPanelInfoIcon('obv', 'OBV', 'On-Balance Volume accumulates volume on up days minus down days to confirm trend pressure.')}
+                  <button
+                    type="button"
+                    onClick={() => toggleStudy('obv')}
+                    title="Hide OBV study"
+                    aria-label="Hide OBV study"
+                    className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer shrink-0 inline-flex items-center justify-center"
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -5106,11 +5676,11 @@ export default function ChartWidget({
                 y1={getRocY(0)}
                 x2={width - paddingRight}
                 y2={getRocY(0)}
-                stroke="#333"
+                stroke={CHART_THEME.ui.border}
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {[rocMaxAbs, 0, -rocMaxAbs].map((lvl, idx) => (
+              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 14, minTicks: 3 }).map((lvl, idx) => (
                 <text
                   key={`roc-lvl-${idx}`}
                   x={paddingLeft - 6}
@@ -5127,7 +5697,7 @@ export default function ChartWidget({
               <path
                 d={generateSeriesPath((b) => b.roc, getRocY)}
                 fill="none"
-                stroke="#ec4899"
+                stroke={CHART_THEME.series.roc}
                 strokeWidth={scaleLineStroke(1.5)}
               />
               {renderPanelHoverStripes('roc')}
@@ -5139,15 +5709,18 @@ export default function ChartWidget({
                   {typeof hoveredData.roc === 'number' ? `${hoveredData.roc >= 0 ? '+' : ''}${hoveredData.roc.toFixed(2)}%` : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('roc')}
-                title="Hide ROC study"
-                aria-label="Hide ROC study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('roc', 'ROC (12)', 'Rate of Change measures 12-period percentage price momentum above or below zero.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('roc')}
+                  title="Hide ROC study"
+                  aria-label="Hide ROC study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}

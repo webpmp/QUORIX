@@ -1495,21 +1495,30 @@ export interface ChartBarGeometry {
 export function computeChartBarGeometry(barStep: number): ChartBarGeometry {
   const safeStep = Number.isFinite(barStep) && barStep > 0 ? barStep : 12;
 
-  const candleWidth =
+  const previousWidth =
     safeStep >= 7.5
       ? Math.min(14, Math.floor(safeStep * 0.55))
       : Math.max(1.2, Math.min(4, Number((safeStep * 0.65).toFixed(2))));
 
+  const nextWidth =
+    safeStep >= 7.5
+      ? Math.min(14, Math.floor(safeStep * 0.62))
+      : Math.max(0.2, Math.min(safeStep - 1, Number((safeStep * 0.62).toFixed(2))));
+
+  const candleWidth = Math.max(previousWidth, nextWidth);
+
   const candleStrokeWidth = safeStep >= 7.5 ? 1.5 : safeStep >= 4 ? 1.0 : 0.75;
   const wickStrokeWidth = safeStep >= 7.5 ? 1.2 : safeStep >= 4 ? 1.0 : 0.8;
 
-  const volBarWidth =
+  const oldVolBarWidth =
     safeStep >= 6
       ? Math.min(12, Math.floor(safeStep * 0.5))
       : Math.max(1, Math.min(3, Number((safeStep * 0.6).toFixed(2))));
 
+  const volBarWidth = safeStep >= 5 ? candleWidth : oldVolBarWidth;
+
   const volStrokeWidth = safeStep >= 6 ? 0.8 : safeStep >= 3.5 ? 0.6 : 0.4;
-  const volFillAlpha = safeStep >= 3.5 ? 0.15 : 0.35;
+  const volFillAlpha = safeStep >= 5 ? 0.35 : 0.25;
   const subLineScale = safeStep >= 6 ? 1.0 : safeStep >= 3.5 ? 0.9 : 0.8;
   const psarRadius = safeStep >= 7.5 ? 2 : safeStep >= 4 ? 1.5 : 1.1;
 
@@ -1524,6 +1533,32 @@ export function computeChartBarGeometry(barStep: number): ChartBarGeometry {
     subLineScale,
     psarRadius,
   };
+}
+
+export function isEmptyLiveBar(
+  bar: { open?: number; high?: number; low?: number; close?: number; volume?: number } | null | undefined,
+  isLast: boolean
+): boolean {
+  if (!isLast || !bar) return false;
+  const vol = typeof bar.volume === 'number' && Number.isFinite(bar.volume) ? bar.volume : 0;
+  if (vol !== 0) return false;
+  return (
+    typeof bar.open === 'number' &&
+    bar.open === bar.high &&
+    bar.high === bar.low &&
+    bar.low === bar.close
+  );
+}
+
+export function computeVolumeBreakMarker(
+  barX: number,
+  barY: number,
+  width: number
+): Array<{ x: number; y: number; width: number; height: number }> {
+  return [
+    { x: barX - 0.5, y: barY + 2, width: width + 1, height: 2 },
+    { x: barX - 0.5, y: barY + 6, width: width + 1, height: 2 },
+  ];
 }
 
 

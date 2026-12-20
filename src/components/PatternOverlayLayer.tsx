@@ -1,4 +1,5 @@
 import React from 'react';
+import { CHART_THEME } from './chart/chartTheme';
 import {
   getPatternAnchorDisplayIndex,
   getPatternPlacementSide,
@@ -7,6 +8,26 @@ import {
 import type { DetectionBar, DisplayBar } from '../utils/detectionSeries';
 
 export type { DisplayMappedPattern };
+
+import {
+  placePatternLabels,
+  type LeaderLine,
+  type PatternLabelInput,
+  type Rect as PlacerRect,
+} from '../utils/patternLabelPlacement';
+
+export const PATTERN_TRENDLINE_STYLE = {
+  strokeWidth: 1,
+  strokeDasharray: '1.5,2.5',
+  confirmedOpacity: 0.54,
+  formingOpacity: 0.33,
+} as const;
+
+export const PATTERN_LABEL_HALO_STYLE = {
+  strokeWidth: 3,
+  paintOrder: 'stroke' as const,
+  strokeLinejoin: 'round' as const,
+};
 
 export interface PatternOverlayLayerProps {
   mappedPatterns: DisplayMappedPattern[];
@@ -19,6 +40,7 @@ export interface PatternOverlayLayerProps {
   plotRight?: number;
   plotTop?: number;
   plotBottom?: number;
+  obstacles?: PlacerRect[];
 }
 
 export const SHORT_PATTERN_NAMES: Record<string, string> = {
@@ -398,11 +420,55 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
     }
   }
 
+  // Run pure deterministic label placer on the cap-approved labels (preserving priority order)
+  const placerInputs: PatternLabelInput[] = [];
+  for (const item of sortedForLabels) {
+    const key = getPlacementKey(item.pattern);
+    const p = labelPlacements.get(key);
+    if (!p || !p.renderLabel) continue;
+    const anchorIdx = getPatternAnchorDisplayIndex(item);
+    const x = getX(anchorIdx);
+    const estWidth = Math.max(24, p.text.length * 5.7);
+    const placementSide = getPatternPlacementSide(item.pattern);
+    placerInputs.push({
+      id: key,
+      anchor: { x, y: p.markerY },
+      size: { w: estWidth, h: PATTERN_SPACING.labelHeight },
+      priority: placerInputs.length === 0 ? 100 : Math.max(1, 100 - placerInputs.length),
+      side: placementSide === 'below' ? 'below' : 'above',
+    });
+  }
+  const placerBounds: PlacerRect = {
+    x: plotLeft,
+    y: plotTop,
+    w: Math.max(0, plotRight - plotLeft),
+    h: Math.max(0, plotBottom - plotTop),
+  };
+  const placedLabels = placePatternLabels(placerInputs, placerBounds, []);
+  const leaderLines = new Map<string, LeaderLine>();
+  for (const pl of placedLabels) {
+    const existing = labelPlacements.get(pl.id);
+    if (!existing) continue;
+    if (pl.hidden || !pl.rect) {
+      labelPlacements.set(pl.id, { ...existing, renderLabel: false });
+    } else {
+      labelPlacements.set(pl.id, {
+        ...existing,
+        x: pl.rect.x + pl.rect.w / 2,
+        y: pl.rect.y + pl.rect.h - 2,
+        textAnchor: 'middle',
+      });
+      if (pl.leaderLine) {
+        leaderLines.set(pl.id, pl.leaderLine);
+      }
+    }
+  }
+
   return (
     <g className="gp-patterns-overlay pointer-events-none select-none">
       {mappedPatterns.map((item) => {
         const { pattern, displayStartIndex, displayEndIndex, displayKeyPoints, displayLines } = item;
-        const color = '#e879f9';
+        const color = CHART_THEME.pattern.neutral;
         const placement = labelPlacements.get(getPlacementKey(pattern));
         const isBullish = pattern.sentiment === 'bullish';
         const isBearish = pattern.sentiment === 'bearish';
@@ -416,10 +482,13 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
 
           const x = getX(anchorIdx);
           const isConfirmed = pattern.status === 'confirmed';
-          const lineOpacity = isConfirmed ? 0.9 : 0.55;
-          const lineWidth = isConfirmed ? 1.5 : 1.15;
+          const lineOpacity = isConfirmed
+            ? PATTERN_TRENDLINE_STYLE.confirmedOpacity
+            : PATTERN_TRENDLINE_STYLE.formingOpacity;
+          const lineWidth = PATTERN_TRENDLINE_STYLE.strokeWidth;
           const dotRadius = isConfirmed ? 3 : 2.5;
           const dotOpacity = isConfirmed ? 0.95 : 0.7;
+          const leaderLine = leaderLines.get(getPlacementKey(pattern));
 
           // Subtle shaded region for 2-line horizontal channels (Rectangle), never hiding candles
           const shadeRect =
@@ -433,8 +502,18 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                 })()
               : null;
 
-          return (
-            <g key={pattern.id} className="pointer-events-none">
+                  return (
+            <g
+              key={pattern.id}
+              className="pointer-events-none"
+              data-pattern-id={pattern.id}
+              data-pattern-type={pattern.name}
+              data-pattern-key={pattern.key}
+              data-pattern-direction={pattern.sentiment}
+              data-pattern-confidence={pattern.confidence}
+              data-pattern-start={displayStartIndex}
+              data-pattern-end={displayEndIndex}
+            >
               {shadeRect && shadeRect.width > 0 && shadeRect.height > 0 && (
                 <rect
                   x={shadeRect.x}
@@ -457,7 +536,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                   y2={getY(line.to.price)}
                   stroke={color}
                   strokeWidth={lineWidth}
-                  strokeDasharray="2,2"
+                  strokeDasharray={PATTERN_TRENDLINE_STYLE.strokeDasharray}
                   opacity={line.kind === 'flagpole' ? lineOpacity * 0.6 : lineOpacity}
                   className="pointer-events-none"
                 />
@@ -476,9 +555,14 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                 />
               ))}
 
-              {/* Directional marker + short label following envelope placement rules */}
+            {/* Directional marker + short label following envelope placement rules */}
               {placement && placement.renderMarker && (
-                <>
+                <g
+                  className="pointer-events-auto"
+                  data-pattern-tooltip={pattern.name}
+                  style={{ cursor: 'help' }}
+                >
+                  <title>{pattern.name}</title>
                   {isBullish && (
                     <polygon
                       points={`${x},${placement.markerY - glyphSize} ${x - glyphSize},${placement.markerY + glyphSize} ${x + glyphSize},${placement.markerY + glyphSize}`}
@@ -502,23 +586,41 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                       opacity={dotOpacity}
                     />
                   )}
-                </>
+                </g>
               )}
 
               {placement && placement.renderLabel && (
-                <text
-                  x={placement.x}
-                  y={placement.y}
-                  textAnchor={placement.textAnchor}
-                  fill={color}
-                  opacity={isConfirmed ? 1 : 0.85}
-                  fontSize="9.5"
-                  fontFamily="monospace"
-                  fontWeight="bold"
-                  className="pointer-events-none"
-                >
-                  {placement.text}
-                </text>
+                <>
+                  {leaderLine && (
+                    <line
+                      x1={leaderLine.x1}
+                      y1={leaderLine.y1}
+                      x2={leaderLine.x2}
+                      y2={leaderLine.y2}
+                      stroke={color}
+                      strokeWidth={leaderLine.strokeWidth}
+                      opacity={0.7}
+                      className="pointer-events-none"
+                    />
+                  )}
+                  <text
+                    x={placement.x}
+                    y={placement.y}
+                    textAnchor={placement.textAnchor}
+                    fill={color}
+                    opacity={isConfirmed ? 1 : 0.85}
+                    fontSize="9.5"
+                    fontFamily="monospace"
+                    fontWeight="bold"
+                    stroke={CHART_THEME.ui.panelBg}
+                    strokeWidth={PATTERN_LABEL_HALO_STYLE.strokeWidth}
+                    paintOrder={PATTERN_LABEL_HALO_STYLE.paintOrder}
+                    strokeLinejoin={PATTERN_LABEL_HALO_STYLE.strokeLinejoin}
+                    className="pointer-events-none"
+                  >
+                    {placement.text}
+                  </text>
+                </>
               )}
             </g>
           );
@@ -544,8 +646,18 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
           return null;
         }
 
-        return (
-          <g key={pattern.id} className="pointer-events-none">
+              return (
+          <g
+            key={pattern.id}
+            className="pointer-events-none"
+            data-pattern-id={pattern.id}
+            data-pattern-type={pattern.name}
+            data-pattern-key={pattern.key}
+            data-pattern-direction={pattern.sentiment}
+            data-pattern-confidence={pattern.confidence}
+            data-pattern-start={displayStartIndex}
+            data-pattern-end={displayEndIndex}
+          >
             {/* Multi-candle span bracket/underline spanning from first to last candle */}
             {displayEndIndex > displayStartIndex && (
               (() => {
@@ -554,7 +666,7 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                 const spanY = isBullish
                   ? lowY + PATTERN_SPACING.candleToMarkerGap
                   : highY - PATTERN_SPACING.candleToMarkerGap;
-                return (
+                              return (
                   <path
                     d={`M${startX - candleWidth / 2},${spanY} L${endX + candleWidth / 2},${spanY}`}
                     fill="none"
@@ -568,30 +680,33 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
             )}
 
             {/* Glyph: Bullish triangle pointing up */}
-            {isBullish && (
-              <polygon
-                points={`${x},${markerY - glyphSize} ${x - glyphSize},${markerY + glyphSize} ${x + glyphSize},${markerY + glyphSize}`}
-                fill={color}
-              />
-            )}
+            <g className="pointer-events-auto" data-pattern-tooltip={pattern.name} style={{ cursor: 'help' }}>
+              <title>{pattern.name}</title>
+              {isBullish && (
+                <polygon
+                  points={`${x},${markerY - glyphSize} ${x - glyphSize},${markerY + glyphSize} ${x + glyphSize},${markerY + glyphSize}`}
+                  fill={color}
+                />
+              )}
 
-            {/* Glyph: Bearish triangle pointing down */}
-            {isBearish && (
-              <polygon
-                points={`${x},${markerY + glyphSize} ${x - glyphSize},${markerY - glyphSize} ${x + glyphSize},${markerY - glyphSize}`}
-                fill={color}
-              />
-            )}
+              {/* Glyph: Bearish triangle pointing down */}
+              {isBearish && (
+                <polygon
+                  points={`${x},${markerY + glyphSize} ${x - glyphSize},${markerY - glyphSize} ${x + glyphSize},${markerY - glyphSize}`}
+                  fill={color}
+                />
+              )}
 
-            {/* Glyph: Neutral small circle */}
-            {isNeutral && (
-              <circle
-                cx={x}
-                cy={markerY}
-                r={glyphSize * 0.75}
-                fill={color}
-              />
-            )}
+              {/* Glyph: Neutral small circle */}
+              {isNeutral && (
+                <circle
+                  cx={x}
+                  cy={markerY}
+                  r={glyphSize * 0.75}
+                  fill={color}
+                />
+              )}
+            </g>
 
             {/* Compact clamped text badge if rendered */}
             {placement && placement.renderLabel && (
@@ -603,6 +718,10 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
                 fontSize="9.5"
                 fontFamily="monospace"
                 fontWeight="bold"
+                stroke={CHART_THEME.ui.panelBg}
+                strokeWidth={PATTERN_LABEL_HALO_STYLE.strokeWidth}
+                paintOrder={PATTERN_LABEL_HALO_STYLE.paintOrder}
+                strokeLinejoin={PATTERN_LABEL_HALO_STYLE.strokeLinejoin}
                 className="pointer-events-none"
               >
                 {placement.text}

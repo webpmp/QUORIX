@@ -192,7 +192,7 @@ export default function StudiesModal({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className={`w-2.5 h-1 rounded-full shrink-0 ${study.bgClass}`} />
+                          <span className="w-2.5 h-1 rounded-full shrink-0" style={{ backgroundColor: study.color }} />
                           <span className="font-bold text-xs text-white truncate">{study.code}</span>
                         </div>
                         <span className="text-xs text-zinc-300 whitespace-nowrap shrink-0">{study.placement}</span>
