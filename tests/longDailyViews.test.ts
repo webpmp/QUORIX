@@ -19,7 +19,7 @@ import {
   type DetectedPattern,
   type DisplayMappedPattern,
 } from '../src/utils/patternDetection.ts';
-import { computeChartBarGeometry } from '../src/utils/yAxisZoom.ts';
+import { computeChartBarGeometry, computeVolumeBreakMarker, isEmptyLiveBar } from '../src/utils/yAxisZoom.ts';
 import {
   clearMarketHistoryCache,
   setCachedMarketHistory,
@@ -277,6 +277,16 @@ test('Part B3: computeChartBarGeometry and 252-bar 1Y SSR render scale cleanly w
   assert.equal(computeChartBarGeometry(4.9).volBarWidth, 2.94);
   assert.equal(computeChartBarGeometry(5.0).volFillAlpha, 0.35);
   assert.equal(computeChartBarGeometry(5.0).volBarWidth, computeChartBarGeometry(5.0).candleWidth);
+
+  // Stage 3.5: empty live bar & volume break marker geometry
+  assert.equal(isEmptyLiveBar({ open: 100, high: 100, low: 100, close: 100, volume: 0 }, true), true);
+  assert.equal(isEmptyLiveBar({ open: 100, high: 100, low: 100, close: 100, volume: 0 }, false), false);
+  assert.equal(isEmptyLiveBar({ open: 100, high: 101, low: 100, close: 100, volume: 0 }, true), false);
+  assert.equal(isEmptyLiveBar({ open: 100, high: 100, low: 100, close: 100, volume: 10 }, true), false);
+  const slashes = computeVolumeBreakMarker(50, 10, 4);
+  assert.equal(slashes.length, 2);
+  assert.deepEqual(slashes[0], { x: 49.5, y: 12, width: 5, height: 2 });
+  assert.deepEqual(slashes[1], { x: 49.5, y: 16, width: 5, height: 2 });
 
   // Render full 252-bar 1Y chart with split annotation, HI/LO/PC, and current-price line
   clearMarketHistoryCache();

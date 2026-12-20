@@ -99,6 +99,8 @@ import {
   computeAutoObvRange,
   computeAutoPriceRange,
   computeChartBarGeometry,
+  computeVolumeBreakMarker,
+  isEmptyLiveBar,
   computeMacdPanelLayout,
   computeObvPanelLayout,
   computeOffscalePcBadgeLayout,
@@ -3162,6 +3164,22 @@ export default function ChartWidget({
                 const highY = getY(h.high);
                 const lowY = getY(h.low);
 
+                if (isEmptyLiveBar(h, i === history.length - 1)) {
+                  return (
+                    <g key={`candle-${i}`}>
+                      <line
+                        x1={xPos - candleWidth / 2}
+                        y1={closeY}
+                        x2={xPos + candleWidth / 2}
+                        y2={closeY}
+                        stroke={CHART_THEME.ui.textMuted}
+                        strokeWidth={1}
+                        data-empty-bar-tick="true"
+                      />
+                    </g>
+                  );
+                }
+
                 const isUp = h.close >= h.open;
                 const color = isUp ? CHART_THEME.direction.up : CHART_THEME.direction.down;
 
@@ -4036,8 +4054,21 @@ export default function ChartWidget({
                   const rawBarH = Math.max(0, volBaselineY - rawBarY);
                   const barH = safeVol > 0 ? Math.max(2, rawBarH) : 1;
                   const barY = volBaselineY - barH;
+                  const isEmptyTick = isEmptyLiveBar(h, i === history.length - 1);
                   const isGreen = (h?.close ?? 0) >= (h?.open ?? 0);
-                  const barStroke = isGreen ? CHART_THEME.direction.up : CHART_THEME.direction.down;
+                  const barStroke = isEmptyTick
+                    ? CHART_THEME.ui.textMuted
+                    : isGreen
+                      ? CHART_THEME.direction.up
+                      : CHART_THEME.direction.down;
+                  const barFill = isEmptyTick
+                    ? CHART_THEME.ui.textMuted
+                    : isGreen
+                      ? withAlpha(CHART_THEME.direction.up, volFillAlpha)
+                      : withAlpha(CHART_THEME.direction.down, volFillAlpha);
+                  const breakSlashes = isAboveCap && barH >= 10
+                    ? computeVolumeBreakMarker(barX, barY, priceVolBarWidth)
+                    : [];
                   return (
                     <g key={`vol-bar-${i}`}>
                       <rect
@@ -4045,29 +4076,22 @@ export default function ChartWidget({
                         y={barY}
                         width={priceVolBarWidth}
                         height={barH}
-                        fill={isGreen ? withAlpha(CHART_THEME.direction.up, volFillAlpha) : withAlpha(CHART_THEME.direction.down, volFillAlpha)}
+                        fill={barFill}
                         stroke={barStroke}
-                        strokeWidth={volStrokeWidth}
+                        strokeWidth={isEmptyTick ? 1 : volStrokeWidth}
+                        data-empty-bar-tick={isEmptyTick ? 'true' : undefined}
                       />
-                      {isAboveCap && barH >= 8 && (
-                        <>
-                          <rect
-                            x={barX}
-                            y={barY + 3}
-                            width={priceVolBarWidth}
-                            height={2}
-                            fill={CHART_THEME.ui.panelBg}
-                          />
-                          <line
-                            x1={barX}
-                            y1={barY + 4}
-                            x2={barX + priceVolBarWidth}
-                            y2={barY + 2}
-                            stroke={barStroke}
-                            strokeWidth={1}
-                          />
-                        </>
-                      )}
+                      {breakSlashes.map((slash, si) => (
+                        <rect
+                          key={`vol-break-${i}-${si}`}
+                          x={slash.x}
+                          y={slash.y}
+                          width={slash.width}
+                          height={slash.height}
+                          fill={CHART_THEME.ui.panelBg}
+                          data-vol-break="true"
+                        />
+                      ))}
                     </g>
                   );
                 })}

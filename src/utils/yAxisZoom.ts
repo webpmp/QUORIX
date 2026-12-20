@@ -1535,4 +1535,30 @@ export function computeChartBarGeometry(barStep: number): ChartBarGeometry {
   };
 }
 
+export function isEmptyLiveBar(
+  bar: { open?: number; high?: number; low?: number; close?: number; volume?: number } | null | undefined,
+  isLast: boolean
+): boolean {
+  if (!isLast || !bar) return false;
+  const vol = typeof bar.volume === 'number' && Number.isFinite(bar.volume) ? bar.volume : 0;
+  if (vol !== 0) return false;
+  return (
+    typeof bar.open === 'number' &&
+    bar.open === bar.high &&
+    bar.high === bar.low &&
+    bar.low === bar.close
+  );
+}
+
+export function computeVolumeBreakMarker(
+  barX: number,
+  barY: number,
+  width: number
+): Array<{ x: number; y: number; width: number; height: number }> {
+  return [
+    { x: barX - 0.5, y: barY + 2, width: width + 1, height: 2 },
+    { x: barX - 0.5, y: barY + 6, width: width + 1, height: 2 },
+  ];
+}
+
 
