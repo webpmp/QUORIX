@@ -4613,7 +4613,7 @@ export default function ChartWidget({
               />
 
               {/* Top & bottom scale guides */}
-              {[macdMax, macdMin].map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
                 <line
                   key={`macd-bound-${idx}`}
                   x1={macdPlotLeft}
@@ -4637,7 +4637,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {[macdMax, 0, macdMin].map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
                 <text
                   key={`macd-lbl-${idx}`}
                   data-macd-axis-tick={idx === 0 ? 'max' : idx === 1 ? 'zero' : 'min'}
@@ -5022,7 +5022,7 @@ export default function ChartWidget({
               className="block w-full overflow-visible"
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
-              {[25, Math.round(adxMax)].map((lvl, idx) => (
+              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 24 }).map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5136,7 +5136,7 @@ export default function ChartWidget({
               />
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {[atrMax, (atrMax + atrMin) / 2, atrMin].map((lvl, idx) => (
+              {niceTicks({ min: atrMin, max: atrMax, heightPx: atrAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
                 <g key={`atr-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5339,7 +5339,7 @@ export default function ChartWidget({
               )}
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {[obvMax, (obvMax + obvMin) / 2, obvMin].map((lvl, idx) => (
+              {niceTicks({ min: obvMin, max: obvMax, heightPx: obvAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
                 <g key={`obv-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5513,7 +5513,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {[rocMaxAbs, 0, -rocMaxAbs].map((lvl, idx) => (
+              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 24 }).map((lvl, idx) => (
                 <text
                   key={`roc-lvl-${idx}`}
                   x={paddingLeft - 6}
