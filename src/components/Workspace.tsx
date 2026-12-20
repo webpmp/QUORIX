@@ -2282,7 +2282,9 @@ export default function Workspace({
           const searchRes = await fetch(`/api/market/search?q=${encodeURIComponent(symTok)}`);
           if (searchRes.ok) {
             const searchData = await searchRes.json();
-            const quotes: Array<{ symbol?: string }> = Array.isArray(searchData?.quotes)
+            const quotes: Array<{ symbol?: string }> = Array.isArray(searchData?.results)
+              ? searchData.results
+              : Array.isArray(searchData?.quotes)
               ? searchData.quotes
               : Array.isArray(searchData)
               ? searchData
