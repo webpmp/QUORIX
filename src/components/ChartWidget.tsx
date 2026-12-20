@@ -67,6 +67,7 @@ import {
   StudyId,
   computeWilderRSIArray,
 } from '../utils/technicalStudies';
+import { deriveChartView, type ChartFetchError } from '../utils/chartView';
 import {
   resolveChartStatus,
   resolveForcedBarCount,
@@ -269,6 +270,8 @@ export default function ChartWidget({
   } | null>(null);
   const [resolvedEmptyKey, setResolvedEmptyKey] = useState<string | null>(initialResolvedEmptyKey);
   const [historyLoadingKey, setHistoryLoadingKey] = useState<string | null>(null);
+  const [historyFetchError, setHistoryFetchError] = useState<ChartFetchError>('none');
+  const [historyRetryNonce, setHistoryRetryNonce] = useState(0);
   const chartStackRef = useRef<HTMLDivElement | null>(null);
   const chartPanelRef = useRef<HTMLDivElement | null>(null);
   const priceHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -544,14 +547,30 @@ export default function ChartWidget({
     }
 
     const controller = new AbortController();
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 10000);
 
     const loadHistory = async () => {
       setHistoryLoadingKey(key);
+      setHistoryFetchError('none');
       try {
         const res = await fetch(
           `/api/market/history?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(activeInt)}`,
           { signal: controller.signal }
         );
+        if (!res.ok) {
+          if (!cancelled) {
+            setHistoryFetchError('http');
+            if (!existingCached) {
+              setHistoryState({ key, bars: [] });
+              setResolvedEmptyKey(key);
+            }
+          }
+          return;
+        }
         const data = await res.json();
         if (!cancelled) {
           const bars: HistoryBar[] =
@@ -571,6 +590,7 @@ export default function ChartWidget({
               splits: data.splits,
               provider: data.provider,
             });
+            setHistoryFetchError('none');
             setResolvedEmptyKey(null);
           } else if (!existingCached) {
             setCachedMarketHistory(sym, activeInt, []);
@@ -580,13 +600,24 @@ export default function ChartWidget({
         }
       } catch (err) {
         if (controller.signal.aborted || (err instanceof Error && err.name === 'AbortError')) {
+          if (timedOut && !cancelled) {
+            setHistoryFetchError('timeout');
+            if (!existingCached) {
+              setHistoryState({ key, bars: [] });
+              setResolvedEmptyKey(key);
+            }
+          }
           return;
         }
-        if (!cancelled && !existingCached) {
-          setHistoryState({ key, bars: [] });
-          setResolvedEmptyKey(key);
+        if (!cancelled) {
+          setHistoryFetchError('network');
+          if (!existingCached) {
+            setHistoryState({ key, bars: [] });
+            setResolvedEmptyKey(key);
+          }
         }
       } finally {
+        window.clearTimeout(timeoutId);
         if (!cancelled) {
           setHistoryLoadingKey((prev) => (prev === key ? null : prev));
         }
@@ -596,10 +627,11 @@ export default function ChartWidget({
     loadHistory();
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
       controller.abort();
       setHistoryLoadingKey((prev) => (prev === key ? null : prev));
     };
-  }, [sym, interval]);
+  }, [sym, interval, historyRetryNonce]);
 
   const forcedChartState =
     typeof window !== 'undefined'
@@ -647,6 +679,25 @@ export default function ChartWidget({
   const hasUsableBars = activeBars.length > 0;
   const hasResolvedHistoryAttempt = chartStatus.hasResolvedHistoryAttempt;
   const isHistoryFetching = chartStatus.isHistoryFetching;
+
+  const effectiveFetchError: ChartFetchError =
+    forcedChartState === 'error-initial' || forcedChartState === 'error-stale'
+      ? 'http'
+      : historyFetchError;
+
+  const chartView = deriveChartView({
+    barCount: activeBars.length,
+    hasResolvedHistory: hasResolvedHistoryAttempt,
+    isFetching: isHistoryFetching,
+    fetchError: effectiveFetchError,
+    hasCachedBars: Boolean(cachedEntry?.bars?.length),
+    dataQuality: historyState?.dataQuality,
+  });
+
+  const handleRetryHistory = () => {
+    setHistoryFetchError('none');
+    setHistoryRetryNonce((n) => n + 1);
+  };
 
   const chartDataPhase = deriveChartDataPhase({
     hasStock: Boolean(stock),
@@ -2668,13 +2719,22 @@ export default function ChartWidget({
                 INCOMPLETE
               </span>
             )}
-            {historyState?.dataQuality === 'stale' && (
+            {(historyState?.dataQuality === 'stale' || chartView.showStaleTag) && (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/40"
-                title={historyState.dataNotice || 'Latest historical candle is materially older than current market session.'}
+                title={historyState?.dataNotice || chartView.message || 'Latest historical candle is materially older than current market session.'}
               >
                 STALE
               </span>
+            )}
+            {chartView.showRetry && chartView.kind === 'stale' && (
+              <button
+                type="button"
+                onClick={handleRetryHistory}
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-zinc-900 text-zinc-200 border border-zinc-600 hover:border-amber-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 cursor-pointer"
+              >
+                RETRY
+              </button>
             )}
           </div>
 
@@ -3948,13 +4008,29 @@ export default function ChartWidget({
                     DATA PROVIDERS: LIVE YAHOO FINANCE / ALPHA VANTAGE
                   </div>
                 </>
-              ) : (
+              ) : chartView.kind === 'error' ? (
                 <>
-                  <p className="text-xs text-zinc-300">
-                    NO HISTORICAL DATA AVAILABLE FOR
+                  <p className="text-xs text-rose-400 font-bold">
+                    {chartView.message || "Couldn't load data"}
                   </p>
                   <div className="text-white font-extrabold text-xl sm:text-2xl tracking-wider mt-1.5 mb-2">
                     {stock.symbol}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRetryHistory}
+                    className="mt-1 px-3 py-1 rounded text-xs font-bold bg-zinc-900 text-zinc-100 border border-zinc-600 hover:border-amber-500 focus:outline-none focus-visible:ring-1 focus-visible:ring-amber-400 cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-zinc-300">
+                    No data for this range
+                  </p>
+                  <div className="text-white font-extrabold text-xl sm:text-2xl tracking-wider mt-1.5 mb-2">
+                    {stock.symbol} · {interval}
                   </div>
                   <div className="text-xs text-zinc-300">
                     DATA PROVIDERS: LIVE YAHOO FINANCE / ALPHA VANTAGE
