@@ -150,6 +150,17 @@ const STATES: StateSpec[] = [
     },
   },
   {
+    id: 'all-studies-1w',
+    expectedTimeframe: '1W',
+    expectedPanels: 10,
+    expectedPanelNames: ALL_PANEL_NAMES,
+    setup: async (page) => {
+      await page.getByRole('button', { name: '1W', exact: true }).click();
+      await page.waitForTimeout(800);
+      await enableAllStudies(page);
+    },
+  },
+  {
     id: 'hover',
     expectedTimeframe: '6M',
     expectedPanels: 10,
