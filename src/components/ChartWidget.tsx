@@ -2108,6 +2108,28 @@ export default function ChartWidget({
       ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6'
       : 'grid-cols-2 sm:grid-cols-5';
 
+  const renderSubPanelInfoIcon = (id: string, title: string, description: string) => (
+    <div className="relative group pointer-events-auto inline-flex items-center">
+      <button
+        type="button"
+        aria-label={`How to read ${title}`}
+        data-subpanel-info={id}
+        className="text-zinc-300 hover:text-[#38bdf8] focus:text-[#38bdf8] focus:outline-none cursor-help p-0.5 inline-flex items-center justify-center"
+      >
+        <Info size={12} />
+      </button>
+      <div
+        role="tooltip"
+        className="hidden group-hover:block group-focus-within:block absolute right-0 bottom-full mb-1.5 w-[300px] z-50 bg-[#0a0a0a] border border-[#444] rounded p-2.5 shadow-2xl shadow-black/95 normal-case tracking-normal font-mono font-normal text-xs leading-relaxed text-zinc-300 text-left select-text"
+      >
+        <div className="text-xs font-bold uppercase tracking-wider text-[#38bdf8] border-b border-[#3a3a3a] pb-1 mb-1.5">
+          {title}
+        </div>
+        <p>{description}</p>
+      </div>
+    </div>
+  );
+
   // Active overlay readout legend items
   const activeOverlayItems = hoveredData
     ? [
@@ -4613,7 +4635,7 @@ export default function ChartWidget({
               />
 
               {/* Top & bottom scale guides */}
-              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <line
                   key={`macd-bound-${idx}`}
                   x1={macdPlotLeft}
@@ -4637,7 +4659,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
+              {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <text
                   key={`macd-lbl-${idx}`}
                   data-macd-axis-tick={idx === 0 ? 'max' : idx === 1 ? 'zero' : 'min'}
@@ -4925,15 +4947,18 @@ export default function ChartWidget({
                   %D: {typeof hoveredData.stochD === 'number' ? hoveredData.stochD.toFixed(1) : '--'}
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleStudy('stoch')}
-                title="Hide Stochastic study"
-                aria-label="Hide Stochastic study"
-                className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
-              >
-                <X size={10} />
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                {renderSubPanelInfoIcon('stoch', 'STOCH (14,3,3)', 'Stochastic Oscillator (%K/%D) measures momentum between recent high/low; >80 overbought, <20 oversold.')}
+                <button
+                  type="button"
+                  onClick={() => toggleStudy('stoch')}
+                  title="Hide Stochastic study"
+                  aria-label="Hide Stochastic study"
+                  className="pointer-events-auto text-zinc-300 hover:text-[#ff4444] p-0.5 cursor-pointer"
+                >
+                  <X size={10} />
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -4955,28 +4980,30 @@ export default function ChartWidget({
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
               {[100, 0, -100].map((lvl) => (
-                <g key={`cci-lvl-${lvl}`}>
-                  <line
-                    x1={plotLeft}
-                    y1={getCciY(lvl)}
-                    x2={width - paddingRight}
-                    y2={getCciY(lvl)}
-                    stroke={lvl === 0 ? '#333' : lvl === 100 ? withAlpha(CHART_THEME.zones.overbought, 0.45) : withAlpha(CHART_THEME.zones.oversold, 0.45)}
-                    strokeWidth="1"
-                    strokeDasharray="2,2"
-                  />
-                  <text
-                    x={paddingLeft - 6}
-                    y={getCciY(lvl) + 3}
-                    textAnchor="end"
-                    fill={lvl === 0 ? '#a1a1aa' : lvl === 100 ? '#ef4444' : '#22c55e'}
-                    fontSize="8.5"
-                    fontFamily="monospace"
-                    fontWeight="bold"
-                  >
-                    {lvl > 0 ? `+${lvl}` : lvl}
-                  </text>
-                </g>
+                <line
+                  key={`cci-ref-${lvl}`}
+                  x1={plotLeft}
+                  y1={getCciY(lvl)}
+                  x2={width - paddingRight}
+                  y2={getCciY(lvl)}
+                  stroke={lvl === 0 ? '#333' : lvl === 100 ? withAlpha(CHART_THEME.zones.overbought, 0.45) : withAlpha(CHART_THEME.zones.oversold, 0.45)}
+                  strokeWidth="1"
+                  strokeDasharray="2,2"
+                />
+              ))}
+              {niceTicks({ min: cciMin, max: cciMax, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl) => (
+                <text
+                  key={`cci-lvl-${lvl}`}
+                  x={paddingLeft - 6}
+                  y={getCciY(lvl) + 3}
+                  textAnchor="end"
+                  fill={lvl === 0 ? '#a1a1aa' : lvl >= 100 ? '#ef4444' : lvl <= -100 ? '#22c55e' : '#a1a1aa'}
+                  fontSize="8.5"
+                  fontFamily="monospace"
+                  fontWeight="bold"
+                >
+                  {lvl > 0 ? `+${lvl}` : lvl}
+                </text>
               ))}
               <path
                 d={generateSeriesPath((b) => b.cci, getCciY)}
@@ -5022,7 +5049,7 @@ export default function ChartWidget({
               className="block w-full overflow-visible"
               onMouseLeave={() => scheduleHoverIndex(null)}
             >
-              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 24 }).map((lvl, idx) => (
+              {niceTicks({ min: 0, max: adxMax, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <g key={`adx-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5136,7 +5163,7 @@ export default function ChartWidget({
               />
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {niceTicks({ min: atrMin, max: atrMax, heightPx: atrAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
+              {niceTicks({ min: atrMin, max: atrMax, heightPx: atrAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <g key={`atr-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5339,7 +5366,7 @@ export default function ChartWidget({
               )}
 
               {/* Horizontal scale gridlines & synchronized Y-axis ticks */}
-              {niceTicks({ min: obvMin, max: obvMax, heightPx: obvAdjHeight, minSpacingPx: 26 }).map((lvl, idx) => (
+              {niceTicks({ min: obvMin, max: obvMax, heightPx: obvAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <g key={`obv-lvl-${idx}`}>
                   <line
                     x1={plotLeft}
@@ -5513,7 +5540,7 @@ export default function ChartWidget({
                 strokeWidth="1"
                 strokeDasharray="2,2"
               />
-              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 24 }).map((lvl, idx) => (
+              {niceTicks({ min: -rocMaxAbs, max: rocMaxAbs, heightPx: subAdjHeight, minSpacingPx: 18 }).map((lvl, idx) => (
                 <text
                   key={`roc-lvl-${idx}`}
                   x={paddingLeft - 6}

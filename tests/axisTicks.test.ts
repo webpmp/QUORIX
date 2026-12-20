@@ -34,3 +34,20 @@ describe('niceTicks', () => {
     assert.deepEqual(ticks, [1000, 2000, 3000, 4000]);
   });
 });
+
+it('niceTicks produces >= 3 round in-range ticks for sub-panel ranges', () => {
+  const macd = niceTicks({ min: -4.2, max: 4.2, heightPx: 92, minSpacingPx: 18 });
+  assert.ok(macd.length >= 3 && macd.includes(0));
+
+  const obv = niceTicks({ min: -122_000_000, max: 919_000_000, heightPx: 92, minSpacingPx: 18 });
+  assert.ok(obv.length >= 3 && obv.includes(0));
+
+  const roc = niceTicks({ min: -21, max: 21, heightPx: 58, minSpacingPx: 14 });
+  assert.ok(roc.length >= 3 && roc.includes(0));
+
+  const adx = niceTicks({ min: 0, max: 50, heightPx: 58, minSpacingPx: 14 });
+  assert.ok(adx.length >= 3);
+
+  const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 14 });
+  assert.ok(cci.length >= 3 && cci.includes(0));
+});
