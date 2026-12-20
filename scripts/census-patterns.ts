@@ -117,6 +117,11 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
   const snapshot: Record<string, any[]> = {};
 
+  const baseline = fs.existsSync(FIXTURE_PATH)
+    ? JSON.parse(fs.readFileSync(FIXTURE_PATH, 'utf8'))
+    : null;
+  const failures: string[] = [];
+
   for (const s of states) {
     const context = await browser.newContext({ viewport: s.viewport });
     const page = await context.newPage();
@@ -132,7 +137,7 @@ async function main() {
     await s.setup(page);
     await page.waitForTimeout(500);
 
-    const result = await page.evaluate(`(() => {
+    const result: any = await page.evaluate(`(() => {
       const stateId = ${JSON.stringify(s.id)};
       const overlay = document.querySelector('g.gp-patterns-overlay');
       const svg = overlay ? overlay.closest('svg') : document.querySelector('svg');
@@ -217,7 +222,7 @@ async function main() {
           const textEl = g.querySelector('text');
           const polyEl = g.querySelector('polygon');
           const zoneEl = g.querySelector('rect');
-          const lineEls = Array.from(g.querySelectorAll('line'));
+          const lineEls = Array.from(g.querySelectorAll('line[stroke-dasharray]'));
           const pathEls = Array.from(g.querySelectorAll('path'));
           const labelRect = toRect(textEl);
           const markerRect = toRect(polyEl);
@@ -344,13 +349,72 @@ async function main() {
       }
       const worstClusters = clusters.sort((a, b) => b.count - a.count).slice(0, 3);
 
+      // Gate checks: halo, trendline opacity, label-vs-label, label-vs-legend, label-vs-pill, outside-plot
+      let labelsMissingHalo = 0;
+      let maxTrendlineOpacity = 0;
+      if (overlay) {
+        Array.from(overlay.querySelectorAll('text')).forEach(t => {
+          const po = t.getAttribute('paint-order') || '';
+          const sw = parseFloat(t.getAttribute('stroke-width') || '0');
+          if (!po.includes('stroke') || sw < 2) labelsMissingHalo++;
+        });
+        Array.from(overlay.querySelectorAll('line[stroke-dasharray]')).forEach(l => {
+          const op = parseFloat(l.getAttribute('opacity') || '1');
+          if (op > maxTrendlineOpacity) maxTrendlineOpacity = op;
+        });
+      }
+
+      let labelVsLabel = 0;
+      for (let i = 0; i < labels.length; i++) {
+        for (let j = i + 1; j < labels.length; j++) {
+          if (rectsOverlap(labels[i].rect, labels[j].rect, 0)) labelVsLabel++;
+        }
+      }
+
+      const legendRects = svg
+        ? Array.from(svg.querySelectorAll('text'))
+            .filter(t => !overlay || !overlay.contains(t))
+            .map(t => toRect(t))
+            .filter(r => r && r.y >= 0 && r.y < 32)
+        : [];
+      let labelVsLegend = 0;
+      for (const l of labels) {
+        if (legendRects.some(leg => rectsOverlap(l.rect, leg, 0))) labelVsLegend++;
+      }
+
+      const pillRects = svg
+        ? Array.from(svg.querySelectorAll('rect'))
+            .filter(r => !overlay || !overlay.contains(r))
+            .map(r => ({ rect: toRect(r), fill: (r.getAttribute('fill') || '').toLowerCase() }))
+            .filter(p => p.rect && (p.fill.includes('f59e0b') || p.fill.includes('fbbf24') || p.fill.includes('d97706')))
+            .map(p => p.rect)
+        : [];
+      let labelVsAxisPill = 0;
+      for (const l of labels) {
+        if (pillRects.some(p => rectsOverlap(l.rect, p, 0))) labelVsAxisPill++;
+      }
+
+      let labelOutsidePlot = 0;
+      for (const l of labels) {
+        if (l.rect.x < 0 || l.rect.y < 0 || l.rect.x + l.rect.w > plotRight || l.rect.y + l.rect.h > svgRect.height) {
+          labelOutsidePlot++;
+        }
+      }
+
+      const tooltipCount = overlay ? overlay.querySelectorAll('[data-pattern-tooltip]').length : 0;
+
       return {
         state: stateId,
         svgWidth: Math.round(svgRect.width),
         labelCount: labels.length,
+        tooltipCount,
         visibleCandles: candleBodies.length,
         patterns,
         metrics: {
+          labelVsLabel,
+          labelVsAxisPill,
+          labelVsLegend,
+          labelOutsidePlot,
           labelVsTrendline,
           labelVsZone,
           trendlineCrossingCandleBodies,
@@ -359,6 +423,8 @@ async function main() {
           labelVsCandleBody,
           labelVsCandleWick,
           maxCombinedZoneAlpha,
+          labelsMissingHalo,
+          maxTrendlineOpacity: Math.round(maxTrendlineOpacity * 1000) / 1000,
         },
         sampleOverlap,
         worstClusters,
@@ -366,17 +432,33 @@ async function main() {
     })()`);
 
     snapshot[s.id] = result.patterns;
-    console.log(`=== STATE: ${s.id} (svgWidth=${result.svgWidth}, labelCount=${result.labelCount}, visibleCandles=${result.visibleCandles}) ===`);
-    console.log(JSON.stringify({ metrics: result.metrics, sampleOverlap: result.sampleOverlap, worstClusters: result.worstClusters }));
-    console.log(JSON.stringify(result.patterns));
+    console.log(`=== STATE: ${s.id} (svgWidth=${result.svgWidth}, labelCount=${result.labelCount}, tooltips=${result.tooltipCount}, visibleCandles=${result.visibleCandles}) ===`);
+    console.log(JSON.stringify({ metrics: result.metrics, worstClusters: result.worstClusters }));
+
+    // Gate assertions
+    const m = result.metrics;
+    if (m.labelVsLabel > 0) failures.push(`${s.id}: labelVsLabel=${m.labelVsLabel} > 0`);
+    if (m.labelVsAxisPill > 0) failures.push(`${s.id}: labelVsAxisPill=${m.labelVsAxisPill} > 0`);
+    if (m.labelVsLegend > 0) failures.push(`${s.id}: labelVsLegend=${m.labelVsLegend} > 0`);
+    if (m.labelOutsidePlot > 0) failures.push(`${s.id}: labelOutsidePlot=${m.labelOutsidePlot} > 0`);
+    if (m.labelVsTrendline > 1) failures.push(`${s.id}: labelVsTrendline=${m.labelVsTrendline} > 1`);
+    if (m.labelsMissingHalo > 0) failures.push(`${s.id}: labelsMissingHalo=${m.labelsMissingHalo} > 0`);
+    if (m.maxTrendlineOpacity > 0.541) failures.push(`${s.id}: maxTrendlineOpacity=${m.maxTrendlineOpacity} > 0.54`);
+    if (baseline && baseline[s.id]) {
+      const expIds = baseline[s.id].map((p: any) => p.id).join(',');
+      const actIds = result.patterns.map((p: any) => p.id).join(',');
+      if (expIds !== actIds) failures.push(`${s.id}: detection mismatch vs fixture`);
+    }
 
     await context.close();
   }
 
-  fs.mkdirSync(path.dirname(FIXTURE_PATH), { recursive: true });
-  fs.writeFileSync(FIXTURE_PATH, JSON.stringify(snapshot, null, 2) + '\n', 'utf8');
-  console.log(`Saved detection snapshot to ${FIXTURE_PATH}`);
   await browser.close();
+  if (failures.length > 0) {
+    console.error('CENSUS GATE FAILED:\n' + failures.map((f) => '  - ' + f).join('\n'));
+    process.exit(1);
+  }
+  console.log('CENSUS GATE PASSED: all 6 states within thresholds and match detection fixture.');
 }
 
 main().catch((err) => {

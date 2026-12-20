@@ -118,6 +118,11 @@ test('patternLabelPlacement: determinism (running twice yields deep-equal result
   assert.deepEqual(run1, run2);
 });
 
+import {
+  PATTERN_LABEL_HALO_STYLE,
+  PATTERN_TRENDLINE_STYLE,
+} from '../src/components/PatternOverlayLayer';
+
 test('patternLabelPlacement: priority ensures lower-priority item is hidden or displaced', () => {
   const tightBounds: Rect = { x: 0, y: 0, w: 80, h: 42 };
   const items: PatternLabelInput[] = [
@@ -130,4 +135,17 @@ test('patternLabelPlacement: priority ensures lower-priority item is hidden or d
   assert.equal(placed[0].hidden, false);
   assert.equal(placed[1].id, 'low');
   assert.equal(placed[1].hidden, true);
+});
+
+test('PatternOverlayLayer: label halo style uses 3px stroke painted behind text', () => {
+  assert.equal(PATTERN_LABEL_HALO_STYLE.strokeWidth, 3);
+  assert.equal(PATTERN_LABEL_HALO_STYLE.paintOrder, 'stroke');
+  assert.equal(PATTERN_LABEL_HALO_STYLE.strokeLinejoin, 'round');
+});
+
+test('PatternOverlayLayer: trendline style reduces width to 1px, finer dash, and ~40% lower opacity', () => {
+  assert.equal(PATTERN_TRENDLINE_STYLE.strokeWidth, 1);
+  assert.equal(PATTERN_TRENDLINE_STYLE.strokeDasharray, '1.5,2.5');
+  assert.equal(PATTERN_TRENDLINE_STYLE.confirmedOpacity, 0.54);
+  assert.equal(PATTERN_TRENDLINE_STYLE.formingOpacity, 0.33);
 });
