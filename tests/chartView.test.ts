@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { deriveChartView } from '../src/utils/chartView';
+import { deriveChartView, getChartVisualFlags } from '../src/utils/chartView';
 
 test('deriveChartView: no bars + fetching -> loading', () => {
   const v = deriveChartView({
@@ -131,4 +131,32 @@ test('ChartWidget.tsx imports and calls deriveChartView', () => {
   );
   assert.match(src, /import\s*\{[^}]*\bderiveChartView\b[^}]*\}\s*from\s*'\.\.\/utils\/chartView'/);
   assert.match(src, /\bderiveChartView\s*\(/);
+});
+
+test('getChartVisualFlags: loading enables skeleton only; switching enables progress line + dim', () => {
+  assert.deepEqual(getChartVisualFlags('loading'), {
+    showLoadingSkeleton: true,
+    showProgressLine: false,
+    dimContent: false,
+    showRetry: false,
+    showStaleTag: false,
+  });
+  assert.deepEqual(getChartVisualFlags('switching'), {
+    showLoadingSkeleton: false,
+    showProgressLine: true,
+    dimContent: true,
+    showRetry: false,
+    showStaleTag: false,
+  });
+});
+
+test('getChartVisualFlags: ready enables zero overlays unless dataQuality is stale', () => {
+  assert.deepEqual(getChartVisualFlags('ready'), {
+    showLoadingSkeleton: false,
+    showProgressLine: false,
+    dimContent: false,
+    showRetry: false,
+    showStaleTag: false,
+  });
+  assert.equal(getChartVisualFlags('ready', 'stale').showStaleTag, true);
 });
