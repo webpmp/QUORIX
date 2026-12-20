@@ -436,7 +436,7 @@ async function main() {
     const currImg = PNG.sync.read(currBuf);
     if (baseImg.width !== currImg.width || baseImg.height !== currImg.height) {
       throw new Error(
-        `[${state}] PNG dimension mismatch: baseline=${baseImg.width}x${baseImg.height} vs current=${currImg.width}x${currImg.height}`
+        `[${state.id}] PNG dimension mismatch: baseline=${baseImg.width}x${baseImg.height} vs current=${currImg.width}x${currImg.height}`
       );
     }
 
