@@ -452,7 +452,7 @@ async function main() {
       ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
       : { generatedAt: new Date().toISOString(), baselineHead: baselineUrl || 'stored-baseline', currentHead: process.env.npm_package_version || 'HEAD', states: {} };
     manifest.generatedAt = new Date().toISOString();
-    manifest.states[state] = { capturedAt: new Date().toISOString(), width: currImg.width, height: currImg.height };
+    manifest.states[state.id] = { capturedAt: new Date().toISOString(), width: currImg.width, height: currImg.height };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 
     // Compute bounding box & per-panel y-band counts
