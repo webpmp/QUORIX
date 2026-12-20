@@ -1,322 +1,410 @@
 {
   "aapl-6m-patterns": [
     {
-      "id": "aapl-6m-patterns-p0",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 29,
-      "endBarIndex": 47,
-      "direction": "neutral"
+      "id": "bull_trap-111-120-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 18,
+      "endBarIndex": 27
     },
     {
-      "id": "aapl-6m-patterns-p1",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 45,
-      "endBarIndex": 107,
-      "direction": "neutral"
+      "id": "symmetrical_triangle-1789133400",
+      "type": "Symmetrical Triangle",
+      "key": "symmetrical_triangle",
+      "direction": "bullish",
+      "confidence": 0.72,
+      "startBarIndex": 26,
+      "endBarIndex": 57
     },
     {
-      "id": "aapl-6m-patterns-p2",
+      "id": "two_b_top-157-172-bearish",
       "type": "2B TOP",
-      "startBarIndex": 120,
-      "endBarIndex": 151,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.98,
+      "startBarIndex": 64,
+      "endBarIndex": 79
     },
     {
-      "id": "aapl-6m-patterns-p3",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 120,
-      "endBarIndex": 168,
-      "direction": "neutral"
+      "id": "bull_trap-157-181-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 64,
+      "endBarIndex": 88
     },
     {
-      "id": "aapl-6m-patterns-p4",
+      "id": "two_b_top-172-180-bearish",
       "type": "2B TOP",
-      "startBarIndex": 150,
-      "endBarIndex": 167,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.94,
+      "startBarIndex": 79,
+      "endBarIndex": 87
     },
     {
-      "id": "aapl-6m-patterns-p5",
+      "id": "two_b_bottom-177-185-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 160,
-      "endBarIndex": 176,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.91,
+      "startBarIndex": 84,
+      "endBarIndex": 92
     },
     {
-      "id": "aapl-6m-patterns-p6",
+      "id": "two_b_top-180-188-bearish",
       "type": "2B TOP",
-      "startBarIndex": 166,
-      "endBarIndex": 182,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.99,
+      "startBarIndex": 87,
+      "endBarIndex": 95
     },
     {
-      "id": "aapl-6m-patterns-p7",
-      "type": "RISE WEDGE",
-      "startBarIndex": 166,
-      "endBarIndex": 233,
-      "direction": "neutral"
+      "id": "rising_wedge-1796913000",
+      "type": "Rising Wedge",
+      "key": "rising_wedge",
+      "direction": "bearish",
+      "confidence": 0.81,
+      "startBarIndex": 87,
+      "endBarIndex": 120
     },
     {
-      "id": "aapl-6m-patterns-p8",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 178,
-      "endBarIndex": 185,
-      "direction": "neutral"
+      "id": "island_reversal_bottom-187-188-bullish",
+      "type": "ISLAND REVERSAL BOTTOM",
+      "key": "island_reversal_bottom",
+      "direction": "bullish",
+      "confidence": 0.68,
+      "startBarIndex": 94,
+      "endBarIndex": 95
     },
     {
-      "id": "aapl-6m-patterns-p9",
+      "id": "two_b_bottom-187-217-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 180,
-      "endBarIndex": 234,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.99,
+      "startBarIndex": 94,
+      "endBarIndex": 124
     }
   ],
   "all-studies": [
     {
-      "id": "all-studies-p0",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 29,
-      "endBarIndex": 47,
-      "direction": "neutral"
+      "id": "bull_trap-111-120-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 18,
+      "endBarIndex": 27
     },
     {
-      "id": "all-studies-p1",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 45,
-      "endBarIndex": 107,
-      "direction": "neutral"
+      "id": "symmetrical_triangle-1789133400",
+      "type": "Symmetrical Triangle",
+      "key": "symmetrical_triangle",
+      "direction": "bullish",
+      "confidence": 0.72,
+      "startBarIndex": 26,
+      "endBarIndex": 57
     },
     {
-      "id": "all-studies-p2",
+      "id": "two_b_top-157-172-bearish",
       "type": "2B TOP",
-      "startBarIndex": 120,
-      "endBarIndex": 151,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.98,
+      "startBarIndex": 64,
+      "endBarIndex": 79
     },
     {
-      "id": "all-studies-p3",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 120,
-      "endBarIndex": 168,
-      "direction": "neutral"
+      "id": "bull_trap-157-181-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 64,
+      "endBarIndex": 88
     },
     {
-      "id": "all-studies-p4",
+      "id": "two_b_top-172-180-bearish",
       "type": "2B TOP",
-      "startBarIndex": 150,
-      "endBarIndex": 167,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.94,
+      "startBarIndex": 79,
+      "endBarIndex": 87
     },
     {
-      "id": "all-studies-p5",
+      "id": "two_b_bottom-177-185-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 160,
-      "endBarIndex": 176,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.91,
+      "startBarIndex": 84,
+      "endBarIndex": 92
     },
     {
-      "id": "all-studies-p6",
+      "id": "two_b_top-180-188-bearish",
       "type": "2B TOP",
-      "startBarIndex": 166,
-      "endBarIndex": 182,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.99,
+      "startBarIndex": 87,
+      "endBarIndex": 95
     },
     {
-      "id": "all-studies-p7",
-      "type": "RISE WEDGE",
-      "startBarIndex": 166,
-      "endBarIndex": 233,
-      "direction": "neutral"
+      "id": "rising_wedge-1796913000",
+      "type": "Rising Wedge",
+      "key": "rising_wedge",
+      "direction": "bearish",
+      "confidence": 0.81,
+      "startBarIndex": 87,
+      "endBarIndex": 120
     },
     {
-      "id": "all-studies-p8",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 178,
-      "endBarIndex": 185,
-      "direction": "neutral"
+      "id": "island_reversal_bottom-187-188-bullish",
+      "type": "ISLAND REVERSAL BOTTOM",
+      "key": "island_reversal_bottom",
+      "direction": "bullish",
+      "confidence": 0.68,
+      "startBarIndex": 94,
+      "endBarIndex": 95
     },
     {
-      "id": "all-studies-p9",
+      "id": "two_b_bottom-187-217-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 180,
-      "endBarIndex": 234,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.99,
+      "startBarIndex": 94,
+      "endBarIndex": 124
     }
   ],
   "hover": [
     {
-      "id": "hover-p0",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 29,
-      "endBarIndex": 47,
-      "direction": "neutral"
+      "id": "bull_trap-111-120-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 18,
+      "endBarIndex": 27
     },
     {
-      "id": "hover-p1",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 45,
-      "endBarIndex": 107,
-      "direction": "neutral"
+      "id": "symmetrical_triangle-1789133400",
+      "type": "Symmetrical Triangle",
+      "key": "symmetrical_triangle",
+      "direction": "bullish",
+      "confidence": 0.72,
+      "startBarIndex": 26,
+      "endBarIndex": 57
     },
     {
-      "id": "hover-p2",
+      "id": "two_b_top-157-172-bearish",
       "type": "2B TOP",
-      "startBarIndex": 120,
-      "endBarIndex": 151,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.98,
+      "startBarIndex": 64,
+      "endBarIndex": 79
     },
     {
-      "id": "hover-p3",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 120,
-      "endBarIndex": 168,
-      "direction": "neutral"
+      "id": "bull_trap-157-181-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 64,
+      "endBarIndex": 88
     },
     {
-      "id": "hover-p4",
+      "id": "two_b_top-172-180-bearish",
       "type": "2B TOP",
-      "startBarIndex": 150,
-      "endBarIndex": 167,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.94,
+      "startBarIndex": 79,
+      "endBarIndex": 87
     },
     {
-      "id": "hover-p5",
+      "id": "two_b_bottom-177-185-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 160,
-      "endBarIndex": 176,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.91,
+      "startBarIndex": 84,
+      "endBarIndex": 92
     },
     {
-      "id": "hover-p6",
+      "id": "two_b_top-180-188-bearish",
       "type": "2B TOP",
-      "startBarIndex": 166,
-      "endBarIndex": 182,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.99,
+      "startBarIndex": 87,
+      "endBarIndex": 95
     },
     {
-      "id": "hover-p7",
-      "type": "RISE WEDGE",
-      "startBarIndex": 166,
-      "endBarIndex": 233,
-      "direction": "neutral"
+      "id": "rising_wedge-1796913000",
+      "type": "Rising Wedge",
+      "key": "rising_wedge",
+      "direction": "bearish",
+      "confidence": 0.81,
+      "startBarIndex": 87,
+      "endBarIndex": 120
     },
     {
-      "id": "hover-p8",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 178,
-      "endBarIndex": 185,
-      "direction": "neutral"
+      "id": "island_reversal_bottom-187-188-bullish",
+      "type": "ISLAND REVERSAL BOTTOM",
+      "key": "island_reversal_bottom",
+      "direction": "bullish",
+      "confidence": 0.68,
+      "startBarIndex": 94,
+      "endBarIndex": 95
     },
     {
-      "id": "hover-p9",
+      "id": "two_b_bottom-187-217-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 180,
-      "endBarIndex": 234,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.99,
+      "startBarIndex": 94,
+      "endBarIndex": 124
     }
   ],
   "intraday": [
     {
-      "id": "intraday-p0",
-      "type": "3 SOLDIERS",
-      "startBarIndex": 2,
-      "endBarIndex": 5,
-      "direction": "neutral"
+      "id": "three_white_soldiers-1797606900",
+      "type": "Three White Soldiers",
+      "key": "three_white_soldiers",
+      "direction": "bullish",
+      "confidence": 0.86,
+      "startBarIndex": 1,
+      "endBarIndex": 3
     },
     {
-      "id": "intraday-p1",
-      "type": "SHOOT STAR",
+      "id": "shooting_star-1797607800",
+      "type": "Shooting Star",
+      "key": "shooting_star",
+      "direction": "bearish",
+      "confidence": 0.95,
       "startBarIndex": 4,
-      "endBarIndex": 6,
-      "direction": "neutral"
+      "endBarIndex": 4
     }
   ],
   "hover-intraday": [
     {
-      "id": "hover-intraday-p0",
-      "type": "3 SOLDIERS",
-      "startBarIndex": 2,
-      "endBarIndex": 5,
-      "direction": "neutral"
+      "id": "three_white_soldiers-1797606900",
+      "type": "Three White Soldiers",
+      "key": "three_white_soldiers",
+      "direction": "bullish",
+      "confidence": 0.86,
+      "startBarIndex": 1,
+      "endBarIndex": 3
     },
     {
-      "id": "hover-intraday-p1",
-      "type": "SHOOT STAR",
+      "id": "shooting_star-1797607800",
+      "type": "Shooting Star",
+      "key": "shooting_star",
+      "direction": "bearish",
+      "confidence": 0.95,
       "startBarIndex": 4,
-      "endBarIndex": 6,
-      "direction": "neutral"
+      "endBarIndex": 4
     }
   ],
   "header-narrow-all-studies": [
     {
-      "id": "header-narrow-all-studies-p0",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 29,
-      "endBarIndex": 47,
-      "direction": "neutral"
+      "id": "bull_trap-111-120-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 18,
+      "endBarIndex": 27
     },
     {
-      "id": "header-narrow-all-studies-p1",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 45,
-      "endBarIndex": 107,
-      "direction": "neutral"
+      "id": "symmetrical_triangle-1789133400",
+      "type": "Symmetrical Triangle",
+      "key": "symmetrical_triangle",
+      "direction": "bullish",
+      "confidence": 0.72,
+      "startBarIndex": 26,
+      "endBarIndex": 57
     },
     {
-      "id": "header-narrow-all-studies-p2",
+      "id": "two_b_top-157-172-bearish",
       "type": "2B TOP",
-      "startBarIndex": 120,
-      "endBarIndex": 151,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.98,
+      "startBarIndex": 64,
+      "endBarIndex": 79
     },
     {
-      "id": "header-narrow-all-studies-p3",
-      "type": "UNLABELED_STRUCTURAL",
-      "startBarIndex": 120,
-      "endBarIndex": 168,
-      "direction": "neutral"
+      "id": "bull_trap-157-181-bearish",
+      "type": "BULL TRAP",
+      "key": "bull_trap",
+      "direction": "bearish",
+      "confidence": 0.72,
+      "startBarIndex": 64,
+      "endBarIndex": 88
     },
     {
-      "id": "header-narrow-all-studies-p4",
+      "id": "two_b_top-172-180-bearish",
       "type": "2B TOP",
-      "startBarIndex": 150,
-      "endBarIndex": 167,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.94,
+      "startBarIndex": 79,
+      "endBarIndex": 87
     },
     {
-      "id": "header-narrow-all-studies-p5",
+      "id": "two_b_bottom-177-185-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 160,
-      "endBarIndex": 176,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.91,
+      "startBarIndex": 84,
+      "endBarIndex": 92
     },
     {
-      "id": "header-narrow-all-studies-p6",
+      "id": "two_b_top-180-188-bearish",
       "type": "2B TOP",
-      "startBarIndex": 166,
-      "endBarIndex": 182,
-      "direction": "neutral"
+      "key": "two_b_top",
+      "direction": "bearish",
+      "confidence": 0.99,
+      "startBarIndex": 87,
+      "endBarIndex": 95
     },
     {
-      "id": "header-narrow-all-studies-p7",
-      "type": "RISE WEDGE",
-      "startBarIndex": 166,
-      "endBarIndex": 233,
-      "direction": "neutral"
+      "id": "rising_wedge-1796913000",
+      "type": "Rising Wedge",
+      "key": "rising_wedge",
+      "direction": "bearish",
+      "confidence": 0.81,
+      "startBarIndex": 87,
+      "endBarIndex": 120
     },
     {
-      "id": "header-narrow-all-studies-p8",
-      "type": "ZONE_STRUCTURAL",
-      "startBarIndex": 178,
-      "endBarIndex": 185,
-      "direction": "neutral"
+      "id": "island_reversal_bottom-187-188-bullish",
+      "type": "ISLAND REVERSAL BOTTOM",
+      "key": "island_reversal_bottom",
+      "direction": "bullish",
+      "confidence": 0.68,
+      "startBarIndex": 94,
+      "endBarIndex": 95
     },
     {
-      "id": "header-narrow-all-studies-p9",
+      "id": "two_b_bottom-187-217-bullish",
       "type": "2B BOTTOM",
-      "startBarIndex": 180,
-      "endBarIndex": 234,
-      "direction": "neutral"
+      "key": "two_b_bottom",
+      "direction": "bullish",
+      "confidence": 0.99,
+      "startBarIndex": 94,
+      "endBarIndex": 124
     }
   ]
 }

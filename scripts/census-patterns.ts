@@ -103,6 +103,12 @@ const states: StateDef[] = [
       await page.getByRole('button', { name: '6M', exact: true }).click();
       await page.waitForTimeout(1000);
       await openAllStudies(page);
+      await page.evaluate(`(() => {
+        const svg = document.querySelector('g.gp-patterns-overlay')?.closest('svg') || document.querySelector('svg');
+        const container = svg?.closest('.flex-col') || svg?.parentElement;
+        if (container) { container.style.width = '664px'; container.style.maxWidth = '664px'; }
+      })()`);
+      await page.waitForTimeout(400);
     },
   },
 ];
@@ -180,18 +186,12 @@ async function main() {
             .sort((a, b) => a.x - b.x)
         : [];
 
-      // Collect candle wicks (vertical lines inside plot, excluding overlay)
+      // Collect candle wicks in the same bounding-client-rect coordinate space as labels/bodies
       const candleWicks = svg
         ? Array.from(svg.querySelectorAll('line'))
             .filter(l => (!overlay || !overlay.contains(l)))
-            .map(l => {
-              const x1 = parseFloat(l.getAttribute('x1') || '0');
-              const x2 = parseFloat(l.getAttribute('x2') || '0');
-              const y1 = parseFloat(l.getAttribute('y1') || '0');
-              const y2 = parseFloat(l.getAttribute('y2') || '0');
-              return { x1, y1, x2, y2 };
-            })
-            .filter(l => Math.abs(l.x1 - l.x2) < 0.5 && l.x1 > 0 && l.x1 < plotRight && Math.abs(l.y2 - l.y1) > 1 && Math.max(l.y1, l.y2) < svgRect.height * 0.65)
+            .map(l => toRect(l))
+            .filter(r => r && r.w <= 2 && r.h > 1 && r.x >= 0 && r.x <= plotRight && r.y < svgRect.height * 0.65)
         : [];
 
       function nearestBarIndex(cx) {
@@ -262,11 +262,13 @@ async function main() {
           const endBarIndex = gRect ? nearestBarIndex(gRect.x + gRect.w) : -1;
 
           patterns.push({
-            id: stateId + '-p' + idx,
-            type: labelText || (zoneRect ? 'ZONE_STRUCTURAL' : 'UNLABELED_STRUCTURAL'),
-            startBarIndex,
-            endBarIndex,
-            direction,
+            id: g.getAttribute('data-pattern-id') || ('p' + idx),
+            type: g.getAttribute('data-pattern-type') || labelText || 'unknown',
+            key: g.getAttribute('data-pattern-key') || undefined,
+            direction: g.getAttribute('data-pattern-direction') || direction,
+            confidence: g.getAttribute('data-pattern-confidence') !== null ? Number(g.getAttribute('data-pattern-confidence')) : undefined,
+            startBarIndex: g.getAttribute('data-pattern-start') !== null ? Number(g.getAttribute('data-pattern-start')) : startBarIndex,
+            endBarIndex: g.getAttribute('data-pattern-end') !== null ? Number(g.getAttribute('data-pattern-end')) : endBarIndex,
           });
         });
       }
@@ -316,9 +318,15 @@ async function main() {
 
       let labelVsCandleBody = 0;
       let labelVsCandleWick = 0;
+      let sampleOverlap = null;
       for (const l of labels) {
-        if (candleBodies.some(c => rectsOverlap(l.rect, c, 0))) labelVsCandleBody++;
-        if (candleWicks.some(w => segIntersectsRect(w.x1, w.y1, w.x2, w.y2, l.rect, 0))) labelVsCandleWick++;
+        const hitBody = candleBodies.find(c => rectsOverlap(l.rect, c, 0));
+        const hitWick = candleWicks.find(w => rectsOverlap(l.rect, w, 0));
+        if (hitBody) labelVsCandleBody++;
+        if (hitWick) labelVsCandleWick++;
+        if (!sampleOverlap && hitBody) {
+          sampleOverlap = { label: l.labelText, labelRect: l.rect, bodyRect: hitBody, wickRect: hitWick || null };
+        }
       }
 
       // Worst 3 clusters by bar index range (sort patterns by endBarIndex and group within 20 bars)
@@ -336,11 +344,10 @@ async function main() {
       }
       const worstClusters = clusters.sort((a, b) => b.count - a.count).slice(0, 3);
 
-      const totalOverlaps = labelVsTrendline + labelVsZone + trendlineCrossingCandleBodies + labelVsCandleBody +
-        zoneCoveredCandles['1'] + zoneCoveredCandles['2'] + zoneCoveredCandles['3+'];
-
       return {
         state: stateId,
+        svgWidth: Math.round(svgRect.width),
+        labelCount: labels.length,
         visibleCandles: candleBodies.length,
         patterns,
         metrics: {
@@ -353,14 +360,14 @@ async function main() {
           labelVsCandleWick,
           maxCombinedZoneAlpha,
         },
+        sampleOverlap,
         worstClusters,
-        totalOverlaps,
       };
     })()`);
 
     snapshot[s.id] = result.patterns;
-    console.log(`=== STATE: ${s.id} (visibleCandles=${result.visibleCandles}) ===`);
-    console.log(JSON.stringify({ metrics: result.metrics, worstClusters: result.worstClusters, totalOverlaps: result.totalOverlaps }));
+    console.log(`=== STATE: ${s.id} (svgWidth=${result.svgWidth}, labelCount=${result.labelCount}, visibleCandles=${result.visibleCandles}) ===`);
+    console.log(JSON.stringify({ metrics: result.metrics, sampleOverlap: result.sampleOverlap, worstClusters: result.worstClusters }));
     console.log(JSON.stringify(result.patterns));
 
     await context.close();

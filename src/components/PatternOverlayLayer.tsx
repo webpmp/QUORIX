@@ -435,7 +435,17 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
               : null;
 
           return (
-            <g key={pattern.id} className="pointer-events-none">
+            <g
+              key={pattern.id}
+              className="pointer-events-none"
+              data-pattern-id={pattern.id}
+              data-pattern-type={pattern.name}
+              data-pattern-key={pattern.key}
+              data-pattern-direction={pattern.sentiment}
+              data-pattern-confidence={pattern.confidence}
+              data-pattern-start={displayStartIndex}
+              data-pattern-end={displayEndIndex}
+            >
               {shadeRect && shadeRect.width > 0 && shadeRect.height > 0 && (
                 <rect
                   x={shadeRect.x}
@@ -546,7 +556,17 @@ export const PatternOverlayLayer: React.FC<PatternOverlayLayerProps> = ({
         }
 
         return (
-          <g key={pattern.id} className="pointer-events-none">
+          <g
+            key={pattern.id}
+            className="pointer-events-none"
+            data-pattern-id={pattern.id}
+            data-pattern-type={pattern.name}
+            data-pattern-key={pattern.key}
+            data-pattern-direction={pattern.sentiment}
+            data-pattern-confidence={pattern.confidence}
+            data-pattern-start={displayStartIndex}
+            data-pattern-end={displayEndIndex}
+          >
             {/* Multi-candle span bracket/underline spanning from first to last candle */}
             {displayEndIndex > displayStartIndex && (
               (() => {
