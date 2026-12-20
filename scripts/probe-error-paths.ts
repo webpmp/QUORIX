@@ -2,33 +2,32 @@ import { chromium } from 'playwright';
 
 const BASE_URL = 'http://localhost:3000/';
 
-async function main() {
+const readPriceText = (page: any) =>
+  page.evaluate(() => {
+    const el = document.querySelector('[data-chart-panel="price"]');
+    return el ? (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120) : '(missing)';
+  });
+
+const readHeaderFlags = (page: any) =>
+  page.evaluate(() => {
+    const text = document.body.innerText || '';
+    const hasStale = /\bSTALE\b/.test(text);
+    const hasRetry = Array.from(document.querySelectorAll('button')).some((b) =>
+      /^\s*RETRY\s*$/i.test(b.textContent || '')
+    );
+    const panels = Array.from(document.querySelectorAll('[data-chart-panel]')).map((el) =>
+      el.getAttribute('data-chart-panel')
+    );
+    return { hasStale, hasRetry, panels };
+  });
+
+async function runCaseD() {
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error') consoleErrors.push(m.text());
-  });
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   page.on('pageerror', (e) => pageErrors.push(e.message));
-
-  let mode: 'error' | 'delay' = 'error';
-  let reqCount = 0;
-  await page.route('**/api/market/history*', async (route) => {
-    reqCount++;
-    if (mode === 'error') {
-      console.log(`[route] req #${reqCount}: returning HTTP 500`);
-      await route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: false, error: 'Simulated 500' }),
-      });
-      return;
-    }
-    console.log(`[route] req #${reqCount}: delaying 3000ms then continuing`);
-    await new Promise((r) => setTimeout(r, 3000));
-    await route.continue();
-  });
 
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1200);
@@ -37,38 +36,79 @@ async function main() {
     await input.fill('GP AAPL');
     await input.press('Enter');
   }
-
   await page.waitForSelector('[data-chart-panel="price"]', { timeout: 10000 });
-  await page.waitForTimeout(1500);
+  await page.getByRole('button', { name: '6M', exact: true }).click();
+  await page.waitForTimeout(1200);
 
-  const readPriceText = () =>
-    page.evaluate(() => {
-      const el = document.querySelector('[data-chart-panel="price"]');
-      return el ? (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 140) : '(missing)';
-    });
-
-  console.log('=== INITIAL (after HTTP 500) ===');
-  console.log(await readPriceText());
-
-  const retryBtn = page.getByRole('button', { name: /^Retry$/i }).first();
-  const hasRetry = await retryBtn.isVisible().catch(() => false);
-  console.log(`Retry button visible: ${hasRetry}`);
-  if (hasRetry) {
-    mode = 'delay';
-    await retryBtn.click();
-    for (const ms of [100, 500, 1500, 4000]) {
-      await page.waitForTimeout(ms === 100 ? 100 : ms === 500 ? 400 : ms === 1500 ? 1000 : 2500);
-      console.log(`=== +${ms}ms after Retry ===`);
-      console.log(await readPriceText());
+  let failSwitch = true;
+  await page.route('**/api/market/history*', async (route) => {
+    if (failSwitch) {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false}' });
+      return;
     }
+    await route.continue();
+  });
+
+  console.log('=== CASE D: 6M -> 1W switch returning HTTP 500 ===');
+  await page.getByRole('button', { name: '1W', exact: true }).click();
+  await page.waitForTimeout(500);
+  console.log('+500ms:', JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
+  await page.waitForTimeout(3500);
+  console.log('+4000ms:', JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
+
+  failSwitch = false;
+  const retryBtn = page.getByRole('button', { name: /^RETRY$/i }).first();
+  if (await retryBtn.isVisible().catch(() => false)) {
+    await retryBtn.click();
+    await page.waitForTimeout(500);
+    console.log('Retry +500ms:', JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
+    await page.waitForTimeout(2500);
+    console.log('Retry +3000ms:', JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
   }
 
-  console.log(`consoleErrors (${consoleErrors.length}): ${JSON.stringify(consoleErrors)}`);
-  console.log(`pageErrors (${pageErrors.length}): ${JSON.stringify(pageErrors)}`);
+  await page.getByRole('button', { name: '6M', exact: true }).click();
+  await page.waitForTimeout(1200);
+  console.log('After switch back to 6M:', JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
+  console.log(`Case D consoleErrors (${consoleErrors.length}): ${JSON.stringify(consoleErrors)} | pageErrors=${pageErrors.length}`);
   await browser.close();
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+async function runCaseF() {
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+  page.on('pageerror', (e) => pageErrors.push(e.message));
+
+  let reqCount = 0;
+  await page.route('**/api/market/history*', async () => {
+    reqCount++;
+    // Never fulfill — let the 10s AbortController timeout fire
+  });
+
+  console.log('=== CASE F: request never resolves (10s timeout) ===');
+  await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(1000);
+  const input = page.locator('input').first();
+  if (await input.isVisible().catch(() => false)) {
+    await input.fill('GP AAPL');
+    await input.press('Enter');
+  }
+  await page.waitForSelector('[data-chart-panel="price"]', { timeout: 10000 });
+
+  for (const s of [3, 9, 11, 13]) {
+    const prev = s === 3 ? 0 : s === 9 ? 3 : s === 11 ? 9 : 11;
+    await page.waitForTimeout((s - prev) * 1000);
+    console.log(`+${s}s (reqs=${reqCount}):`, JSON.stringify({ price: await readPriceText(page), ...(await readHeaderFlags(page)) }));
+  }
+  console.log(`Case F consoleErrors (${consoleErrors.length}): ${JSON.stringify(consoleErrors)} | pageErrors=${pageErrors.length}`);
+  await browser.close();
+}
+
+async function main() {
+  await runCaseD();
+  await runCaseF();
+}
+
+main().catch((err) => { console.error(err); process.exit(1); });
