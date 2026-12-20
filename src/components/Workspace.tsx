@@ -2269,10 +2269,7 @@ export default function Workspace({
       !/[?.!,]$/.test(trimmed) &&
       tokens.length >= 1 &&
       tokens.length <= 2 &&
-      (tokens.length === 1
-        ? RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase())
-        : RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase()) ||
-          RESERVED_COMMAND_TOKENS.has(tokens[1].toUpperCase()));
+      RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase());
     if (isDirectTerminalCommand) {
       setExamplesExpanded(false);
       setMessages((prev) => [
