@@ -84,3 +84,18 @@ it('minTicks yields to spacing on a 58px panel (OBV and CCI ranges)', () => {
   const cci = niceTicks({ min: -180, max: 180, heightPx: 58, minSpacingPx: 18, minTicks: 3 });
   assert.ok(cci.length <= maxTicks58, `cci=${JSON.stringify(cci)} exceeded maxTicks=${maxTicks58}`);
 });
+
+it('label count rule allows 2 ticks under 70px and requires >= 3 otherwise', () => {
+  const short = niceTicks({ min: 0, max: 19_800_000, heightPx: 58, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(short.length >= 2 && short.length <= 3, `short=${JSON.stringify(short)}`);
+  const tall = niceTicks({ min: 0, max: 113_500_000, heightPx: 92, minSpacingPx: 18, minTicks: 3 });
+  assert.ok(tall.length >= 3, `tall=${JSON.stringify(tall)}`);
+});
+
+it('sub-panel ticks are unique and sorted ascending', () => {
+  for (const [min, max, h] of [[-4.2, 4.2, 92], [-122e6, 919e6, 92], [-21, 21, 58], [0, 58, 58]] as const) {
+    const t = niceTicks({ min, max, heightPx: h, minSpacingPx: 18, minTicks: 3 });
+    assert.equal(new Set(t).size, t.length);
+    for (let i = 1; i < t.length; i++) assert.ok(t[i] > t[i - 1]);
+  }
+});
