@@ -183,6 +183,15 @@ export function classifyVisualIntent(command: string): VisualIntent {
     return { kind: 'unsupported', rule: 6 };
   }
 
+  // Rule 2b: Single-date historical closing-price questions are ASK queries, not charts.
+  if (
+    /\bclos(?:e|ed|ing)(?:\s+price|\s+at)?\b/i.test(cmd) &&
+    !/\b(?:chart|graph|plot|gp)\b/i.test(cmd) &&
+    parseMarketSessionDate(cmd).dateStr
+  ) {
+    return { kind: 'none', rule: 2 };
+  }
+
   // Rule 4: Price chart when there is a price cue.
   if (CHART_INTENT_RE.test(cmd)) {
     const { period, periodNote } = parseChartPeriod(cmd);
@@ -299,7 +308,9 @@ export function classifyMarketSessionQuery(
     now: options.now,
     anchorDateStr: options.anchorDateStr,
   });
-  const isGeneral = MARKET_SESSION_GENERAL_RE.test(cmd);
+  const MARKET_SESSION_STATUS_RE =
+    /\b(?:is\s+(?:the\s+)?(?:stock\s+|u\.?s\.?\s+)?market\s+(?:open|closed)|when\s+does\s+(?:the\s+)?(?:stock\s+|u\.?s\.?\s+)?market\s+(?:open|close)|what\s+time\s+does\s+(?:the\s+)?(?:stock\s+|u\.?s\.?\s+)?market\s+(?:open|close)|is\s+trading\s+(?:happening|open|live)(?:\s+right\s+now|\s+today)?)\b/i;
+  const isGeneral = MARKET_SESSION_GENERAL_RE.test(cmd) || MARKET_SESSION_STATUS_RE.test(cmd);
   const isFocused = Boolean(focus && MARKET_SESSION_FOCUSED_RE.test(cmd));
   const isFollowUp = Boolean(options.hasPriorSession && MARKET_SESSION_FOLLOWUP_RE.test(cmd));
   const isExplicitDateOnly = Boolean(

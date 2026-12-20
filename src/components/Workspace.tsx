@@ -4,6 +4,7 @@ import { QiBadge } from './QiBadge';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
 import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
 import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
+import { RESERVED_COMMAND_TOKENS } from '../utils/terminalCommands';
 import { fetchFndFundamentals } from '../utils/fundamentalsClient';
 import { buildQiFundamentalsPayload, type QiFundamentalsPayload } from '../utils/qiFundamentals';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
@@ -2261,6 +2262,68 @@ export default function Workspace({
   const submitAiPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed) return;
+
+    // Direct terminal-command input belongs in Global Search, not ASK.
+    const tokens = trimmed.split(/\s+/);
+    const isDirectTerminalCommand =
+      !/[?.!,]$/.test(trimmed) &&
+      tokens.length >= 1 &&
+      tokens.length <= 2 &&
+      RESERVED_COMMAND_TOKENS.has(tokens[0].toUpperCase());
+    if (isDirectTerminalCommand) {
+      const upperTokens = tokens.map((t) => t.toUpperCase());
+      const normalizedCmd = upperTokens.join(' ');
+      const cmdHref = `?cmd=${encodeURIComponent(normalizedCmd)}`;
+      setExamplesExpanded(false);
+
+      if (upperTokens.length === 2) {
+        const [cmdTok, symTok] = upperTokens;
+        try {
+          const searchRes = await fetch(`/api/market/search?q=${encodeURIComponent(symTok)}`);
+          if (searchRes.ok) {
+            const searchData = await searchRes.json();
+            const quotes: Array<{ symbol?: string }> = Array.isArray(searchData?.results)
+              ? searchData.results
+              : Array.isArray(searchData?.quotes)
+              ? searchData.quotes
+              : Array.isArray(searchData)
+              ? searchData
+              : [];
+            const exact = quotes.some((q) => (q?.symbol || '').toUpperCase() === symTok);
+            if (!exact) {
+              const suggestion = quotes[0]?.symbol?.toUpperCase();
+              const suggestionText =
+                suggestion && suggestion !== symTok
+                  ? ` Did you mean [${cmdTok} ${suggestion}](?cmd=${encodeURIComponent(`${cmdTok} ${suggestion}`)})?`
+                  : '';
+              setMessages((prev) => [
+                ...prev,
+                { sender: 'user', text: trimmed },
+                {
+                  sender: 'terminal',
+                  format: 'markdown',
+                  text: `\`${normalizedCmd}\` looks like a terminal command, but \`${symTok}\` could not be validated as a ticker symbol.${suggestionText} Please enter terminal commands in **Search** at the top of the screen.`,
+                },
+              ]);
+              return;
+            }
+          }
+        } catch {
+          // If validation request fails, fall back to standard guidance without blocking.
+        }
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        { sender: 'user', text: trimmed },
+        {
+          sender: 'terminal',
+          format: 'markdown',
+          text: `\`${normalizedCmd}\` is a terminal command. Please enter terminal commands in **Search** at the top of the screen, or click to run it now: [${normalizedCmd}](${cmdHref})`,
+        },
+      ]);
+      return;
+    }
 
     const history = buildQiHistory(messages);
     setExamplesExpanded(false);

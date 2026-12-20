@@ -92,6 +92,18 @@ function renderInline(
               <span className="text-[#00ff00] font-bold">{gpMatch[1]}</span>
             </a>
           );
+        } else if (/^([A-Z]{2,5})\s+([A-Z0-9.\-]{1,6})$/.test(label)) {
+          const cmdPair = label.match(/^([A-Z]{2,5})\s+([A-Z0-9.\-]{1,6})$/)!;
+          nodes.push(
+            <a
+              key={key}
+              href={url}
+              className="inline-flex items-center gap-1.5 group"
+            >
+              <span className={COMMAND_CHIP_CLASS}>{cmdPair[1]}</span>
+              <span className="text-[#00ff00] font-bold">{cmdPair[2]}</span>
+            </a>
+          );
         } else {
           nodes.push(
             <a
