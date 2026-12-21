@@ -46,8 +46,6 @@ cp .env.example .env
 npm run dev
 ```
 
-Open **http://localhost:3000** in your browser.
-
 *Note: Real-time equity quotes, candlestick charts, Polymarket prediction odds, and SEC Form 3/4/5 insider reports work immediately out of the box without any API keys.*
 
 ---
