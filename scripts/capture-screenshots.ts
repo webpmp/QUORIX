@@ -231,11 +231,44 @@ const SCREENS: ScreenSpec[] = [
     id: 'HILO',
     command: 'HILO',
     filename: 'hilo.png',
-    waitForReady: async (page: any) => {
+    waitForReady: async (page: Page) => {
       await page.waitForFunction(
         () => /MARKET TAKEAWAY/i.test(document.body.innerText),
         { timeout: 15000 }
       );
+      await waitForModuleContentReady(page, {
+        moduleId: 'HILO',
+        description: '3M closing net new highs chart SVG rendered with data path and completed line-draw animation',
+        timeoutMs: 30000,
+        predicate: () => {
+          const headings = Array.from(document.querySelectorAll('div, span')).filter(
+            (el) => el.childElementCount === 0 && /3M CLOSING NET NEW HIGHS/i.test(el.textContent || '')
+          );
+          const card = headings[0]?.closest('div.p-4') || document.body;
+          if (card.querySelectorAll('.animate-pulse, .animate-spin').length > 0) {
+            return false;
+          }
+          const svg = Array.from(card.querySelectorAll('svg')).find((el) => {
+            const vb = el.getAttribute('viewBox') || '';
+            const rect = el.getBoundingClientRect();
+            return vb.startsWith('0 0 960 ') && rect.width > 100 && rect.height > 100;
+          });
+          if (!svg) return false;
+          const seriesPaths = Array.from(svg.querySelectorAll('path')).filter(
+            (p) => (p.getAttribute('d') || '').trim().length > 0
+          );
+          if (seriesPaths.length === 0) return false;
+          const axisLabels = Array.from(svg.querySelectorAll('text')).filter(
+            (t) => (t.textContent || '').trim().length > 0
+          );
+          if (axisLabels.length === 0) return false;
+          const drawPaths = Array.from(svg.querySelectorAll('.hilo-line-draw'));
+          if (drawPaths.some((p) => p.getAnimations().some((a) => a.playState === 'running'))) {
+            return false;
+          }
+          return true;
+        },
+      });
     },
   },
   {
