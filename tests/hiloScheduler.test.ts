@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { HiloScheduler } from '../src/server/hiloScheduler';
+import { HiloScheduler, runHiloNightlyRefresh } from '../src/server/hiloScheduler';
 import {
   HILO_FILTER_RULE_VERSION,
   loadHiloHistory,
+  loadHiloLatest,
+  saveHiloLatest,
   upsertHiloHistoryRecords,
   type HiloDailyRecord,
+  type HiloLatestSnapshot,
 } from '../src/server/hiloStorage';
 
 function makeTempPaths() {
@@ -16,6 +19,7 @@ function makeTempPaths() {
   return {
     dir,
     historyPath: path.join(dir, 'hilo_history.json'),
+    latestPath: path.join(dir, 'hilo_latest.json'),
     lockPath: path.join(dir, '.hilo_build.lock'),
   };
 }
@@ -46,6 +50,29 @@ function makeRecord(date: string, overrides: Partial<HiloDailyRecord> = {}): Hil
   };
 }
 
+function makeLatest(asOfDate: string): HiloLatestSnapshot {
+  return {
+    schemaVersion: 1,
+    runId: 'hilo-existing',
+    filterRuleVersion: HILO_FILTER_RULE_VERSION,
+    generatedAt: '2026-12-16T22:00:00Z',
+    asOfDate,
+    feed: 'sip',
+    adjustment: 'split',
+    eligibleUniverseCount: 5147,
+    sufficientHistoryCount: 100,
+    evaluatedCount: 100,
+    skippedCount: 0,
+    coverage: 1,
+    isComplete: true,
+    intraday: { newHighs: 5, newLows: 2, netNewHighs: 3, highLowRatio: 2.5 },
+    closing: { newHighs: 4, newLows: 1, netNewHighs: 3, highLowRatio: 4 },
+    approachingHighCount: 1,
+    approachingLowCount: 1,
+    rows: [],
+  };
+}
+
 const mockConfig = {
   apiKey: 'test-key',
   apiSecret: 'test-secret',
@@ -72,9 +99,9 @@ test('HiloScheduler.start() starts only once on repeated calls', () => {
 });
 
 test('recoverMissedDates recovers only 12/17 and 12/18, skips weekends/holidays, and preserves existing prospective record', async () => {
-  const { historyPath, lockPath } = makeTempPaths();
-  const original = makeRecord('2026-12-16', { provenance: 'prospective', eligibleCount: 5147 });
-  upsertHiloHistoryRecords([original], historyPath);
+  const { historyPath, latestPath, lockPath } = makeTempPaths();
+  upsertHiloHistoryRecords([makeRecord('2026-12-16', { provenance: 'prospective', eligibleCount: 5147 })], historyPath);
+  saveHiloLatest(makeLatest('2026-12-16'), latestPath);
 
   const scheduler = new HiloScheduler(60_000);
   let barsRequestStart: string | null = null;
@@ -93,7 +120,6 @@ test('recoverMissedDates recovers only 12/17 and 12/18, skips weekends/holidays,
     if (url.includes('bars')) {
       const parsed = new URL(url);
       barsRequestStart = parsed.searchParams.get('start');
-      // Return empty bars so only isolation/preservation is exercised without writing fake history
       return new Response(JSON.stringify({ bars: {} }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -104,6 +130,7 @@ test('recoverMissedDates recovers only 12/17 and 12/18, skips weekends/holidays,
 
   const result = await scheduler.recoverMissedDates({
     historyPath,
+    latestPath,
     lockPath,
     symbols: ['AAPL'],
     config: mockConfig,
@@ -113,7 +140,6 @@ test('recoverMissedDates recovers only 12/17 and 12/18, skips weekends/holidays,
 
   assert.deepEqual(result.recoveredDates, ['2026-12-17', '2026-12-18']);
   assert.equal(result.skipped, false);
-  // Confirm lookback is ~400 days before 2026-12-17, not 1150 days (full backfill)
   assert.ok(barsRequestStart && barsRequestStart.startsWith('2025-11-'), `Expected ~2025-11 lookback, got ${barsRequestStart}`);
 
   const after = loadHiloHistory(historyPath);
@@ -124,9 +150,10 @@ test('recoverMissedDates recovers only 12/17 and 12/18, skips weekends/holidays,
   assert.equal(rec16.isComplete, true);
 });
 
-test('recoverMissedDates does not fetch bars when no dates are missing after latest complete record', async () => {
-  const { historyPath, lockPath } = makeTempPaths();
+test('recoverMissedDates does not refresh or fetch bars when already in sync', async () => {
+  const { historyPath, latestPath, lockPath } = makeTempPaths();
   upsertHiloHistoryRecords([makeRecord('2026-12-18')], historyPath);
+  saveHiloLatest(makeLatest('2026-12-18'), latestPath);
 
   const scheduler = new HiloScheduler(60_000);
   let barsCalled = false;
@@ -144,6 +171,7 @@ test('recoverMissedDates does not fetch bars when no dates are missing after lat
 
   const result = await scheduler.recoverMissedDates({
     historyPath,
+    latestPath,
     lockPath,
     symbols: ['AAPL'],
     config: mockConfig,
@@ -153,11 +181,13 @@ test('recoverMissedDates does not fetch bars when no dates are missing after lat
 
   assert.deepEqual(result.recoveredDates, []);
   assert.equal(barsCalled, false);
+  assert.equal(loadHiloLatest(latestPath)?.asOfDate, '2026-12-18');
 });
 
 test('recoverMissedDates ignores and warns about gaps before latest complete record', async () => {
-  const { historyPath, lockPath } = makeTempPaths();
+  const { historyPath, latestPath, lockPath } = makeTempPaths();
   upsertHiloHistoryRecords([makeRecord('2026-12-18')], historyPath);
+  saveHiloLatest(makeLatest('2026-12-18'), latestPath);
 
   const scheduler = new HiloScheduler(60_000);
   let barsCalled = false;
@@ -185,6 +215,7 @@ test('recoverMissedDates ignores and warns about gaps before latest complete rec
 
     const result = await scheduler.recoverMissedDates({
       historyPath,
+      latestPath,
       lockPath,
       symbols: ['AAPL'],
       config: mockConfig,
@@ -218,7 +249,6 @@ test('checkAndRefresh does not run during the open session', async () => {
     return new Response(JSON.stringify({}), { status: 500 });
   };
 
-  // Friday Dec 18, 2026 15:00 EST (20:00 UTC) — before 16:30 ET refresh cutoff
   await scheduler.checkAndRefresh({
     historyPath,
     config: mockConfig,
@@ -230,9 +260,10 @@ test('checkAndRefresh does not run during the open session', async () => {
   assert.equal(scheduler.getStatus().lastAttemptAt, null);
 });
 
-test('recoverMissedDates reports failure in getStatus and leaves existing records untouched when fetch fails', async () => {
-  const { historyPath, lockPath } = makeTempPaths();
+test('recoverMissedDates reports failure in getStatus and leaves existing files untouched when calendar fetch fails', async () => {
+  const { historyPath, latestPath, lockPath } = makeTempPaths();
   upsertHiloHistoryRecords([makeRecord('2026-12-16', { provenance: 'prospective', eligibleCount: 5147 })], historyPath);
+  saveHiloLatest(makeLatest('2026-12-16'), latestPath);
 
   const scheduler = new HiloScheduler(60_000);
   const fetchMock: typeof fetch = async () =>
@@ -243,6 +274,7 @@ test('recoverMissedDates reports failure in getStatus and leaves existing record
 
   const result = await scheduler.recoverMissedDates({
     historyPath,
+    latestPath,
     lockPath,
     symbols: ['AAPL'],
     config: mockConfig,
@@ -260,4 +292,30 @@ test('recoverMissedDates reports failure in getStatus and leaves existing record
   assert.equal(after.records.length, 1);
   assert.equal(after.records[0].provenance, 'prospective');
   assert.equal(after.records[0].eligibleCount, 5147);
+  assert.equal(loadHiloLatest(latestPath)?.asOfDate, '2026-12-16');
+});
+
+test('runHiloNightlyRefresh leaves hilo_latest.json unwritten when asOfDate mismatches expectedAsOfDate', async () => {
+  const { historyPath, latestPath, lockPath } = makeTempPaths();
+  upsertHiloHistoryRecords([makeRecord('2026-12-18')], historyPath);
+  saveHiloLatest(makeLatest('2026-12-16'), latestPath);
+
+  const res = await runHiloNightlyRefresh({
+    historyPath,
+    latestPath,
+    lockPath,
+    expectedAsOfDate: '2026-12-18',
+    skipHistoryWrite: true,
+    config: mockConfig,
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ error: 'network unavailable' }), {
+        status: 500,
+        headers: { 'content-type': 'application/json' },
+      }),
+  });
+
+  assert.equal(res.success, false);
+  // Existing latest snapshot and history record remain untouched
+  assert.equal(loadHiloLatest(latestPath)?.asOfDate, '2026-12-16');
+  assert.equal(loadHiloHistory(historyPath).records[0].date, '2026-12-18');
 });

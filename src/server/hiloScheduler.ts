@@ -354,10 +354,13 @@ export async function runHiloBackfill(options: BackfillOptions = {}): Promise<Ba
 export async function runHiloNightlyRefresh(options: {
   latestPath?: string;
   historyPath?: string;
+  lockPath?: string;
+  expectedAsOfDate?: string;
+  skipHistoryWrite?: boolean;
   config?: AlpacaProviderConfig;
   fetchImpl?: typeof fetch;
 } = {}): Promise<{ success: boolean; asOfDate: string | null; isComplete: boolean; error?: string }> {
-  const lock = new HiloBuildLock();
+  const lock = new HiloBuildLock(options.lockPath);
   if (!lock.acquire()) {
     return { success: false, asOfDate: null, isComplete: false, error: 'Build lock held' };
   }
@@ -366,13 +369,25 @@ export async function runHiloNightlyRefresh(options: {
       config: options.config,
       fetchImpl: options.fetchImpl,
     });
+    if (options.expectedAsOfDate && res.asOfDate !== options.expectedAsOfDate) {
+      const msg = `Snapshot asOfDate (${res.asOfDate ?? 'none'}) does not match expected latest history date (${options.expectedAsOfDate}); leaving hilo_latest.json unwritten.`;
+      console.warn(`[HILO Scheduler] ${msg}`);
+      return {
+        success: false,
+        asOfDate: res.asOfDate,
+        isComplete: res.isComplete,
+        error: msg,
+      };
+    }
     const runId = `hilo-${Date.now()}`;
     const latest = toHiloLatestSnapshot(res, runId);
     saveHiloLatest(latest, options.latestPath ?? HILO_LATEST_PATH);
 
-    const dailyRec = toHiloDailyRecord(res, runId);
-    if (dailyRec) {
-      upsertHiloHistoryRecords([dailyRec], options.historyPath ?? HILO_HISTORY_PATH);
+    if (!options.skipHistoryWrite) {
+      const dailyRec = toHiloDailyRecord(res, runId);
+      if (dailyRec) {
+        upsertHiloHistoryRecords([dailyRec], options.historyPath ?? HILO_HISTORY_PATH);
+      }
     }
     return {
       success: true,
@@ -490,6 +505,7 @@ export class HiloScheduler {
 
   public async recoverMissedDates(options: {
     historyPath?: string;
+    latestPath?: string;
     lockPath?: string;
     symbols?: string[];
     config?: AlpacaProviderConfig;
@@ -498,6 +514,7 @@ export class HiloScheduler {
   } = {}): Promise<{ recoveredDates: string[]; skipped: boolean }> {
     if (this.isRunning) return { recoveredDates: [], skipped: true };
     const historyPath = options.historyPath ?? HILO_HISTORY_PATH;
+    const latestPath = options.latestPath ?? HILO_LATEST_PATH;
     const history = loadHiloHistory(historyPath);
     if (history.records.length === 0) return { recoveredDates: [], skipped: false };
 
@@ -543,26 +560,69 @@ export class HiloScheduler {
       );
     }
 
-    if (missed.length === 0) return { recoveredDates: [], skipped: false };
-
     this.isRunning = true;
-    this.lastAttemptAt = new Date().toISOString();
     try {
-      const res = await runHiloBackfill({
-        historyPath,
-        lockPath: options.lockPath,
-        symbols: options.symbols,
-        onlyDates: missed,
-        config: options.config,
-        fetchImpl: options.fetchImpl,
-      });
-      if (!res.success) {
-        this.lastError = res.error || 'Backfill failed';
-        console.error('[HILO Scheduler] Recovery backfill failed:', this.lastError);
-      } else {
+      if (missed.length > 0) {
+        this.lastAttemptAt = new Date().toISOString();
+        console.log(
+          `[HILO Scheduler] Recovery starting for ${missed.length} date(s): ${missed.join(', ')}.`
+        );
+        const res = await runHiloBackfill({
+          historyPath,
+          lockPath: options.lockPath,
+          symbols: options.symbols,
+          onlyDates: missed,
+          config: options.config,
+          fetchImpl: options.fetchImpl,
+        });
+        console.log(
+          `[HILO Scheduler] Recovery finished (success=${res.success}, datesWritten=${res.datesWritten}, requested=${missed.length}).`
+        );
+        if (!res.success) {
+          this.lastError = res.error || 'Backfill failed';
+          console.error('[HILO Scheduler] Recovery backfill failed:', this.lastError);
+          return { recoveredDates: missed, skipped: false };
+        }
         this.lastSuccessAt = new Date().toISOString();
         this.lastError = null;
       }
+
+      // Sync hilo_latest.json only when it is older than the latest complete history date.
+      const updatedHistory = loadHiloHistory(historyPath);
+      const latestComplete = [...updatedHistory.records]
+        .reverse()
+        .find((r) => r.isComplete && r.filterRuleVersion === HILO_FILTER_RULE_VERSION);
+      const currentLatest = loadHiloLatest(latestPath);
+
+      if (
+        latestComplete &&
+        (!currentLatest || currentLatest.asOfDate < latestComplete.date)
+      ) {
+        this.lastAttemptAt = new Date().toISOString();
+        console.log(
+          `[HILO Scheduler] Refreshing hilo_latest.json (current=${currentLatest?.asOfDate ?? 'none'}, target=${latestComplete.date}).`
+        );
+        const refreshRes = await runHiloNightlyRefresh({
+          latestPath,
+          historyPath,
+          lockPath: options.lockPath,
+          expectedAsOfDate: latestComplete.date,
+          skipHistoryWrite: true,
+          config: options.config,
+          fetchImpl: options.fetchImpl,
+        });
+        if (!refreshRes.success) {
+          this.lastError = refreshRes.error || 'Latest snapshot refresh failed';
+          console.error('[HILO Scheduler] Latest snapshot refresh failed:', this.lastError);
+        } else {
+          this.lastSuccessAt = new Date().toISOString();
+          this.lastError = null;
+          console.log(
+            `[HILO Scheduler] Latest snapshot refresh finished (asOfDate=${refreshRes.asOfDate}, isComplete=${refreshRes.isComplete}).`
+          );
+        }
+      }
+
       return { recoveredDates: missed, skipped: false };
     } catch (err: any) {
       this.lastError = err?.message || String(err);
