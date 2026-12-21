@@ -575,7 +575,7 @@ export const PortfolioManagerPanel: React.FC<PortfolioManagerPanelProps> = ({
                     ref={searchDropdownRef}
                     role="listbox"
                     aria-label="Search suggestions"
-                    className="absolute left-0 top-full mt-1 z-30 w-[32rem] max-w-[calc(100vw-2rem)] bg-[#0a0a0a] border border-[#444] rounded shadow-xl max-h-48 overflow-y-auto"
+                    className="absolute left-0 top-full mt-1 z-30 w-[32rem] max-w-[calc(100vw-2rem)] bg-[#0a0a0a] border border-[#444] rounded shadow-2xl shadow-black/95 max-h-48 overflow-y-auto"
                   >
                     {searchResults.map((opt, idx) => {
                       const isHighlighted = idx === searchHighlightedIndex;
@@ -591,7 +591,7 @@ export const PortfolioManagerPanel: React.FC<PortfolioManagerPanelProps> = ({
                             setSearchHighlightedIndex(-1);
                           }}
                           onMouseEnter={() => setSearchHighlightedIndex(idx)}
-                          className={`w-full text-left px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-3 text-xs cursor-pointer transition-colors ${
+                          className={`w-full text-left px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-3 text-xs font-mono cursor-pointer transition-colors ${
                             isHighlighted ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1a1a1a]'
                           }`}
                         >

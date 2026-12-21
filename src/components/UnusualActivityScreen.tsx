@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import TerminalDropdown from './TerminalDropdown';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import { Skeleton } from './Skeleton';
 import {
@@ -755,19 +756,21 @@ export default function UnusualActivityScreen({
               )}
             </div>
 
-            <div className="flex items-center gap-1 text-xs text-zinc-300 bg-[#111] border border-[#333] px-2 py-1 rounded">
+            <div className="flex items-center gap-1.5 text-xs font-mono text-zinc-300">
               <span className="text-zinc-300">MIN PX:</span>
-              <select
-                value={minPrice}
-                onChange={(e) => setMinPrice(Number(e.target.value))}
-                className="bg-transparent border-none text-white text-xs font-mono focus:outline-none cursor-pointer"
-              >
-                <option value={0} className="bg-black text-white">ALL</option>
-                <option value={0.5} className="bg-black text-white">$0.50</option>
-                <option value={1.0} className="bg-black text-white">$1.00</option>
-                <option value={5.0} className="bg-black text-white">$5.00</option>
-                <option value={10.0} className="bg-black text-white">$10.00</option>
-              </select>
+              <TerminalDropdown
+                aria-label="Minimum price filter"
+                sizeVariant="base"
+                value={String(minPrice)}
+                onChange={(v) => setMinPrice(Number(v))}
+                options={[
+                  { value: '0', label: 'ALL' },
+                  { value: '0.5', label: '$0.50' },
+                  { value: '1', label: '$1.00' },
+                  { value: '5', label: '$5.00' },
+                  { value: '10', label: '$10.00' },
+                ]}
+              />
             </div>
           </div>
         </div>

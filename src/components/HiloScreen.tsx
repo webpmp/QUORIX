@@ -6,6 +6,7 @@ import { SortableTh } from './SortableTh';
 import { HiloTrendChart } from './HiloTrendChart';
 import { computeHiloTakeaway, formatHiloSessionDate } from '../utils/hiloTakeaway';
 import { InfoTooltipIcon } from './TerminalTooltip';
+import TerminalDropdown from './TerminalDropdown';
 import type { HiloHistoryPeriod, HiloHistoryResponse } from '../server/hiloHistoryService';
 
 interface HiloBreadthMetrics {
@@ -841,17 +842,16 @@ export default function HiloScreen({
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
-                      <select
+                      <TerminalDropdown
+                        aria-label="Select sector trend"
+                        sizeVariant="base"
                         value={selectedSector}
-                        onChange={(e) => setSelectedSector(e.target.value)}
-                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
-                      >
-                        {sectorsData.rows.map((r: any) => (
-                          <option key={r.sectorId} value={r.sectorId}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setSelectedSector(val)}
+                        options={sectorsData.rows.map((r: any) => ({
+                          value: String(r.sectorId),
+                          label: String(r.label),
+                        }))}
+                      />
                     </div>
                     <div className="flex items-center gap-1">
                       {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
@@ -1069,17 +1069,16 @@ export default function HiloScreen({
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
-                      <select
+                      <TerminalDropdown
+                        aria-label="Select sector trend"
+                        sizeVariant="base"
                         value={selectedSector}
-                        onChange={(e) => setSelectedSector(e.target.value)}
-                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
-                      >
-                        {sectorsData.rows.map((r: any) => (
-                          <option key={r.sectorId} value={r.sectorId}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setSelectedSector(val)}
+                        options={sectorsData.rows.map((r: any) => ({
+                          value: String(r.sectorId),
+                          label: String(r.label),
+                        }))}
+                      />
                     </div>
                     <div className="flex items-center gap-1">
                       {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
@@ -1310,17 +1309,16 @@ export default function HiloScreen({
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
-                      <select
+                      <TerminalDropdown
+                        aria-label="Select sector trend"
+                        sizeVariant="base"
                         value={selectedSector}
-                        onChange={(e) => setSelectedSector(e.target.value)}
-                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
-                      >
-                        {sectorsData.rows.map((r: any) => (
-                          <option key={r.sectorId} value={r.sectorId}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setSelectedSector(val)}
+                        options={sectorsData.rows.map((r: any) => ({
+                          value: String(r.sectorId),
+                          label: String(r.label),
+                        }))}
+                      />
                     </div>
                     <div className="flex items-center gap-1">
                       {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (
@@ -1538,17 +1536,16 @@ export default function HiloScreen({
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#0a0a0a] border border-[#3a3a3a] rounded p-2">
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-zinc-300 uppercase">SECTOR TREND:</span>
-                      <select
+                      <TerminalDropdown
+                        aria-label="Select sector trend"
+                        sizeVariant="base"
                         value={selectedSector}
-                        onChange={(e) => setSelectedSector(e.target.value)}
-                        className="px-2 py-1 bg-black border border-[#3a3a3a] rounded text-xs text-zinc-200 focus:outline-none focus:border-[#ff9900]"
-                      >
-                        {sectorsData.rows.map((r: any) => (
-                          <option key={r.sectorId} value={r.sectorId}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setSelectedSector(val)}
+                        options={sectorsData.rows.map((r: any) => ({
+                          value: String(r.sectorId),
+                          label: String(r.label),
+                        }))}
+                      />
                     </div>
                     <div className="flex items-center gap-1">
                       {(['1M', '3M', '6M', '1Y'] as HiloHistoryPeriod[]).map((p) => (

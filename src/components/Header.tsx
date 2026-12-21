@@ -536,7 +536,7 @@ export default function Header({
               id="terminal-search-history"
               role="listbox"
               aria-label="Recent searches"
-              className="absolute left-0 right-0 top-full mt-1 z-50 bg-black border border-[#444] rounded shadow-xl shadow-black/90 overflow-hidden"
+              className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0a0a0a] border border-[#444] rounded shadow-2xl shadow-black/95 overflow-hidden"
             >
               {searchHistory.length === 0 ? (
                 <div className="px-3 py-2 text-xs font-mono text-zinc-300">
@@ -550,7 +550,7 @@ export default function Header({
                       key={item}
                       role="option"
                       aria-selected={false}
-                      className="flex items-center border-b border-[#3a3a3a] last:border-b-0 bg-black hover:bg-[#3498db]/15 transition-colors"
+                      className="flex items-center border-b border-[#2e2e2e] last:border-b-0 bg-[#0a0a0a] hover:bg-[#1a1a1a] transition-colors"
                     >
                       <button
                         type="button"

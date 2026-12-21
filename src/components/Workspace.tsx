@@ -3775,7 +3775,7 @@ export default function Workspace({
                               <div
                                 role="listbox"
                                 aria-label="Select broadcaster channel"
-                                className="absolute right-0 top-full mt-2 z-50 w-max min-w-full max-w-[calc(100vw-2rem)] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#262626] bg-[#0a0a0a] shadow-lg p-2 space-y-2"
+                                className="absolute right-0 top-full mt-2 z-50 w-max min-w-full max-w-[calc(100vw-2rem)] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#444] bg-[#0a0a0a] shadow-2xl shadow-black/95 p-2 space-y-2"
                               >
                                 <div className="space-y-0.5">
                                   <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
@@ -3787,10 +3787,10 @@ export default function Workspace({
                                     return (
                                       <div
                                         key={b.id}
-                                        className={`w-full flex items-center justify-between gap-2 rounded px-2 py-1.5 transition-colors ${
+                                        className={`w-full flex items-center justify-between gap-2 rounded px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 transition-colors ${
                                           isActive
-                                            ? 'text-[#38bdf8] bg-[#0c1622]'
-                                            : 'text-zinc-300 hover:text-[#38bdf8] hover:bg-[#111827]'
+                                            ? 'text-white bg-[#1e293b]'
+                                            : 'text-zinc-300 hover:text-white hover:bg-[#1a1a1a]'
                                         }`}
                                       >
                                         <button

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import TerminalDropdown from './TerminalDropdown';
 import {
   AlertCircle,
   AlertTriangle,
@@ -1531,7 +1532,7 @@ export default function CorrelationAnalyzerScreen({
                 <div
                   role="listbox"
                   aria-label="Matching securities"
-                  className="absolute left-0 right-0 top-full mt-1 z-40 bg-[#070707] border border-[#333] rounded shadow-xl max-h-64 overflow-y-auto"
+                  className="absolute left-0 right-0 top-full mt-1 z-40 bg-[#0a0a0a] border border-[#444] rounded shadow-2xl shadow-black/95 max-h-64 overflow-y-auto"
                 >
                   {searchLoading && searchResults.length === 0 ? (
                     <div className="px-3 py-2.5 text-xs text-zinc-300">Searching securities...</div>
@@ -1552,8 +1553,8 @@ export default function CorrelationAnalyzerScreen({
                           disabled={alreadySelected || !item.supported}
                           onClick={() => void handleAddSymbol(item.symbol, item)}
                           onMouseEnter={() => setSearchHighlightedIndex(idx)}
-                          className={`w-full text-left px-3 py-2 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                            isHighlighted ? 'bg-[#1e293b] text-white' : 'hover:bg-[#141414]'
+                          className={`w-full text-left px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 flex items-center justify-between gap-2 text-xs font-mono transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                            isHighlighted ? 'bg-[#1e293b] text-white' : 'hover:bg-[#1a1a1a]'
                           }`}
                         >
                           <div className="min-w-0">
@@ -2056,32 +2057,21 @@ export default function CorrelationAnalyzerScreen({
               <div className="flex flex-wrap items-center gap-2">
                 <label className="flex items-center gap-1.5 text-zinc-300">
                   <span className="uppercase font-bold">PAIR:</span>
-                  <span className="relative inline-flex items-center">
-                    <select
-                      aria-label="First security in pair"
-                      value={activePair[0]}
-                      onChange={(e) => {
-                        const nextA = e.target.value;
-                        const nextB =
-                          nextA === activePair[1]
-                            ? selectedSymbols.find((s) => s !== nextA) || activePair[1]
-                            : activePair[1];
-                        setActivePair([nextA, nextB]);
-                      }}
-                      className="appearance-none bg-black border border-[#333] focus:border-[#ff9900] rounded pl-2 pr-7 py-1 text-[#3498db] font-bold outline-none cursor-pointer"
-                    >
-                      {selectedSymbols.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      size={12}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute right-2 text-[#3498db]"
-                    />
-                  </span>
+                  <TerminalDropdown
+                    aria-label="First security in pair"
+                    sizeVariant="base"
+                    triggerClassName="text-[#3498db] font-bold"
+                    chevronColorClass="text-[#3498db]"
+                    value={activePair[0]}
+                    onChange={(nextA) => {
+                      const nextB =
+                        nextA === activePair[1]
+                          ? selectedSymbols.find((s) => s !== nextA) || activePair[1]
+                          : activePair[1];
+                      setActivePair([nextA, nextB]);
+                    }}
+                    options={selectedSymbols.map((s) => ({ value: s, label: s }))}
+                  />
                 </label>
 
                 <button
@@ -2094,32 +2084,21 @@ export default function CorrelationAnalyzerScreen({
                   <ArrowLeftRight size={12} />
                 </button>
 
-                <span className="relative inline-flex items-center">
-                  <select
-                    aria-label="Second security in pair"
-                    value={activePair[1]}
-                    onChange={(e) => {
-                      const nextB = e.target.value;
-                      const nextA =
-                        nextB === activePair[0]
-                          ? selectedSymbols.find((s) => s !== nextB) || activePair[0]
-                          : activePair[0];
-                      setActivePair([nextA, nextB]);
-                    }}
-                    className="appearance-none bg-black border border-[#333] focus:border-[#ff9900] rounded pl-2 pr-7 py-1 text-[#3498db] font-bold outline-none cursor-pointer"
-                  >
-                    {selectedSymbols.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={12}
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-2 text-[#3498db]"
-                  />
-                </span>
+                <TerminalDropdown
+                  aria-label="Second security in pair"
+                  sizeVariant="base"
+                  triggerClassName="text-[#3498db] font-bold"
+                  chevronColorClass="text-[#3498db]"
+                  value={activePair[1]}
+                  onChange={(nextB) => {
+                    const nextA =
+                      nextB === activePair[0]
+                        ? selectedSymbols.find((s) => s !== nextB) || activePair[0]
+                        : activePair[0];
+                    setActivePair([nextA, nextB]);
+                  }}
+                  options={selectedSymbols.map((s) => ({ value: s, label: s }))}
+                />
               </div>
             </div>
 

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import TerminalDropdown from './TerminalDropdown';
 import type { QiModelMode, QiGroundingMode, QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 
 export const QI_MODEL_PREFS_KEY = 'quorix_qi_model_prefs';
@@ -120,7 +121,7 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-80 rounded border border-[#333] bg-black p-3 shadow-xl z-50 space-y-3 text-left">
+        <div className="absolute right-0 mt-2 w-80 rounded border border-[#444] bg-[#0a0a0a] p-3 shadow-2xl shadow-black/95 z-50 space-y-3 text-left">
           {/* MODE */}
           <div className="space-y-1">
             <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">MODE</div>
@@ -167,30 +168,28 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
             {modelsData?.gemini.reason ? (
               <div className="text-xs text-zinc-400">{modelsData.gemini.reason}</div>
             ) : (
-              <select
+              <TerminalDropdown
+                aria-label="Gemini model"
+                sizeVariant="base"
+                containerClassName="relative w-full"
+                triggerClassName="w-full"
                 value={prefs.geminiModel || modelsData?.defaults.geminiModel || ''}
-                onChange={(e) => {
-                  const next = { ...prefs, geminiModel: e.target.value };
+                onChange={(val) => {
+                  const next = { ...prefs, geminiModel: val };
                   saveQiModelPrefs(next);
                   onChangePrefs(next);
                 }}
                 disabled={!modelsData?.gemini.configured}
-                className="w-full bg-[#0a0a0a] border border-[#333] rounded px-2 py-1 text-[13px] text-zinc-200 outline-none"
-              >
-                {((showAllGemini ? modelsData?.gemini.allModels : modelsData?.gemini.models)?.length
+                options={((showAllGemini ? modelsData?.gemini.allModels : modelsData?.gemini.models)?.length
                   ? (showAllGemini ? modelsData!.gemini.allModels : modelsData!.gemini.models)
                   : [modelsData?.defaults.geminiModel || 'gemini-4-hydrogen']
                 ).map((id) => {
                   const isDefault = id === (modelsData?.defaults.geminiModel || 'gemini-4-hydrogen');
                   const tag = modelsData?.gemini.tags?.[id];
                   const label = `${id}${isDefault ? ' (default)' : ''}${tag ? ` · ${tag}` : ''}`;
-                  return (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  );
+                  return { value: id, label };
                 })}
-              </select>
+              />
             )}
           </div>
 
@@ -200,21 +199,19 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
             {!modelsData?.local.reachable ? (
               <div className="text-xs text-zinc-400">LM STUDIO NOT REACHABLE</div>
             ) : (
-              <select
+              <TerminalDropdown
+                aria-label="Local model"
+                sizeVariant="base"
+                containerClassName="relative w-full"
+                triggerClassName="w-full"
                 value={prefs.localModel || modelsData?.defaults.localModel || modelsData.local.models[0] || ''}
-                onChange={(e) => {
-                  const next = { ...prefs, localModel: e.target.value };
+                onChange={(val) => {
+                  const next = { ...prefs, localModel: val };
                   saveQiModelPrefs(next);
                   onChangePrefs(next);
                 }}
-                className="w-full bg-[#0a0a0a] border border-[#333] rounded px-2 py-1 text-[13px] text-zinc-200 outline-none"
-              >
-                {modelsData.local.models.map((id) => (
-                  <option key={id} value={id}>
-                    {id}
-                  </option>
-                ))}
-              </select>
+                options={modelsData.local.models.map((id) => ({ value: id, label: id }))}
+              />
             )}
           </div>
 

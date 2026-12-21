@@ -1461,48 +1461,51 @@ export default function InstitutionalActivityScreen({
                 </div>
 
                 <div className="md:col-span-9 flex flex-wrap items-center gap-2">
-                  <label className="flex items-center gap-1.5 bg-black border border-[#333] rounded px-2 py-1">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-zinc-300 font-bold uppercase">MIN INCREASING:</span>
-                    <select
+                    <TerminalSelect
+                      aria-label="Minimum increasing managers"
+                      sizeVariant="base"
                       value={accMinIncreasing}
                       onChange={(e) => setAccMinIncreasing(Math.max(2, Number(e.target.value)))}
-                      className="bg-black text-zinc-100 outline-none cursor-pointer"
                     >
                       <option value={2}>≥ 2 Managers</option>
                       <option value={3}>≥ 3 Managers</option>
                       <option value={4}>≥ 4 Managers</option>
                       <option value={5}>≥ 5 Managers</option>
-                    </select>
-                  </label>
+                    </TerminalSelect>
+                  </div>
 
-                  <label className="flex items-center gap-1.5 bg-black border border-[#333] rounded px-2 py-1">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-zinc-300 font-bold uppercase">MIN % INC:</span>
-                    <select
+                    <TerminalSelect
+                      aria-label="Minimum percent increase"
+                      sizeVariant="base"
                       value={accMinPctIncrease}
                       onChange={(e) => setAccMinPctIncrease(Number(e.target.value))}
-                      className="bg-black text-zinc-100 outline-none cursor-pointer"
                     >
                       <option value={0}>Any</option>
                       <option value={5}>≥ +5%</option>
                       <option value={10}>≥ +10%</option>
                       <option value={25}>≥ +25%</option>
                       <option value={50}>≥ +50%</option>
-                    </select>
-                  </label>
+                    </TerminalSelect>
+                  </div>
 
-                  <label className="flex items-center gap-1.5 bg-black border border-[#333] rounded px-2 py-1">
+                  <div className="flex items-center gap-1.5">
                     <span className="text-zinc-300 font-bold uppercase">MIN NEW POS:</span>
-                    <select
+                    <TerminalSelect
+                      aria-label="Minimum new positions"
+                      sizeVariant="base"
                       value={accMinNewPositions}
                       onChange={(e) => setAccMinNewPositions(Number(e.target.value))}
-                      className="bg-black text-zinc-100 outline-none cursor-pointer"
                     >
                       <option value={0}>Any</option>
                       <option value={1}>≥ 1 New</option>
                       <option value={2}>≥ 2 New</option>
                       <option value={3}>≥ 3 New</option>
-                    </select>
-                  </label>
+                    </TerminalSelect>
+                  </div>
 
                   <TerminalSelect
                     aria-label="Sort accumulation screener"

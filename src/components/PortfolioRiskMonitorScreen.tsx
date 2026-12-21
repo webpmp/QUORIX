@@ -822,7 +822,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   <div
                     role="menu"
                     aria-label="Analysis sections"
-                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
+                    className="absolute right-0 mt-1 w-52 rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 overflow-hidden z-50 text-xs font-mono"
                   >
                     {PRM_SECTIONS.map((sec) => {
                       const isActive = sec.id === activeSectionId;
@@ -836,8 +836,8 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                             setAnalysisMenuOpen(false);
                             jumpToSection(sec.id);
                           }}
-                          className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
-                            isActive ? 'text-[#ff9900] bg-[#ff9900]/10' : 'text-zinc-200'
+                          className={`w-full px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 text-left uppercase font-bold inline-flex items-center justify-between transition-colors cursor-pointer ${
+                            isActive ? 'text-white bg-[#1e293b]' : 'text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900]'
                           }`}
                         >
                           <span>{sec.label}</span>
@@ -861,7 +861,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   className={`min-h-7 px-2.5 py-1 rounded border font-bold text-xs uppercase inline-flex items-center justify-center gap-1.5 leading-none transition-colors cursor-pointer ${
                     actionsMenuOpen
                       ? 'bg-[#1a1a1a] border-[#ff9900] text-[#ff9900]'
-                      : 'bg-black border-[#3a3a3a] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
+                      : 'bg-[#0a0a0a] border-[#444] text-zinc-200 hover:border-[#ff9900] hover:text-[#ff9900]'
                   }`}
                 >
                   <span>ACTIONS</span>
@@ -872,7 +872,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                   <div
                     role="menu"
                     aria-label="Portfolio actions"
-                    className="absolute right-0 mt-1 w-52 rounded bg-[#050505] border border-[#3a3a3a] shadow-lg z-50 py-1 text-xs font-mono"
+                    className="absolute right-0 mt-1 w-52 rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 overflow-hidden z-50 text-xs font-mono"
                   >
                     <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Data
@@ -884,7 +884,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         setActionsMenuOpen(false);
                         openManager('csv');
                       }}
-                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 text-xs font-mono text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <FileSpreadsheet size={11} />
                       <span>CSV IMPORT</span>
@@ -927,13 +927,13 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         document.body.removeChild(a);
                         URL.revokeObjectURL(url);
                       }}
-                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Download size={11} />
                       <span>CSV EXPORT</span>
                     </button>
 
-                    <div className="my-1 border-t border-[#2a2a2a]" />
+                    <div className="border-t border-[#2e2e2e]" />
 
                     <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Portfolio Management
@@ -945,7 +945,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         setActionsMenuOpen(false);
                         openManager('watchlist');
                       }}
-                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 text-xs font-mono text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Layers size={11} />
                       <span>WATCHLIST</span>
@@ -957,13 +957,13 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         setActionsMenuOpen(false);
                         openManager('portfolios');
                       }}
-                      className="w-full px-2.5 py-1.5 text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="w-full px-2.5 py-1.5 text-xs font-mono text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <FolderPlus size={11} />
                       <span>PORTFOLIOS</span>
                     </button>
 
-                    <div className="my-1 border-t border-[#2a2a2a]" />
+                    <div className="border-t border-[#2e2e2e]" />
 
                     <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Configuration
@@ -975,8 +975,8 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         setActionsMenuOpen(false);
                         setThresholdsOpen((prev) => !prev);
                       }}
-                      className={`w-full px-2.5 py-1.5 text-left uppercase font-bold hover:bg-[#1a1a1a] hover:text-[#ff9900] inline-flex items-center justify-between transition-colors cursor-pointer ${
-                        thresholdsOpen ? 'text-[#ff9900]' : 'text-zinc-200'
+                      className={`w-full px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 text-xs font-mono text-left uppercase font-bold inline-flex items-center justify-between transition-colors cursor-pointer ${
+                        thresholdsOpen ? 'bg-[#1e293b] text-white' : 'text-zinc-200 hover:bg-[#1a1a1a]'
                       }`}
                     >
                       <span className="inline-flex items-center gap-2">
