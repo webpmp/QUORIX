@@ -1,6 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent as ReactMouseEvent } from 'react';
 import { StockData } from '../types';
-import { Info, Maximize2, X } from 'lucide-react';
+import { AreaChart, CandlestickChart, Info, LineChart, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { getPlotClipRect } from '../utils/plotClip';
 import { pickIdleVolumeBar } from '../utils/volumeReadout';
@@ -2706,7 +2706,7 @@ export default function ChartWidget({
         className="bg-[#010101] border border-[#333] rounded p-3.5 text-xs font-mono select-none focus:outline-none"
       >
         {/* Price Chart Header Row (Title on left, controls on right in one horizontal row) */}
-        <div className="flex items-center justify-between gap-3 pb-2 mb-3 border-b border-[#333] min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-2 mb-3 border-b border-[#333] min-w-0">
           <div className="flex items-center gap-2 shrink-0 select-none">
             <span className="text-white text-xs sm:text-sm font-bold uppercase tracking-wider">
               PRICE CHART
@@ -2739,7 +2739,7 @@ export default function ChartWidget({
           </div>
 
           {/* Controls Group: Timeframe, chart type, STUDIES (single horizontal row, overflow-x-auto on narrow viewports) */}
-          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0 max-w-full justify-end">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 w-full sm:w-auto sm:flex-1 justify-start sm:justify-end">
             <div className="flex rounded bg-black border border-[#333] overflow-hidden shrink-0">
               {CHART_INTERVALS.map((int) => (
                 <button
@@ -2782,29 +2782,38 @@ export default function ChartWidget({
               <button
                 type="button"
                 onClick={() => setChartType('candle')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                aria-label="Candlestick chart"
+                aria-pressed={chartType === 'candle'}
+                title="Candlestick chart"
+                className={`inline-flex items-center justify-center min-w-8 h-8 px-2 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
                   chartType === 'candle' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                CANDLES
+                <CandlestickChart className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => setChartType('line')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                aria-label="Line chart"
+                aria-pressed={chartType === 'line'}
+                title="Line chart"
+                className={`inline-flex items-center justify-center min-w-8 h-8 px-2 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
                   chartType === 'line' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                LINE
+                <LineChart className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() => setChartType('area')}
-                className={`px-2.5 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
+                aria-label="Area chart"
+                aria-pressed={chartType === 'area'}
+                title="Area chart"
+                className={`inline-flex items-center justify-center min-w-8 h-8 px-2 py-1 text-xs sm:text-xs font-bold transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80 ${
                   chartType === 'area' ? 'bg-chart-select text-black' : 'text-zinc-300 hover:text-white'
                 }`}
               >
-                AREA
+                <AreaChart className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
 
@@ -2813,8 +2822,9 @@ export default function ChartWidget({
               onClick={() => setIsStudiesModalOpen(true)}
               className="px-3 py-1 rounded border border-chart-action bg-[#0a1931]/60 hover:bg-chart-action text-chart-action hover:text-black text-xs sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-white/80"
               title="Choose overlays, momentum oscillators, and volatility studies"
+              aria-label={`Studies (${activeStudies.length})`}
             >
-              STUDIES ({activeStudies.length})
+              STUDIES<span className="hidden sm:inline"> ({activeStudies.length})</span>
             </button>
           </div>
         </div>

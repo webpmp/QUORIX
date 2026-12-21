@@ -2765,7 +2765,7 @@ export default function Workspace({
   }, [activeScreen, lastRefreshed]);
 
   return (
-    <div className={`flex-1 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
+    <div className={`flex-1 min-w-0 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
       activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES' || activeScreen === 'SCR'
         ? 'flex flex-col overflow-hidden min-h-0'
         : activeScreen === 'POLY'
@@ -2775,7 +2775,7 @@ export default function Workspace({
       
       {/* 1. GP: CHART GRAPH SCREEN */}
       {activeScreen === 'GP' && (
-        <div className="space-y-4 animate-fade-in">
+        <div className="space-y-4 animate-fade-in min-w-0">
           <ErrorBoundary
             compact
             fallbackTitle="PRICE CHART RENDER ERROR"

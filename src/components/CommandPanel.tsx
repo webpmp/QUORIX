@@ -136,7 +136,7 @@ export default function CommandPanel({
   const isCommandsCollapsed = commandsHeightPct <= COLLAPSE_SNAP_THRESHOLD_PCT;
 
   return (
-    <div className="w-full lg:w-72 h-full bg-[#050505] border-[#333] border-r flex flex-col font-mono text-xs select-none overflow-hidden">
+    <div className="w-full lg:w-72 lg:shrink-0 h-full bg-[#050505] border-[#333] border-r flex flex-col font-mono text-xs select-none overflow-hidden">
       {/* Resizable vertical split container */}
       <div ref={splitContainerRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {/* Standard Terminal CLI codes list */}
