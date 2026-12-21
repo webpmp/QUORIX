@@ -61,6 +61,41 @@ async function waitForNoSpinners(page: Page, timeout = 15000): Promise<void> {
   }
 }
 
+async function disableYouTubeCaptions(page: Page): Promise<void> {
+  const iframeCount = await page.locator('iframe[src*="youtube.com"]').count().catch(() => 0);
+  if (iframeCount === 0) return;
+
+  try {
+    await page.evaluate(() => {
+      const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src*="youtube.com"]'));
+      const msgs = [
+        { event: 'command', func: 'unloadModule', args: ['captions'] },
+        { event: 'command', func: 'unloadModule', args: ['cc'] },
+        { event: 'command', func: 'setOption', args: ['captions', 'track', {}] },
+        { event: 'command', func: 'setOption', args: ['cc', 'track', {}] },
+      ];
+      for (const iframe of iframes) {
+        if (!iframe.contentWindow) continue;
+        for (const msg of msgs) {
+          iframe.contentWindow.postMessage(JSON.stringify(msg), '*');
+        }
+      }
+    });
+
+    for (let i = 0; i < iframeCount; i++) {
+      const ytFrame = page.frameLocator('iframe[src*="youtube.com"]').nth(i);
+      const ccBtn = ytFrame.locator('button.ytp-subtitles-button[aria-pressed="true"]').first();
+      if ((await ccBtn.count().catch(() => 0)) > 0) {
+        await ccBtn.click({ force: true }).catch(() => {});
+      }
+    }
+
+    await page.waitForTimeout(500);
+  } catch {
+    // Non-fatal: missing or inaccessible iframe API must not fail screenshot capture
+  }
+}
+
 const SCREENS: ScreenSpec[] = [
   {
     id: 'GP',
@@ -188,13 +223,19 @@ const SCREENS: ScreenSpec[] = [
     id: 'QTV',
     command: 'QTV',
     filename: 'qtv.png',
-    viewport: { width: 1440, height: 1500 },
+    viewport: { width: 1200, height: 1600 },
     waitForReady: async (page) => {
       await waitForNoSpinners(page, 20000);
       await page.waitForFunction(
         () => /Bloomberg|CNBC|Yahoo|Fox Business|Schwab|CH|GUIDE|LIVE/i.test(document.body.innerText),
         { timeout: 20000 }
       );
+      // Select a different broadcaster channel than the default first channel (Bloomberg Tech)
+      const nextChannelBtn = page.locator('button[aria-label="Next news channel"]').first();
+      if ((await nextChannelBtn.isVisible().catch(() => false)) && (await nextChannelBtn.isEnabled().catch(() => false))) {
+        await nextChannelBtn.click();
+        await page.waitForTimeout(400);
+      }
       // Click the first playable video card in the QTV grid
       const videoCard = page.locator('button:has-text("AGO"), button:has-text("LIVE")').first();
       await videoCard.waitFor({ state: 'visible', timeout: 10000 });
@@ -316,27 +357,7 @@ const SCREENS: ScreenSpec[] = [
         throw new Error('Selected QTV video is unavailable for embedded playback.');
       }
 
-      // 5. Disable YouTube closed captions via the player iframe API (and CC toggle button if active)
-      await page.evaluate(() => {
-        const iframe = document.querySelector<HTMLIFrameElement>('iframe[src*="youtube.com"]');
-        if (!iframe?.contentWindow) return;
-        const msgs = [
-          { event: 'command', func: 'unloadModule', args: ['captions'] },
-          { event: 'command', func: 'unloadModule', args: ['cc'] },
-          { event: 'command', func: 'setOption', args: ['captions', 'track', {}] },
-          { event: 'command', func: 'setOption', args: ['cc', 'track', {}] },
-        ];
-        for (const msg of msgs) {
-          iframe.contentWindow.postMessage(JSON.stringify(msg), '*');
-        }
-      });
-      const ytFrame = page.frameLocator('iframe[src*="youtube.com"]').first();
-      const ccBtn = ytFrame.locator('button.ytp-subtitles-button[aria-pressed="true"]').first();
-      if (await ccBtn.count().catch(() => 0) > 0) {
-        await ccBtn.click({ force: true }).catch(() => {});
-      }
-
-      // 6. Open the ticker sidebar if collapsed
+      // 5. Open the ticker sidebar if collapsed
       const showSidebarBtn = page.locator('button[aria-label="Show sidebar"]').first();
       if (await showSidebarBtn.count() > 0) {
         await showSidebarBtn.click({ force: true });
@@ -740,6 +761,7 @@ async function main(): Promise<void> {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
   const viewport = ORIENTATION_VIEWPORTS[orientation];
+  const hasExplicitOrientation = process.argv.slice(2).some((arg) => arg.startsWith('--orientation='));
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     viewport,
@@ -756,10 +778,12 @@ async function main(): Promise<void> {
     for (const screen of targetScreens) {
       const targetPath = path.join(OUTPUT_DIR, screen.filename);
       try {
-        await page.setViewportSize(screen.id === 'QTV_EPG' && screen.viewport ? screen.viewport : viewport);
+        const screenViewport = hasExplicitOrientation ? viewport : (screen.viewport ?? viewport);
+        await page.setViewportSize(screenViewport);
         console.log(`Capturing ${screen.id} (${screen.command}) -> docs/screenshots/${screen.filename}...`);
         await runTerminalCommand(page, screen.command);
         await screen.waitForReady(page);
+        await disableYouTubeCaptions(page);
 
         const buffer = await page.screenshot({ type: 'png', fullPage: false });
         if (!isValidPng(buffer)) {
