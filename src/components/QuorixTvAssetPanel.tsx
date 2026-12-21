@@ -358,6 +358,11 @@ const NETWORK_GEOMETRIC_PALETTES: Record<string, NetworkGeometricPalette> = {
   'cnbc international': { primary: '#001E5A', secondary: '#0076FF', primaryOpacity: 0.13 },
   'cnbc international live': { primary: '#001E5A', secondary: '#D0021B', primaryOpacity: 0.13 },
   'cnbc tv18': { primary: '#08183A', secondary: '#005594', primaryOpacity: 0.14 },
+  "barron's": { primary: '#142B45', secondary: '#FFFFFF', primaryOpacity: 0.13 },
+  'barrons': { primary: '#142B45', secondary: '#FFFFFF', primaryOpacity: 0.13 },
+  'nyse': { primary: '#71C5E8', secondary: '#0F364A', primaryOpacity: 0.13 },
+  'nasdaq': { primary: '#0092BC', secondary: '#08062A', primaryOpacity: 0.13 },
+  'morningstar': { primary: '#EA293C', secondary: '#0F3D7C', primaryOpacity: 0.13 },
 };
 
 export function getNetworkGeometricPalette(
