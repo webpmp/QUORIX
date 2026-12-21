@@ -61,6 +61,41 @@ async function waitForNoSpinners(page: Page, timeout = 15000): Promise<void> {
   }
 }
 
+async function disableYouTubeCaptions(page: Page): Promise<void> {
+  const iframeCount = await page.locator('iframe[src*="youtube.com"]').count().catch(() => 0);
+  if (iframeCount === 0) return;
+
+  try {
+    await page.evaluate(() => {
+      const iframes = Array.from(document.querySelectorAll<HTMLIFrameElement>('iframe[src*="youtube.com"]'));
+      const msgs = [
+        { event: 'command', func: 'unloadModule', args: ['captions'] },
+        { event: 'command', func: 'unloadModule', args: ['cc'] },
+        { event: 'command', func: 'setOption', args: ['captions', 'track', {}] },
+        { event: 'command', func: 'setOption', args: ['cc', 'track', {}] },
+      ];
+      for (const iframe of iframes) {
+        if (!iframe.contentWindow) continue;
+        for (const msg of msgs) {
+          iframe.contentWindow.postMessage(JSON.stringify(msg), '*');
+        }
+      }
+    });
+
+    for (let i = 0; i < iframeCount; i++) {
+      const ytFrame = page.frameLocator('iframe[src*="youtube.com"]').nth(i);
+      const ccBtn = ytFrame.locator('button.ytp-subtitles-button[aria-pressed="true"]').first();
+      if ((await ccBtn.count().catch(() => 0)) > 0) {
+        await ccBtn.click({ force: true }).catch(() => {});
+      }
+    }
+
+    await page.waitForTimeout(500);
+  } catch {
+    // Non-fatal: missing or inaccessible iframe API must not fail screenshot capture
+  }
+}
+
 const SCREENS: ScreenSpec[] = [
   {
     id: 'GP',
@@ -188,13 +223,19 @@ const SCREENS: ScreenSpec[] = [
     id: 'QTV',
     command: 'QTV',
     filename: 'qtv.png',
-    viewport: { width: 1440, height: 1500 },
+    viewport: { width: 1200, height: 1600 },
     waitForReady: async (page) => {
       await waitForNoSpinners(page, 20000);
       await page.waitForFunction(
         () => /Bloomberg|CNBC|Yahoo|Fox Business|Schwab|CH|GUIDE|LIVE/i.test(document.body.innerText),
         { timeout: 20000 }
       );
+      // Select a different broadcaster channel than the default first channel (Bloomberg Tech)
+      const nextChannelBtn = page.locator('button[aria-label="Next news channel"]').first();
+      if ((await nextChannelBtn.isVisible().catch(() => false)) && (await nextChannelBtn.isEnabled().catch(() => false))) {
+        await nextChannelBtn.click();
+        await page.waitForTimeout(400);
+      }
       // Click the first playable video card in the QTV grid
       const videoCard = page.locator('button:has-text("AGO"), button:has-text("LIVE")').first();
       await videoCard.waitFor({ state: 'visible', timeout: 10000 });
@@ -225,6 +266,161 @@ const SCREENS: ScreenSpec[] = [
       // Move mouse away from the player and wait 10s for YouTube controls to auto-hide
       await page.mouse.move(10, 10);
       await page.waitForTimeout(10000);
+    },
+  },
+  {
+    id: 'QTV_EPG',
+    command: 'QTV',
+    filename: 'qtv-epg.png',
+    viewport: { width: 1200, height: 1600 },
+    waitForReady: async (page) => {
+      await waitForNoSpinners(page, 20000);
+      await page.waitForFunction(
+        () => /Bloomberg|CNBC|Yahoo|Fox Business|Schwab|CH|GUIDE|LIVE/i.test(document.body.innerText),
+        { timeout: 20000 }
+      );
+
+      // 2. Switch QTV to Guide / EPG mode so we can inspect all channel programming rows
+      const guideToggle = page.locator('button[aria-label="Switch to Guide"]').first();
+      if (await guideToggle.isVisible().catch(() => false)) {
+        await guideToggle.click();
+        await page.locator('button[aria-label="Switch to Channels"]').first().waitFor({ state: 'visible', timeout: 10000 });
+      }
+
+      // 3. Select the temporary test video (https://youtu.be/nW4iJ-i73w4) if available in EPG,
+      //    otherwise fall back to a recognized company/ticker video title.
+      const TEMP_TEST_VIDEO_ID = 'nW4iJ-i73w4';
+      const TRACKED_MATCHERS: Array<{ ticker: string; pattern: string }> = [
+        { ticker: 'AAPL', pattern: '\\b(apple|aapl)\\b' },
+        { ticker: 'NVDA', pattern: '\\b(nvidia|nvda)\\b' },
+        { ticker: 'TSLA', pattern: '\\b(tesla|tsla)\\b' },
+        { ticker: 'MSFT', pattern: '\\b(microsoft|msft)\\b' },
+        { ticker: 'GOOG', pattern: '\\b(google|alphabet|goog|googl)\\b' },
+        { ticker: 'AMZN', pattern: '\\b(amazon|amzn)\\b' },
+        { ticker: 'META', pattern: '\\b(meta|facebook)\\b' },
+        { ticker: 'LULU', pattern: '\\b(lululemon|lulu)\\b' },
+        { ticker: 'SNPS', pattern: '\\b(synopsys|snps)\\b' },
+      ];
+
+      const tempVideoBtn = page.locator(`[data-qtv-video-id="${TEMP_TEST_VIDEO_ID}"], button:has(img[src*="${TEMP_TEST_VIDEO_ID}"])`).first();
+      let selection: { ticker: string; text: string; buttonIndex: number } | null = null;
+      if (await tempVideoBtn.count() > 0) {
+        const text = (await tempVideoBtn.innerText().catch(() => '')).trim().replace(/\s+/g, ' ').slice(0, 120);
+        console.log(`  [QTV_EPG] Selected temporary test video ${TEMP_TEST_VIDEO_ID}: "${text}"`);
+        await tempVideoBtn.click();
+      } else {
+        selection = await page.evaluate((matchers) => {
+          const buttons = Array.from(document.querySelectorAll('button'));
+          for (const m of matchers) {
+            const re = new RegExp(m.pattern, 'i');
+            const idx = buttons.findIndex((btn) => {
+              const text = (btn.innerText || '').trim();
+              return text.length > 10 && re.test(text) && !/TRACKED EQUITIES|TERMINAL COMMANDS/i.test(text);
+            });
+            if (idx !== -1) {
+              return { ticker: m.ticker, text: (buttons[idx].innerText || '').trim().replace(/\s+/g, ' ').slice(0, 120), buttonIndex: idx };
+            }
+          }
+          return null;
+        }, TRACKED_MATCHERS);
+
+        if (selection) {
+          console.log(`  [QTV_EPG] Temporary test video ${TEMP_TEST_VIDEO_ID} not found in EPG; selected ${selection.ticker}: "${selection.text}"`);
+          await page.locator('button').nth(selection.buttonIndex).click();
+        } else {
+          console.warn('  [QTV_EPG] No matching video found; falling back to first playable item.');
+          const videoItem = page.locator('button:has-text("AGO"), button:has-text("LIVE")').first();
+          await videoItem.waitFor({ state: 'visible', timeout: 10000 });
+          await videoItem.click();
+        }
+      }
+
+      // 4. Wait for YouTube iframe to mount and pre-roll intro curtain to fade out (actual playback started)
+      const ytIframe = page.locator('iframe[src*="youtube.com"]').first();
+      await ytIframe.waitFor({ state: 'visible', timeout: 15000 });
+      await page.waitForFunction(
+        () => {
+          const intro = document.querySelector('video[src="/videos/quorix-tv-intro.mp4"]');
+          if (intro) return false;
+          const unavailable = document.body.innerText.includes('This video is unavailable for embedded playback');
+          if (unavailable) return true; // Let post-check throw clearly
+          const curtain = document.querySelector('div[aria-hidden="true"].bg-black.pointer-events-none');
+          if (!curtain) return true;
+          return window.getComputedStyle(curtain).opacity === '0';
+        },
+        undefined,
+        { timeout: 45000 }
+      );
+
+      const isUnavailable = await page.getByText('This video is unavailable for embedded playback').isVisible().catch(() => false);
+      if (isUnavailable) {
+        throw new Error('Selected QTV video is unavailable for embedded playback.');
+      }
+
+      // 5. Open the ticker sidebar if collapsed
+      const showSidebarBtn = page.locator('button[aria-label="Show sidebar"]').first();
+      if (await showSidebarBtn.count() > 0) {
+        await showSidebarBtn.click({ force: true });
+      }
+
+      // Move mouse away from the player so YouTube controls auto-hide during the 20s wait
+      await page.mouse.move(10, 10);
+
+      // 7. Intentional 20-second wait after video playback starts so the ticker sidebar initializes and populates
+      console.log('  [QTV_EPG] Playback confirmed; waiting 20s for ticker sidebar initialization...');
+      await page.waitForTimeout(20000);
+
+      // 8. Verify ticker sidebar visibility and populated content
+      const trackedHeader = page.getByText(/TRACKED EQUITIES/i).first();
+      try {
+        await trackedHeader.waitFor({ state: 'visible', timeout: 15000 });
+      } catch (err) {
+        throw new Error(
+          `QTV_EPG sidebar readiness failed: "TRACKED EQUITIES" header is not visible. ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+
+      try {
+        await page.waitForFunction(
+          () => {
+            const text = document.body.innerText;
+            const idx = text.indexOf('TRACKED EQUITIES');
+            if (idx === -1) return false;
+            const section = text.slice(idx, idx + 800);
+            const priceMatches = section.match(/\$\d+\.\d{2}/g);
+            return Boolean(priceMatches && priceMatches.length >= 3);
+          },
+          undefined,
+          { timeout: 15000 }
+        );
+      } catch (err) {
+        throw new Error(
+          `QTV_EPG sidebar readiness failed: ticker entries with live prices did not render. ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+
+      const targetTicker = selection?.ticker ?? 'AAPL';
+      const sidebarTicker = page.locator(`button:has-text("${targetTicker}"), div:has-text("TRACKED EQUITIES") >> text="${targetTicker}"`).first();
+      if (!(await sidebarTicker.isVisible().catch(() => false))) {
+        throw new Error(`QTV_EPG sidebar readiness failed: ticker "${targetTicker}" is not visible in the sidebar.`);
+      }
+
+      // 9. Confirm the EPG programming rows are populated below the player
+      try {
+        await page.waitForFunction(
+          () => {
+            const buttons = Array.from(document.querySelectorAll('button'));
+            const epgButtons = buttons.filter((b) => /\d{1,2}:\d{2}|LIVE|Duration unavailable/i.test(b.innerText || ''));
+            return epgButtons.length >= 6;
+          },
+          undefined,
+          { timeout: 15000 }
+        );
+      } catch (err) {
+        throw new Error(
+          `QTV_EPG readiness failed: EPG programming rows are not sufficiently populated. ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
     },
   },
   {
@@ -565,6 +761,7 @@ async function main(): Promise<void> {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 
   const viewport = ORIENTATION_VIEWPORTS[orientation];
+  const hasExplicitOrientation = process.argv.slice(2).some((arg) => arg.startsWith('--orientation='));
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     viewport,
@@ -581,10 +778,12 @@ async function main(): Promise<void> {
     for (const screen of targetScreens) {
       const targetPath = path.join(OUTPUT_DIR, screen.filename);
       try {
-        await page.setViewportSize(viewport);
+        const screenViewport = hasExplicitOrientation ? viewport : (screen.viewport ?? viewport);
+        await page.setViewportSize(screenViewport);
         console.log(`Capturing ${screen.id} (${screen.command}) -> docs/screenshots/${screen.filename}...`);
         await runTerminalCommand(page, screen.command);
         await screen.waitForReady(page);
+        await disableYouTubeCaptions(page);
 
         const buffer = await page.screenshot({ type: 'png', fullPage: false });
         if (!isValidPng(buffer)) {

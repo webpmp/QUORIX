@@ -212,7 +212,16 @@ QUORIX TV (`QTV`) provides financial video discovery, an electronic program guid
 - **Ticker-Filtered Discovery**: Supports `QTV [TICKER]` (e.g., `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) to filter financial video streams by security.
 - **Integrated Playback**: Watch broadcasts alongside live market quotes and transcripts.
 
-<img src="screenshots/qtv.png" alt="QUORIX TV (QTV)" width="800">
+<table>
+  <tr>
+    <th align="center">THUMBNAIL VIEW</th>
+    <th align="center">GUIDE / EPG VIEW</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="screenshots/qtv.png" alt="QUORIX TV (QTV) Thumbnail View" width="400"></td>
+    <td align="center"><img src="screenshots/qtv-epg.png" alt="QUORIX TV (QTV) Guide / EPG View" width="400"></td>
+  </tr>
+</table>
 
 ---
 
