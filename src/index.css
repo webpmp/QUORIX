@@ -371,10 +371,22 @@ select::-ms-expand {
   animation: anr-marker-slide 900ms cubic-bezier(0.22, 1, 0.36, 1) var(--anr-delay, 0ms) both;
 }
 
+@keyframes hilo-line-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+.hilo-line-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: hilo-line-draw 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anr-grow,
   .anr-fade,
-  .anr-marker {
+  .anr-marker,
+  .hilo-line-draw {
     animation: none;
   }
 }

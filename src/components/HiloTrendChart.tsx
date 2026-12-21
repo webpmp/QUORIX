@@ -19,6 +19,8 @@ interface HiloTrendChartProps {
   capOutliers?: boolean;
   alwaysShowZeroLine?: boolean;
   height?: number;
+  bare?: boolean;
+  animateOnMount?: boolean;
 }
 
 function buildGapPaths(
@@ -54,6 +56,8 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
   capOutliers = false,
   alwaysShowZeroLine = false,
   height = 220,
+  bare = false,
+  animateOnMount = false,
 }) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
@@ -129,57 +133,14 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
     setHoverIdx(idx);
   };
 
-  return (
-    <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div>
-          <span className="font-bold text-zinc-200 tracking-wider uppercase">{title}</span>
-          {helpText && (
-            <span className="ml-1.5 inline-flex items-center align-middle">
-              <InfoTooltipIcon content={helpText} title={title} />
-            </span>
-          )}
-          {subtitle && <p className="text-xs text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          {hoverIdx !== null && dates[hoverIdx] ? (
-            <span className="text-zinc-300 font-semibold">
-              {dates[hoverIdx]}:{' '}
-              {series.map((s, i) => {
-                const v = s.values[hoverIdx];
-                const formatted =
-                  v === null || !Number.isFinite(v)
-                    ? 'GAP'
-                    : capOutliers
-                    ? v.toFixed(2)
-                    : Math.round(v).toString();
-                return (
-                  <span key={s.label} style={{ color: s.color }} className="ml-2">
-                    {s.label}={formatted}
-                    {capOutliers && v !== null && v > maxVal ? ' (capped)' : ''}
-                    {i < series.length - 1 ? '' : ''}
-                  </span>
-                );
-              })}
-            </span>
-          ) : (
-            series.map((s) => (
-              <span key={s.label} className="inline-flex items-center gap-1.5 text-zinc-300">
-                <span className="inline-block w-3 h-0.5" style={{ backgroundColor: s.color }} />
-                {s.label}
-              </span>
-            ))
-          )}
-        </div>
-      </div>
-
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-[220px] bg-black border border-[#2e2e2e] rounded cursor-crosshair"
-        preserveAspectRatio="none"
-        onMouseMove={handleMouseMove}
-        onMouseLeave={() => setHoverIdx(null)}
-      >
+  const svg = (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full h-[220px] bg-black border border-[#2e2e2e] rounded cursor-crosshair"
+      preserveAspectRatio="none"
+      onMouseMove={handleMouseMove}
+      onMouseLeave={() => setHoverIdx(null)}
+    >
         {/* Grid lines */}
         <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="#2e2e2e" strokeWidth="1" />
         <line x1={padL} y1={midY} x2={width - padR} y2={midY} stroke="#1f1f23" strokeWidth="1" />
@@ -222,13 +183,15 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
         {series.map((s) =>
           buildGapPaths(s.values, toX, toY).map((d, idx) => (
             <path
-              key={`${s.label}-${idx}`}
+              key={`${s.label}-${idx}${animateOnMount ? `-${dates[0] ?? ''}-${dates[dates.length - 1] ?? ''}` : ''}`}
               d={d}
               fill="none"
               stroke={s.color}
               strokeOpacity={s.opacity ?? 1}
               strokeWidth={s.strokeWidth ?? (s.dashed ? 1.5 : 1.75)}
               strokeDasharray={s.dashed ? '4 3' : undefined}
+              pathLength={animateOnMount && !s.dashed ? 1 : undefined}
+              className={animateOnMount && !s.dashed ? 'hilo-line-draw' : undefined}
             />
           ))
         )}
@@ -278,6 +241,63 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
           </text>
         ))}
       </svg>
+  );
+
+  const hoverReadout =
+    hoverIdx !== null && dates[hoverIdx] ? (
+      <span className="text-zinc-300 font-semibold">
+        {dates[hoverIdx]}:{' '}
+        {series.map((s) => {
+          const v = s.values[hoverIdx];
+          const formatted =
+            v === null || !Number.isFinite(v)
+              ? 'GAP'
+              : capOutliers
+              ? v.toFixed(2)
+              : Math.round(v).toString();
+          return (
+            <span key={s.label} style={{ color: s.color }} className="ml-2">
+              {s.label}={formatted}
+              {capOutliers && v !== null && v > maxVal ? ' (capped)' : ''}
+            </span>
+          );
+        })}
+      </span>
+    ) : null;
+
+  if (bare) {
+    return (
+      <div className="space-y-1.5">
+        <div className="flex justify-end min-h-[16px] text-xs">{hoverReadout}</div>
+        {svg}
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div>
+          <span className="font-bold text-zinc-200 tracking-wider uppercase">{title}</span>
+          {helpText && (
+            <span className="ml-1.5 inline-flex items-center align-middle">
+              <InfoTooltipIcon content={helpText} title={title} />
+            </span>
+          )}
+          {subtitle && <p className="text-xs text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {hoverReadout ??
+            series.map((s) => (
+              <span key={s.label} className="inline-flex items-center gap-1.5 text-zinc-300">
+                <span className="inline-block w-3 h-0.5" style={{ backgroundColor: s.color }} />
+                {s.label}
+              </span>
+            ))}
+        </div>
+      </div>
+
+      {svg}
     </div>
   );
 };

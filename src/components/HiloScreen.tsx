@@ -164,10 +164,12 @@ export default function HiloScreen({
   }, [activeTab, selectedSector, sectorPeriod]);
 
   useEffect(() => {
-    if (activeTab !== 'trending') return;
+    const targetPeriod = activeTab === 'overview' ? '3M' : activeTab === 'trending' ? period : null;
+    if (!targetPeriod) return;
+    if (activeTab === 'overview' && historyData?.period === '3M') return;
     let cancelled = false;
     setHistoryLoading(true);
-    fetch(`/api/hilo/history?period=${period}`)
+    fetch(`/api/hilo/history?period=${targetPeriod}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -187,7 +189,7 @@ export default function HiloScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, period]);
+  }, [activeTab, period, historyData?.period]);
 
   useEffect(() => {
     if (activeTab !== 'sectors') return;
@@ -348,10 +350,12 @@ export default function HiloScreen({
   }, [activeTab, selectedSector, sectorPeriod]);
 
   useEffect(() => {
-    if (activeTab !== 'trending') return;
+    const targetPeriod = activeTab === 'overview' ? '3M' : activeTab === 'trending' ? period : null;
+    if (!targetPeriod) return;
+    if (activeTab === 'overview' && historyData?.period === '3M') return;
     let cancelled = false;
     setHistoryLoading(true);
-    fetch(`/api/hilo/history?period=${period}`)
+    fetch(`/api/hilo/history?period=${targetPeriod}`)
       .then((r) => r.json())
       .then((data) => {
         if (cancelled) return;
@@ -371,7 +375,7 @@ export default function HiloScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeTab, period]);
+  }, [activeTab, period, historyData?.period]);
 
   useEffect(() => {
     if (activeTab !== 'sectors') return;
@@ -612,113 +616,171 @@ export default function HiloScreen({
                       <p className="text-xs text-zinc-300 max-w-2xl leading-relaxed">{takeaway.supportingSentence}</p>
                     )}
                   </div>
-                  {takeaway.ruleId !== '1' &&
-                    takeaway.ruleId !== '2' &&
-                    takeaway.ruleId !== '3' &&
-                    summary.intraday &&
-                    summary.closing && (() => {
-                      const maxCount = Math.max(
-                        1,
-                        summary.intraday.newHighs,
-                        summary.intraday.newLows,
-                        summary.closing.newHighs,
-                        summary.closing.newLows
-                      );
-                      const renderBarRow = (label: string, count: number, colorClass: string) => (
-                        <div className="flex items-center gap-3 text-xs">
-                          <span className="w-20 text-zinc-400 shrink-0">{label}</span>
-                          <div className="flex-1 h-2 bg-zinc-900 rounded overflow-hidden">
-                            <div
-                              className={`h-full ${colorClass}`}
-                              style={{ width: `${Math.max(2, (count / maxCount) * 100)}%` }}
-                            />
-                          </div>
-                          <span className="w-12 text-right font-semibold text-zinc-200 tabular-nums">
-                            {count.toLocaleString()}
-                          </span>
-                        </div>
-                      );
-                      return (
-                        <div className="pt-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-                          <div className="space-y-2.5">
-                            <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2 mb-3">INTRADAY</div>
-                            {renderBarRow('New Highs', summary.intraday.newHighs, 'bg-[#00ff00]')}
-                            {renderBarRow('New Lows', summary.intraday.newLows, 'bg-[#ff4444]')}
-                          </div>
-                          <div className="space-y-2.5">
-                            <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2 mb-3">CLOSING</div>
-                            {renderBarRow('New Highs', summary.closing.newHighs, 'bg-[#00ff00]')}
-                            {renderBarRow('New Lows', summary.closing.newLows, 'bg-[#ff4444]')}
-                          </div>
-                        </div>
-                      );
-                    })()}
                 </div>
               );
             })()}
 
-            {/* Intraday vs Closing Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
-                <div className="text-xs font-bold text-zinc-200 tracking-wider">INTRADAY 52-WEEK RECORDS</div>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NEW HIGHS</div>
-                    <div className="text-lg font-bold text-[#00ff00]">{summary.intraday.newHighs}</div>
+            {/* 1. INTRADAY VS CLOSING */}
+            {(() => {
+              const maxCount = Math.max(
+                summary.intraday.newHighs,
+                summary.intraday.newLows,
+                summary.closing.newHighs,
+                summary.closing.newLows
+              );
+              const barPct = (count: number) => (maxCount > 0 ? (count / maxCount) * 100 : 0);
+              const renderColumn = (
+                heading: string,
+                metrics: HiloBreadthMetrics,
+                baseDelayMs: number
+              ) => (
+                <div className="space-y-2.5">
+                  <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2">
+                    {heading}
                   </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NEW LOWS</div>
-                    <div className="text-lg font-bold text-[#ff4444]">{summary.intraday.newLows}</div>
-                  </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NET NEW HIGHS</div>
-                    <div className={`text-base font-bold ${summary.intraday.netNewHighs >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
-                      {summary.intraday.netNewHighs}
+                  <div className="space-y-2 text-xs">
+                    <div className="flex items-center gap-3">
+                      <span className="w-20 text-zinc-400 shrink-0">New Highs</span>
+                      <div className="flex-1 h-2 bg-zinc-900 rounded overflow-hidden">
+                        <div
+                          className="h-full bg-[#38bdf8] anr-grow"
+                          style={{
+                            width: `${barPct(metrics.newHighs)}%`,
+                            ['--anr-delay' as string]: `${baseDelayMs}ms`,
+                          }}
+                        />
+                      </div>
+                      <span className="w-12 text-right font-semibold text-zinc-200 tabular-nums">
+                        {metrics.newHighs.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="w-20 text-zinc-400 shrink-0">New Lows</span>
+                      <div className="flex-1 h-2 bg-zinc-900 rounded overflow-hidden">
+                        <div
+                          className="h-full bg-zinc-500 anr-grow"
+                          style={{
+                            width: `${barPct(metrics.newLows)}%`,
+                            ['--anr-delay' as string]: `${baseDelayMs + 80}ms`,
+                          }}
+                        />
+                      </div>
+                      <span className="w-12 text-right font-semibold text-zinc-200 tabular-nums">
+                        {metrics.newLows.toLocaleString()}
+                      </span>
                     </div>
                   </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">HIGH / LOW RATIO</div>
-                    <div className="text-base font-bold text-zinc-200">{fmtRatio(summary.intraday.highLowRatio)}</div>
+                  <div className="pt-1 flex flex-wrap items-center justify-between gap-2 text-xs border-t border-[#2e2e2e]">
+                    <span className="text-zinc-400">
+                      NET{' '}
+                      <span className="font-semibold text-zinc-200 tabular-nums">
+                        {metrics.netNewHighs.toLocaleString()}
+                      </span>
+                    </span>
+                    <span className="text-zinc-400">
+                      H/L RATIO{' '}
+                      <span className="font-semibold text-zinc-200 tabular-nums">
+                        {fmtRatio(metrics.highLowRatio)}
+                      </span>
+                    </span>
                   </div>
                 </div>
-              </div>
+              );
 
-              <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
-                <div className="text-xs font-bold text-zinc-200 tracking-wider">CLOSING 52-WEEK RECORDS</div>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NEW HIGHS</div>
-                    <div className="text-lg font-bold text-[#00ff00]">{summary.closing.newHighs}</div>
+              return (
+                <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
+                  <div className="text-xs font-bold text-zinc-200 tracking-wider uppercase">
+                    INTRADAY VS CLOSING
                   </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NEW LOWS</div>
-                    <div className="text-lg font-bold text-[#ff4444]">{summary.closing.newLows}</div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {renderColumn('INTRADAY', summary.intraday, 0)}
+                    {renderColumn('CLOSING', summary.closing, 160)}
                   </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">NET NEW HIGHS</div>
-                    <div className={`text-base font-bold ${summary.closing.netNewHighs >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]'}`}>
-                      {summary.closing.netNewHighs}
+                </div>
+              );
+            })()}
+
+            {/* 2. 3M CLOSING NET NEW HIGHS */}
+            <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-200 tracking-wider uppercase">
+                  <span>3M CLOSING NET NEW HIGHS</span>
+                  <InfoTooltipIcon
+                    title="3M Closing Net New Highs"
+                    content="Closing net new highs per trading session over the last three months. Below zero means more new lows than new highs."
+                  />
+                </div>
+              </div>
+              {historyLoading ? (
+                <Skeleton className="h-[180px] w-full" />
+              ) : historyError || !historyData || !Array.isArray(historyData.series) || historyData.series.length === 0 ? (
+                <div className="p-3 bg-black border border-[#2e2e2e] rounded text-xs text-zinc-400">
+                  {historyError || 'No 3-month closing net history available.'}
+                </div>
+              ) : (
+                <HiloTrendChart
+                  title="3M CLOSING NET NEW HIGHS"
+                  dates={historyData.series.map((d) => d.date)}
+                  series={[
+                    {
+                      label: 'Closing Net New Highs',
+                      color: '#38bdf8',
+                      values: historyData.series.map((d) => d.closingNetNewHighs),
+                    },
+                  ]}
+                  alwaysShowZeroLine
+                  height={180}
+                  bare
+                  animateOnMount
+                />
+              )}
+            </div>
+
+            {/* 3. APPROACHING 52-WEEK (WITHIN 3%) */}
+            {(() => {
+              const total = summary.approachingHighCount + summary.approachingLowCount;
+              const highPct = total > 0 ? (summary.approachingHighCount / total) * 100 : 0;
+              const lowPct = total > 0 ? (summary.approachingLowCount / total) * 100 : 0;
+              return (
+                <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-2.5 text-xs">
+                  <div className="text-xs font-bold text-zinc-200 tracking-wider uppercase">
+                    APPROACHING 52-WEEK (WITHIN 3%)
+                  </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-zinc-400">
+                        Near High{' '}
+                        <span className="font-semibold text-zinc-200 tabular-nums">
+                          {summary.approachingHighCount.toLocaleString()}
+                        </span>
+                      </span>
+                      <span className="text-zinc-400">
+                        <span className="font-semibold text-zinc-200 tabular-nums">
+                          {summary.approachingLowCount.toLocaleString()}
+                        </span>{' '}
+                        Near Low
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-zinc-900 rounded overflow-hidden flex">
+                      <div
+                        className="h-full bg-[#38bdf8] anr-grow"
+                        style={{
+                          width: `${highPct}%`,
+                          ['--anr-delay' as string]: '120ms',
+                        }}
+                      />
+                      <div
+                        className="h-full bg-zinc-500 anr-grow"
+                        style={{
+                          width: `${lowPct}%`,
+                          ['--anr-delay' as string]: '200ms',
+                        }}
+                      />
                     </div>
                   </div>
-                  <div className="p-2.5 bg-black border border-[#2e2e2e] rounded">
-                    <div className="text-zinc-400">HIGH / LOW RATIO</div>
-                    <div className="text-base font-bold text-zinc-200">{fmtRatio(summary.closing.highLowRatio)}</div>
-                  </div>
                 </div>
-              </div>
-            </div>
-
-            {/* Approaching 52W */}
-            <div className="p-4 border border-[#3a3a3a] bg-[#0a0a0a] rounded grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="flex items-center justify-between p-2.5 bg-black border border-[#2e2e2e] rounded">
-                <span className="text-zinc-400">APPROACHING 52W HIGH (WITHIN 3%)</span>
-                <span className="text-base font-bold text-[#00ff00]">{summary.approachingHighCount}</span>
-              </div>
-              <div className="flex items-center justify-between p-2.5 bg-black border border-[#2e2e2e] rounded">
-                <span className="text-zinc-400">APPROACHING 52W LOW (WITHIN 3%)</span>
-                <span className="text-base font-bold text-[#ff4444]">{summary.approachingLowCount}</span>
-              </div>
-            </div>
+              );
+            })()}
 
             {survivorshipNote && (
               <div className="text-xs text-zinc-400 px-1">
