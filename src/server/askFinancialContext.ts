@@ -210,7 +210,7 @@ export function buildHiloBreadthContextBlock(
   const lines: string[] = [
     '[HILO MARKET BREADTH CONTEXT]',
     `Latest available session (as-of date): ${latestRec.date}`,
-    `Overview Headline (breadth label: ${takeaway.sentiment ?? 'NEUTRAL'}): ${takeaway.headline}${takeaway.supportingSentence ? ` — ${takeaway.supportingSentence}` : ''}`,
+    `Overview Headline (breadth label: ${takeaway.displayLabel}): ${takeaway.headline}${takeaway.supportingSentence ? ` — ${takeaway.supportingSentence}` : ''}`,
     `Universe: ${latestRec.evaluatedCount} evaluated / ${latestRec.eligibleCount} eligible US common stocks (Coverage: ${(latestRec.coverage * 100).toFixed(2)}%, Complete: ${latestRec.isComplete}, Mature: ${latestRec.isMature}, Filter v${latestRec.filterRuleVersion})`,
     `Intraday (session high/low broke prior 251-session range; NOT real-time): New Highs=${latestRec.intraday.newHighs}, New Lows=${latestRec.intraday.newLows}, Net New Highs=${latestRec.intraday.netNewHighs}, H/L Ratio=${latestRec.intraday.highLowRatio !== null ? latestRec.intraday.highLowRatio.toFixed(2) : 'N/A (0 lows)'}`,
     `Closing: New Highs=${latestRec.closing.newHighs}, New Lows=${latestRec.closing.newLows}, Net New Highs=${latestRec.closing.netNewHighs}, H/L Ratio=${latestRec.closing.highLowRatio !== null ? latestRec.closing.highLowRatio.toFixed(2) : 'N/A (0 lows)'}`,

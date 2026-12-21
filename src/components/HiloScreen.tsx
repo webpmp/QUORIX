@@ -496,11 +496,15 @@ export default function HiloScreen({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#050505] text-zinc-200 font-mono text-xs select-none overflow-hidden">
       <StickyScreenHeader>
-        <div className="shrink-0 border-b border-zinc-800 pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
-          <span className="text-white text-base font-bold uppercase tracking-wider">
+        {/* Row 1: The title "MARKET HIGHS & LOWS" on its own */}
+        <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
+          <h1 className="text-white text-base font-bold uppercase tracking-wider block">
             MARKET HIGHS &amp; LOWS
-          </span>
+          </h1>
+        </div>
 
+        {/* Row 2: Tab group */}
+        <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
           <div
             role="tablist"
             aria-label="HILO views"
@@ -591,25 +595,16 @@ export default function HiloScreen({
                       <span className="text-sm md:text-base font-bold text-[#38bdf8] tracking-wider uppercase">
                         MARKET TAKEAWAY
                       </span>
-                      <span className="text-zinc-400 font-medium">
-                        {formatHiloSessionDate(summary.asOfDate)}
+                      <span
+                        className="text-sm md:text-base font-normal text-zinc-400"
+                        title="Latest completed trading session"
+                      >
+                        {formatHiloSessionDate(summary.date)}
                       </span>
                     </div>
-                    {takeaway.sentiment && (
-                      <span
-                        className={`text-lg md:text-xl font-bold tracking-wider uppercase ${
-                          takeaway.sentiment === 'BULLISH'
-                            ? 'text-[#22c55e]'
-                            : takeaway.sentiment === 'BEARISH'
-                              ? 'text-[#ef4444]'
-                              : takeaway.sentiment === 'MIXED'
-                                ? 'text-[#f59e0b]'
-                                : 'text-zinc-400'
-                        }`}
-                      >
-                        {takeaway.sentiment}
-                      </span>
-                    )}
+                    <span className="text-lg md:text-xl font-bold tracking-wider uppercase text-[#38bdf8]">
+                      {takeaway.displayLabel}
+                    </span>
                   </div>
                   <div className="space-y-2">
                     <p className="text-lg font-semibold text-zinc-100 leading-snug">{takeaway.headline}</p>
