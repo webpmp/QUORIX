@@ -20,7 +20,7 @@ interface YTNamespace {
       events?: {
         onReady?: (event: { target: YTPlayerInstance }) => void;
         onStateChange?: (event: { data: number }) => void;
-        onError?: () => void;
+        onError?: (event: { data: number }) => void;
       };
     }
   ) => YTPlayerInstance;
@@ -91,6 +91,63 @@ interface QuorixTvHeroPlayerProps {
   onAssetPanelVisibilityChange?: (visible: boolean) => void;
 }
 
+export type YouTubePlaybackErrorKind =
+  | 'embed_disabled'
+  | 'not_found'
+  | 'temporary'
+  | 'api_load_failed';
+
+export interface YouTubePlaybackErrorInfo {
+  kind: YouTubePlaybackErrorKind;
+  confirmedUnavailable: boolean;
+  label: string;
+}
+
+const confirmedUnavailableVideoIds = new Map<string, YouTubePlaybackErrorInfo>();
+
+export function classifyYouTubeError(code: number | null | undefined): YouTubePlaybackErrorInfo {
+  if (code === 100) {
+    return {
+      kind: 'not_found',
+      confirmedUnavailable: true,
+      label: 'SIGNAL UNAVAILABLE',
+    };
+  }
+  if (code === 101 || code === 150) {
+    return {
+      kind: 'embed_disabled',
+      confirmedUnavailable: true,
+      label: 'EMBED RESTRICTED',
+    };
+  }
+  return {
+    kind: 'temporary',
+    confirmedUnavailable: false,
+    label: 'PLAYBACK INTERRUPTED',
+  };
+}
+
+export function getConfirmedUnavailableError(videoId: string): YouTubePlaybackErrorInfo | null {
+  return confirmedUnavailableVideoIds.get(videoId) ?? null;
+}
+
+export function isVideoConfirmedUnavailable(videoId: string): boolean {
+  return confirmedUnavailableVideoIds.has(videoId);
+}
+
+export function markVideoConfirmedUnavailable(
+  videoId: string,
+  info: YouTubePlaybackErrorInfo
+): void {
+  if (info.confirmedUnavailable) {
+    confirmedUnavailableVideoIds.set(videoId, info);
+  }
+}
+
+export function clearConfirmedUnavailableVideos(): void {
+  confirmedUnavailableVideoIds.clear();
+}
+
 const ASSET_PANEL_PREF_KEY = 'quorix_tv_asset_panel_open';
 
 export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
@@ -127,7 +184,8 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const [introFadingOut, setIntroFadingOut] = useState<boolean>(false);
   const [blackHoldActive, setBlackHoldActive] = useState<boolean>(false);
   const [youtubeReady, setYoutubeReady] = useState<boolean>(false);
-  const [youtubeError, setYoutubeError] = useState<boolean>(false);
+  const [youtubeErrorInfo, setYoutubeErrorInfo] = useState<YouTubePlaybackErrorInfo | null>(null);
+  const youtubeError = youtubeErrorInfo !== null;
   const [hasStartedPlayingOnce, setHasStartedPlayingOnce] = useState<boolean>(false);
   const [activeMentionSymbol, setActiveMentionSymbol] = useState<string | null>(null);
   const fadeOutTimerRef = useRef<number | null>(null);
@@ -410,7 +468,12 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     setIntroFadingOut(false);
     setBlackHoldActive(false);
     setYoutubeReady(false);
-    setYoutubeError(false);
+    const cachedError = getConfirmedUnavailableError(video.videoId);
+    setYoutubeErrorInfo(cachedError);
+    if (cachedError && !hasAdvancedRef.current) {
+      hasAdvancedRef.current = true;
+      onVideoErrorRef.current?.();
+    }
     setHasStartedPlayingOnce(false);
     setLayoutSettled(() => {
       try {
@@ -533,10 +596,14 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
                 onVideoEndedRef.current?.();
               }
             },
-            onError: () => {
+            onError: (event) => {
               if (!cancelled && !hasAdvancedRef.current) {
                 hasAdvancedRef.current = true;
-                setYoutubeError(true);
+                const info = classifyYouTubeError(event?.data);
+                if (info.confirmedUnavailable) {
+                  markVideoConfirmedUnavailable(video.videoId, info);
+                }
+                setYoutubeErrorInfo(info);
                 onVideoErrorRef.current?.();
               }
             },
@@ -545,7 +612,11 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setYoutubeError(true);
+          setYoutubeErrorInfo({
+            kind: 'api_load_failed',
+            confirmedUnavailable: false,
+            label: 'PLAYER UNAVAILABLE',
+          });
         }
       });
 
@@ -855,17 +926,28 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
           />
         )}
 
-        {/* Graceful unavailable fallback */}
-        {youtubeError && !introActive && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black p-4 text-center space-y-2">
-            <p className="text-xs font-mono text-zinc-300">
-              This video is unavailable for embedded playback.
-            </p>
+        {/* Minimal CRT-styled playback fallback */}
+        {youtubeErrorInfo && !introActive && (
+          <div
+            role="status"
+            aria-label={youtubeErrorInfo.label}
+            className="absolute inset-0 flex flex-col items-center justify-center bg-[#050608] border border-[#1f2937] p-4 text-center gap-2.5"
+            style={{
+              backgroundImage:
+                'repeating-linear-gradient(0deg, rgba(255,255,255,0.025) 0px, rgba(255,255,255,0.025) 1px, transparent 1px, transparent 3px)',
+            }}
+          >
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded border border-[#38bdf8]/30 bg-black/70">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#38bdf8]/80" aria-hidden="true" />
+              <span className="text-xs font-mono uppercase tracking-[0.14em] text-zinc-200">
+                {youtubeErrorInfo.label}
+              </span>
+            </div>
             <a
               href={video.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-mono text-[#38bdf8] hover:text-[#7dd3fc] transition-colors"
+              className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] transition-colors"
             >
               <span>WATCH ON YOUTUBE</span>
               <ExternalLink size={12} />

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { getNetworkGeometricPalette } from './QuorixTvAssetPanel';
 import { Check } from 'lucide-react';
 import { QuorixTvBroadcasterSection, QuorixTvVideo } from './quorixTvTypes';
@@ -22,9 +22,6 @@ interface QuorixTvGuideProps {
   loading?: boolean;
   error?: string | null;
 }
-
-const TIMELINE_HOURS = 3.5;
-const SLOT_MINUTES = 30;
 
 function formatTimeLabel(ms: number): string {
   const d = new Date(ms);
@@ -77,6 +74,43 @@ export function computeSelectedChannelScrollTop(params: {
   return Math.max(0, currentScrollTop + (rowTop - containerTop) - headerHeight);
 }
 
+export function computeHorizontalCardScrollLeft(params: {
+  currentScrollLeft: number;
+  rowLeft: number;
+  rowRight: number;
+  rowWidth: number;
+  cardLeft: number;
+  cardRight: number;
+  nextCardRight?: number | null;
+  leftMargin?: number;
+  rightMargin?: number;
+}): number | null {
+  const {
+    currentScrollLeft,
+    rowLeft,
+    rowRight,
+    rowWidth,
+    cardLeft,
+    cardRight,
+    nextCardRight = null,
+    leftMargin = 8,
+    rightMargin = 8,
+  } = params;
+  const combinedLeft = cardLeft;
+  const combinedRight = nextCardRight !== null ? Math.max(cardRight, nextCardRight) : cardRight;
+
+  if (combinedLeft < rowLeft - 1) {
+    return Math.max(0, currentScrollLeft + (combinedLeft - rowLeft) - leftMargin);
+  }
+  if (combinedRight > rowRight - rightMargin + 1) {
+    if (combinedRight - combinedLeft <= rowWidth - leftMargin - rightMargin) {
+      return Math.max(0, currentScrollLeft + (combinedRight - (rowRight - rightMargin)));
+    }
+    return Math.max(0, currentScrollLeft + (combinedLeft - rowLeft) - leftMargin);
+  }
+  return null;
+}
+
 export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   channels,
   selectedChannelId,
@@ -123,18 +157,12 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     return () => window.clearInterval(timer);
   }, []);
 
-  const windowStartMs = useMemo(() => {
-    const slotMs = SLOT_MINUTES * 60_000;
-    return Math.floor(nowMs / slotMs) * slotMs;
-  }, [nowMs]);
-
-  const windowEndMs = windowStartMs + TIMELINE_HOURS * 60 * 60_000;
-
   useEffect(() => {
-    if (!playingVideoId || prevScrolledVideoIdRef.current === playingVideoId) return;
+    const targetVideoId = playingVideoId || selectedVideoId || null;
+    if (!targetVideoId || prevScrolledVideoIdRef.current === targetVideoId) return;
 
     const currentChannelId =
-      channels.find((c) => c.videos.some((v) => v.videoId === playingVideoId))?.id ??
+      channels.find((c) => c.videos.some((v) => v.videoId === targetVideoId))?.id ??
       playingBroadcasterId ??
       selectedChannelId;
     if (!currentChannelId) return;
@@ -142,8 +170,6 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     const container = scrollContainerRef.current;
     const currentRow = rowRefs.current.get(currentChannelId);
     if (!container || !currentRow) return;
-
-    prevScrolledVideoIdRef.current = playingVideoId;
 
     const upNextChannelId = upNextVideoId
       ? channels.find((c) => c.videos.some((v) => v.videoId === upNextVideoId))?.id ?? null
@@ -209,33 +235,23 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     }
 
     const rowScrollContainer = rowScrollRefs.current.get(currentChannelId);
-    const playingCard = cardRefs.current.get(playingVideoId);
-    if (rowScrollContainer && playingCard) {
+    const targetCard = cardRefs.current.get(targetVideoId);
+    if (rowScrollContainer && targetCard) {
+      prevScrolledVideoIdRef.current = targetVideoId;
       const rowRect = rowScrollContainer.getBoundingClientRect();
-      const cardRect = playingCard.getBoundingClientRect();
-      const nextCard = playingCard.nextElementSibling as HTMLElement | null;
+      const cardRect = targetCard.getBoundingClientRect();
+      const nextCard = targetCard.nextElementSibling as HTMLElement | null;
       const nextRect = nextCard?.getBoundingClientRect() ?? null;
-      const leftMargin = 8;
-      const rightMargin = 8;
-      const combinedLeft = cardRect.left;
-      const combinedRight = nextRect ? Math.max(cardRect.right, nextRect.right) : cardRect.right;
 
-      let targetLeft: number | null = null;
-      if (combinedLeft < rowRect.left - 1) {
-        targetLeft = Math.max(0, rowScrollContainer.scrollLeft + (combinedLeft - rowRect.left) - leftMargin);
-      } else if (combinedRight > rowRect.right - rightMargin + 1) {
-        if (combinedRight - combinedLeft <= rowRect.width - leftMargin - rightMargin) {
-          targetLeft = Math.max(
-            0,
-            rowScrollContainer.scrollLeft + (combinedRight - (rowRect.right - rightMargin))
-          );
-        } else {
-          targetLeft = Math.max(
-            0,
-            rowScrollContainer.scrollLeft + (combinedLeft - rowRect.left) - leftMargin
-          );
-        }
-      }
+      const targetLeft = computeHorizontalCardScrollLeft({
+        currentScrollLeft: rowScrollContainer.scrollLeft,
+        rowLeft: rowRect.left,
+        rowRight: rowRect.right,
+        rowWidth: rowRect.width,
+        cardLeft: cardRect.left,
+        cardRight: cardRect.right,
+        nextCardRight: nextRect?.right ?? null,
+      });
       if (targetLeft !== null && Math.abs(targetLeft - rowScrollContainer.scrollLeft) >= 1) {
         const prefersReducedMotion =
           typeof window !== 'undefined' &&
@@ -249,7 +265,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [playingVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
+  }, [playingVideoId, selectedVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
   useEffect(() => {
     if (
@@ -485,14 +501,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                 nowMs,
               });
 
-              const visibleBlocks = projectedBlocks.filter(
-                (block) =>
-                  block.isIndeterminate ||
-                  (block.startMs !== null &&
-                    block.endMs !== null &&
-                    block.endMs > windowStartMs &&
-                    block.startMs < windowEndMs)
-              );
+              const visibleBlocks = projectedBlocks;
 
               return (
                 <div

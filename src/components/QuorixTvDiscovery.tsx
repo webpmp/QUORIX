@@ -17,6 +17,7 @@ interface QuorixTvDiscoveryProps {
   seenVideoIds?: Set<string>;
   newVideoIds?: Set<string>;
   pageSize?: number;
+  isActive?: boolean;
   onSelectVideo: (video: QuorixTvVideo) => void;
   onRetry: () => void;
 }
@@ -32,6 +33,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   seenVideoIds,
   newVideoIds,
   pageSize,
+  isActive = true,
   onSelectVideo,
   onRetry,
 }) => {
@@ -138,14 +140,14 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
   };
 
   useEffect(() => {
-    if (!selectedVideoId) return;
+    if (!isActive || !selectedVideoId) return;
     return runSmoothScroll(selectedVideoId, false);
-  }, [selectedVideoId]);
+  }, [isActive, selectedVideoId]);
 
   useEffect(() => {
-    if (!playingVideoId) return;
+    if (!isActive || !playingVideoId) return;
     return runSmoothScroll(playingVideoId, false);
-  }, [playingVideoId, channel?.id]);
+  }, [isActive, playingVideoId, channel?.id]);
 
   if (loading && (!channel || channel.videos.length === 0)) {
     const skeletonCount = pageSize || 8;

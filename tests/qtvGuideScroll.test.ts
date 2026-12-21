@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  computeHorizontalCardScrollLeft,
   computeSelectedChannelScrollTop,
   shouldScrollSelectedChannel,
 } from '../src/components/QuorixTvGuide';
@@ -51,4 +52,40 @@ test('Explicit PREVIOUS/NEXT channel navigation triggers scrolling to the newly 
     playingVideoId: 'vid-1',
   });
   assert.equal(shouldScroll, true);
+});
+
+test('computeHorizontalCardScrollLeft scrolls right when selected card is past the horizontal viewport', () => {
+  const targetLeft = computeHorizontalCardScrollLeft({
+    currentScrollLeft: 0,
+    rowLeft: 80,
+    rowRight: 680,
+    rowWidth: 600,
+    cardLeft: 1200,
+    cardRight: 1400,
+  });
+  assert.equal(targetLeft, 728);
+});
+
+test('computeHorizontalCardScrollLeft scrolls left when selected card is before the horizontal viewport', () => {
+  const targetLeft = computeHorizontalCardScrollLeft({
+    currentScrollLeft: 800,
+    rowLeft: 80,
+    rowRight: 680,
+    rowWidth: 600,
+    cardLeft: -120,
+    cardRight: 80,
+  });
+  assert.equal(targetLeft, 592);
+});
+
+test('computeHorizontalCardScrollLeft returns null when selected card is already visible', () => {
+  const targetLeft = computeHorizontalCardScrollLeft({
+    currentScrollLeft: 0,
+    rowLeft: 80,
+    rowRight: 680,
+    rowWidth: 600,
+    cardLeft: 120,
+    cardRight: 320,
+  });
+  assert.equal(targetLeft, null);
 });

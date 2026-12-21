@@ -3968,7 +3968,8 @@ export default function Workspace({
                     watchedVideoIds={watchedTvVideoIds}
                     seenVideoIds={seenTvVideoIds}
                     newVideoIds={newTvVideoIds}
-                    pageSize={isFilteredMode ? undefined : tvCols * 5}
+                    pageSize={undefined}
+                    isActive={qtvViewMode !== 'GUIDE'}
                     onSelectVideo={(video) => {
                       handleManualSelectTvVideo(video);
                       const chIdx = eligibleTvBroadcasters.findIndex(
