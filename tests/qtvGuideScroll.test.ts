@@ -89,3 +89,45 @@ test('computeHorizontalCardScrollLeft returns null when selected card is already
   });
   assert.equal(targetLeft, null);
 });
+
+test('EPG does not scroll while player expansion animation is still in progress', () => {
+  const shouldScroll = shouldScrollSelectedChannel({
+    prevSelectedChannelId: undefined,
+    selectedChannelId: 'cnbc',
+    selectedVideoId: 'vid-1',
+    playingVideoId: 'vid-1',
+    autoScrollReady: false,
+  });
+  assert.equal(shouldScroll, false);
+});
+
+test('EPG scrolls once after player expansion completes and protects subsequent manual scroll', () => {
+  const afterExpansion = shouldScrollSelectedChannel({
+    prevSelectedChannelId: undefined,
+    selectedChannelId: 'cnbc',
+    selectedVideoId: 'vid-1',
+    playingVideoId: 'vid-1',
+    autoScrollReady: true,
+  });
+  assert.equal(afterExpansion, true);
+
+  const afterManualScroll = shouldScrollSelectedChannel({
+    prevSelectedChannelId: 'cnbc',
+    selectedChannelId: 'cnbc',
+    selectedVideoId: 'vid-1',
+    playingVideoId: 'vid-1',
+    autoScrollReady: true,
+  });
+  assert.equal(afterManualScroll, false);
+});
+
+test('Switching to GUIDE after expansion completes still reveals the selected video', () => {
+  const shouldScroll = shouldScrollSelectedChannel({
+    prevSelectedChannelId: undefined,
+    selectedChannelId: 'bloomberg-tech',
+    selectedVideoId: 'vid-2',
+    playingVideoId: 'vid-2',
+    autoScrollReady: true,
+  });
+  assert.equal(shouldScroll, true);
+});

@@ -14,6 +14,7 @@ interface QuorixTvGuideProps {
   watchedVideoIds?: Set<string>;
   playingBroadcasterId?: string | null;
   sidebarVisible?: boolean;
+  autoScrollReady?: boolean;
   currentTimeSeconds?: number;
   progressByVideoId?: QtvProgressMap;
   isFiltered?: boolean;
@@ -51,8 +52,18 @@ export function shouldScrollSelectedChannel(params: {
   selectedChannelId: string | null | undefined;
   selectedVideoId: string | null | undefined;
   playingVideoId: string | null | undefined;
+  autoScrollReady?: boolean;
 }): boolean {
-  const { prevSelectedChannelId, selectedChannelId, selectedVideoId, playingVideoId } = params;
+  const {
+    prevSelectedChannelId,
+    selectedChannelId,
+    selectedVideoId,
+    playingVideoId,
+    autoScrollReady = true,
+  } = params;
+  if (!autoScrollReady) {
+    return false;
+  }
   const isInitialMount = prevSelectedChannelId === undefined;
   if (
     (!isInitialMount && selectedVideoId && !playingVideoId) ||
@@ -120,6 +131,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   watchedVideoIds,
   playingBroadcasterId,
   sidebarVisible = true,
+  autoScrollReady = true,
   currentTimeSeconds = 0,
   progressByVideoId = {},
   isFiltered = false,
@@ -158,6 +170,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
   }, []);
 
   useEffect(() => {
+    if (!autoScrollReady) return;
     const targetVideoId = playingVideoId || selectedVideoId || null;
     if (!targetVideoId || prevScrolledVideoIdRef.current === targetVideoId) return;
 
@@ -196,12 +209,15 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       !upNextRect ||
       (upNextRect.top >= visibleTop - 1 && upNextRect.bottom <= visibleBottom + 1);
 
-    if (isCurrentVisible && isUpNextVisible) {
+    const isInitialVideoScroll = prevScrolledVideoIdRef.current === null;
+    if (!isInitialVideoScroll && isCurrentVisible && isUpNextVisible) {
       // No vertical scroll needed; still check horizontal scroll below.
     } else {
 
     let targetTop = container.scrollTop;
-    if (upNextRect) {
+    if (isInitialVideoScroll) {
+      targetTop = container.scrollTop + (currentRect.top - visibleTop);
+    } else if (upNextRect) {
       const combinedTop = Math.min(currentRect.top, upNextRect.top);
       const combinedBottom = Math.max(currentRect.bottom, upNextRect.bottom);
       if (combinedBottom - combinedTop <= visibleHeight) {
@@ -226,7 +242,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    if (!(isCurrentVisible && isUpNextVisible) && Math.abs(targetTop - container.scrollTop) >= 1) {
+    if ((isInitialVideoScroll || !(isCurrentVisible && isUpNextVisible)) && Math.abs(targetTop - container.scrollTop) >= 1) {
       container.scrollTo({
         top: targetTop,
         behavior: prefersReducedMotion ? 'auto' : 'smooth',
@@ -265,7 +281,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [playingVideoId, selectedVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
+  }, [autoScrollReady, playingVideoId, selectedVideoId, upNextVideoId, channels, playingBroadcasterId, selectedChannelId]);
 
   useEffect(() => {
     if (
@@ -274,6 +290,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
         selectedChannelId,
         selectedVideoId,
         playingVideoId,
+        autoScrollReady,
       })
     ) {
       return;
@@ -308,7 +325,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
     });
 
     return () => window.cancelAnimationFrame(rafId);
-  }, [playingVideoId, selectedChannelId, channels]);
+  }, [autoScrollReady, playingVideoId, selectedChannelId, channels]);
 
   const playingChannel =
     (playingVideoId
