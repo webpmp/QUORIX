@@ -455,11 +455,12 @@ test('InstitutionalActivityScreen renders SECTOR ROTATION as 5th tab immediately
   );
 
   const labels = [
-    '<span>INSTITUTIONAL HOLDINGS</span>',
-    '<span>ACCUMULATION SCREENER</span>',
-    '<span>INVESTOR PROFILES</span>',
-    '<span>POSITION CHANGES</span>',
-    '<span>SECTOR ROTATION</span>',
+    '<span>HOLDINGS</span>',
+    '<span>ACCUMULATION</span>',
+    '<span>INVESTORS</span>',
+    '<span>CHANGES</span>',
+    '<span>SECTOR</span>',
+    '<span>CONGRESS</span>',
   ];
   const indices = labels.map((label) => html.indexOf(label));
   for (let i = 0; i < labels.length; i++) {

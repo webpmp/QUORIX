@@ -1039,12 +1039,12 @@ export default function InstitutionalActivityScreen({
         <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none w-full">
           {(
             [
-              { id: 'HOLDINGS', label: 'INSTITUTIONAL HOLDINGS' },
-              { id: 'ACCUMULATION', label: 'ACCUMULATION SCREENER' },
-              { id: 'INVESTORS', label: 'INVESTOR PROFILES' },
-              { id: 'CHANGES', label: 'POSITION CHANGES' },
-              { id: 'SECTOR_ROTATION', label: 'SECTOR ROTATION' },
-              { id: 'CONGRESS', label: 'CONGRESS' },
+              { id: 'HOLDINGS', label: 'HOLDINGS', title: 'INSTITUTIONAL HOLDINGS' },
+              { id: 'ACCUMULATION', label: 'ACCUMULATION', title: 'ACCUMULATION SCREENER' },
+              { id: 'INVESTORS', label: 'INVESTORS', title: 'INVESTOR PROFILES' },
+              { id: 'CHANGES', label: 'CHANGES', title: 'POSITION CHANGES' },
+              { id: 'SECTOR_ROTATION', label: 'SECTOR', title: 'SECTOR ROTATION' },
+              { id: 'CONGRESS', label: 'CONGRESS', title: 'CONGRESS' },
             ] as const
           ).map((tab) => {
             const isActive = activeTab === tab.id;
@@ -1052,6 +1052,8 @@ export default function InstitutionalActivityScreen({
               <button
                 key={tab.id}
                 type="button"
+                title={tab.title}
+                aria-label={tab.title}
                 onClick={() => handleSetActiveTab(tab.id)}
                 className={`px-3 py-1.5 rounded text-xs font-extrabold uppercase tracking-wider border transition-colors shrink-0 inline-flex items-center justify-center cursor-pointer ${
                   isActive

@@ -170,7 +170,7 @@ test('InstitutionalActivityScreen defaults to HOLDINGS tab normally, and selects
   );
   // Default tab is HOLDINGS
   assert.ok(
-    defaultHtml.includes('INSTITUTIONAL HOLDINGS'),
+    defaultHtml.includes('<span>HOLDINGS</span>'),
     'Expected InstitutionalActivityScreen to show HOLDINGS tab content by default'
   );
 
