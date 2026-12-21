@@ -25,6 +25,31 @@ export interface ChartViewModel {
   showStaleTag: boolean;
 }
 
+export interface ChartVisualFlags {
+  showLoadingSkeleton: boolean;
+  showProgressLine: boolean;
+  dimContent: boolean;
+  showRetry: boolean;
+  showStaleTag: boolean;
+}
+
+/**
+ * Pure mapping from chart view kind to minimal visual flags.
+ * Loaded ('ready') state enables zero extra visual overlays.
+ */
+export function getChartVisualFlags(
+  kind: ChartViewKind,
+  dataQuality?: 'complete' | 'recovered' | 'incomplete' | 'stale'
+): ChartVisualFlags {
+  return {
+    showLoadingSkeleton: kind === 'loading',
+    showProgressLine: kind === 'switching',
+    dimContent: kind === 'switching' || kind === 'stale',
+    showRetry: kind === 'error' || kind === 'stale',
+    showStaleTag: kind === 'stale' || dataQuality === 'stale',
+  };
+}
+
 const ERROR_REASONS: Record<Exclude<ChartFetchError, 'none'>, string> = {
   network: 'network',
   http: 'server error',

@@ -3960,35 +3960,22 @@ export default function ChartWidget({
               </div>
             </div>
           ) : chartDataPhase === 'pending' ? (
-            <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full">
+            <div style={{ height: BASE_PRICE_HEIGHT }} className="relative w-full" data-chart-loading="skeleton">
               <div className={CHART_PANEL_HEADER_CLASS}>
-                {ohlcLegendMode !== 'hidden' && (() => {
-                const isHovering = hoverIndex !== null && Boolean(history[hoverIndex]);
-                const idlePicked = !isHovering ? pickIdleLegendBar(history) : null;
-                const legendBar = isHovering ? history[hoverIndex!] : idlePicked?.bar;
-                const legendPrevClose = isHovering
-                  ? (hoverIndex! > 0 ? history[hoverIndex! - 1]?.close : undefined)
-                  : idlePicked?.prevClose;
-                if (!legendBar) return null;
-                const dirBase =
-                  typeof legendPrevClose === 'number' && Number.isFinite(legendPrevClose)
-                    ? legendPrevClose
-                    : legendBar.open;
-                return (
+                {ohlcLegendMode !== 'hidden' && (
                   <span
                     data-ohlc-legend={ohlcLegendMode}
-                    className="tabular-nums whitespace-nowrap shrink-0 font-bold"
-                    style={{
-                      color:
-                        getOhlcDirection(dirBase, legendBar.close) === 'up'
-                          ? CHART_THEME.direction.up
-                          : CHART_THEME.direction.down,
-                    }}
+                    className="tabular-nums whitespace-nowrap shrink-0 font-bold text-zinc-400"
                   >
-                    {formatOhlcLegendText(legendBar, ohlcLegendMode, legendPrevClose)}
+                    O --  H --  L --  C --
                   </span>
-                );
-              })()}
+                )}
+              </div>
+              <div className="pointer-events-none absolute inset-x-0 top-6 bottom-6 flex flex-col justify-between px-4 pr-16 opacity-40">
+                <div className="w-full border-t border-dashed border-zinc-800" />
+                <div className="w-full border-t border-dashed border-zinc-800" />
+                <div className="w-full border-t border-dashed border-zinc-800" />
+                <div className="w-full border-t border-dashed border-zinc-800" />
               </div>
             </div>
           ) : (
