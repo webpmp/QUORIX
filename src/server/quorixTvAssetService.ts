@@ -776,6 +776,23 @@ export function shouldExcludeIbdBroadcasterTicker(
   return !/\binspire\s+corporate\s+bond\b/i.test(contextText || '');
 }
 
+export function isMorningstarChannel(channelTitle?: string): boolean {
+  if (!channelTitle) return false;
+  return /\bmorningstar\b/i.test(channelTitle);
+}
+
+export function shouldExcludeMorningstarBroadcasterTicker(
+  symbol: string,
+  channelTitle?: string,
+  contextText?: string
+): boolean {
+  if (symbol.toUpperCase() !== 'MORN') return false;
+  if (!isMorningstarChannel(channelTitle)) return false;
+  return !/(?:\$MORN\b|\((?:NASDAQ\s*:)?\s*MORN\)|\bmorningstar\s+(?:stock|shares)\b)/i.test(
+    contextText || ''
+  );
+}
+
 export function shouldExcludeBareTwoLetterSpeakerPrefix(
   asset: IdentifiedAssetRaw,
   title: string,
@@ -815,7 +832,7 @@ export function shouldExcludeBareTwoLetterSpeakerPrefix(
 
 export function stripPublisherBrandReferences(text: string): string {
   const outlets =
-    '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch|Investor[\'’]?s\\s+Business\\s+Daily|IBD)';
+    '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch|Morningstar|Investor[\'’]?s\\s+Business\\s+Daily|IBD)';
   return text
     .replace(/\bFox\s+Business(?:'s|’s)?\b/gi, '')
     .replace(/\|\s*FT\b/gi, '')
@@ -873,6 +890,7 @@ export async function identifyAssetsFromMetadata(
   const fullContextText = `${meta.title}\n${meta.description || ''}`;
   return Array.from(merged.values())
     .filter((a) => !shouldExcludeIbdBroadcasterTicker(a.symbol, meta.channelTitle, fullContextText))
+    .filter((a) => !shouldExcludeMorningstarBroadcasterTicker(a.symbol, meta.channelTitle, fullContextText))
     .filter((a) => !shouldExcludeBareTwoLetterSpeakerPrefix(a, meta.title, meta.description || ''))
     .slice(0, 10);
 }
@@ -1280,7 +1298,9 @@ export async function getQuorixTvProgressiveTranscriptAssets(
     rawEvidenceRecords,
     segments.length,
     hasPrimaryMetadataAsset
-  ).filter((r) => !shouldExcludeIbdBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText));
+  )
+    .filter((r) => !shouldExcludeIbdBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText))
+    .filter((r) => !shouldExcludeMorningstarBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText));
   if (evidenceRecords.length === 0) {
     return { videoId, status: 'unavailable', assets: [] };
   }
@@ -1464,11 +1484,14 @@ export async function getQuorixTvVideoAssets(
     if (transcriptSegments.length > 0) {
       const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
       const rawEvidence = await selectTranscriptAssetEvidence(transcriptSegments, existingSymbols);
+      const transcriptContextText = `${meta?.title || ''}\n${meta?.description || ''}\n${transcriptSegments.map((s) => s.text).join(' ')}`;
       const evidenceRecords = filterIncidentalTranscriptEvidence(
         rawEvidence,
         transcriptSegments.length,
         hasPrimaryMetadataAsset
-      );
+      )
+        .filter((r) => !shouldExcludeIbdBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText))
+        .filter((r) => !shouldExcludeMorningstarBroadcasterTicker(r.asset.symbol, meta?.channelTitle, transcriptContextText));
       transcriptAssets = evidenceRecords.map((r) => r.asset);
       identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
     } else {
@@ -1476,11 +1499,14 @@ export async function getQuorixTvVideoAssets(
       if (captionSegments.length > 0) {
         const existingSymbols = new Set(metadataAssets.map((a) => a.symbol));
         const rawEvidence = await selectTranscriptAssetEvidence(captionSegments, existingSymbols);
+        const captionContextText = `${meta?.title || ''}\n${meta?.description || ''}\n${captionSegments.map((s) => s.text).join(' ')}`;
         const evidenceRecords = filterIncidentalTranscriptEvidence(
           rawEvidence,
           captionSegments.length,
           hasPrimaryMetadataAsset
-        );
+        )
+          .filter((r) => !shouldExcludeIbdBroadcasterTicker(r.asset.symbol, meta?.channelTitle, captionContextText))
+          .filter((r) => !shouldExcludeMorningstarBroadcasterTicker(r.asset.symbol, meta?.channelTitle, captionContextText));
         transcriptAssets = evidenceRecords.map((r) => r.asset);
         identificationCache.set(cacheKey, { status: 'ok', assets: transcriptAssets, timestamp: now });
       } else if (metadataAssets.length === 0) {

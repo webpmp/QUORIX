@@ -4,6 +4,7 @@ import {
   isIbdChannel,
   resolveEntityToInstrument,
   shouldExcludeIbdBroadcasterTicker,
+  shouldExcludeMorningstarBroadcasterTicker,
   stripPublisherBrandReferences,
 } from '../src/server/quorixTvAssetService';
 
@@ -73,6 +74,46 @@ test('Non-IBD channel discussing unrelated securities preserves existing extract
   );
   assert.equal(
     shouldExcludeIbdBroadcasterTicker('IBD', 'Bloomberg Television', 'IBD ticker discussion'),
+    false
+  );
+});
+
+test('stripPublisherBrandReferences strips trailing | Morningstar attributions', () => {
+  const title = '5 Cheap Stock Picks We Still Like for 2027 | Morningstar';
+  const stripped = stripPublisherBrandReferences(title);
+  assert.equal(stripped.includes('Morningstar'), false);
+  assert.equal(stripped.includes('5 Cheap Stock Picks We Still Like for 2027'), true);
+});
+
+test('Morningstar channel video about general market news excludes automatic MORN assignment', () => {
+  assert.equal(
+    shouldExcludeMorningstarBroadcasterTicker(
+      'MORN',
+      'Morningstar, Inc.',
+      '5 Cheap Stock Picks We Still Like for 2027 | Morningstar'
+    ),
+    true
+  );
+});
+
+test('Morningstar channel video genuinely discussing Morningstar stock retains MORN', () => {
+  assert.equal(
+    shouldExcludeMorningstarBroadcasterTicker(
+      'MORN',
+      'Morningstar, Inc.',
+      'Morningstar stock (NASDAQ: MORN) earnings and valuation outlook'
+    ),
+    false
+  );
+});
+
+test('Another financial broadcaster discussing Morningstar stock retains MORN', () => {
+  assert.equal(
+    shouldExcludeMorningstarBroadcasterTicker(
+      'MORN',
+      'CNBC Television',
+      'Morningstar (MORN) shares move on earnings'
+    ),
     false
   );
 });
