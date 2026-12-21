@@ -3646,6 +3646,11 @@ export default function Workspace({
                       {selectedTvVideo ? (
                         <div
                           ref={tvHeroSlotRef}
+                          onTransitionEnd={(e) => {
+                            if (e.target === e.currentTarget && e.propertyName === 'height' && playingTvVideoId) {
+                              setTvRevealDone(true);
+                            }
+                          }}
                           style={
                             playingTvVideoId
                               ? (tvHeroHeight
@@ -5945,11 +5950,6 @@ export default function Workspace({
             ref={tvHeroOverlayRef}
             role={isFloatingQtv ? 'region' : undefined}
             aria-label={isFloatingQtv ? 'Floating QUORIX TV player' : undefined}
-            onTransitionEnd={(e) => {
-              if (!isFloatingQtv && e.target === e.currentTarget && e.propertyName === 'height' && playingTvVideoId) {
-                setTvRevealDone(true);
-              }
-            }}
             style={
               !isFloatingQtv && tvHeroSlotRect
                 ? {
