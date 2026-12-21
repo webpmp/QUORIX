@@ -7877,10 +7877,13 @@ async function startServer() {
     screenerScheduler.start().catch((err) => {
       console.error("[Screener Scheduler] Failed to initialize:", err);
     });
+    // Initialize HILO (Market Highs & Lows) snapshot scheduler
+    hiloScheduler.start();
   });
 
   const shutdown = () => {
     screenerScheduler.stop();
+    hiloScheduler.stop();
     httpServer.close(() => {
       if (vite) {
         vite.close().finally(() => process.exit(0));
