@@ -947,20 +947,20 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                             className="block cursor-pointer no-underline text-inherit group"
                           >
                             <p
-                              className="text-base md:text-lg text-zinc-100 group-hover:text-[#7dd3fc] transition-colors leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                              className="text-base md:text-lg text-zinc-100 group-hover:text-[#7dd3fc] transition-colors leading-snug xl:leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
                               style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
                             >
-                              <span className="line-clamp-4 block">
+                              <span className="line-clamp-5 xl:line-clamp-4">
                                 {formatQuoteWithPunctuation(pullQuote.text)}
                               </span>
                             </p>
                           </a>
                         ) : (
                           <p
-                            className="text-base md:text-lg text-zinc-100 leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                            className="text-base md:text-lg text-zinc-100 leading-snug xl:leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
                             style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
                           >
-                            <span className="line-clamp-4 block">
+                            <span className="line-clamp-5 xl:line-clamp-4">
                               {formatQuoteWithPunctuation(pullQuote.text)}
                             </span>
                           </p>
