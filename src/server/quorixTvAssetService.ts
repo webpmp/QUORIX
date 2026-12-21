@@ -776,6 +776,43 @@ export function shouldExcludeIbdBroadcasterTicker(
   return !/\binspire\s+corporate\s+bond\b/i.test(contextText || '');
 }
 
+export function shouldExcludeBareTwoLetterSpeakerPrefix(
+  asset: IdentifiedAssetRaw,
+  title: string,
+  description: string
+): boolean {
+  const sym = asset.symbol.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(sym)) return false;
+  // Must appear as a bare leading "XX: " prefix in the title (not $XX or (XX))
+  const leadingPrefixRe = new RegExp(`^\\s*${sym}\\s*:`);
+  if (!leadingPrefixRe.test(title)) return false;
+
+  const fullText = `${title}\n${description}`;
+  // Explicitly formatted ticker ($KG, (KG), (NYSE: KG)) anywhere always wins
+  const explicitTickerRe = new RegExp(
+    `\\$${sym}\\b|\\((?:NASDAQ|NYSE|AMEX|CBOE)?\\s*:?\\s*${sym}\\)`,
+    'i'
+  );
+  if (explicitTickerRe.test(fullText)) return false;
+
+  // Check whether the resolved company name is actually supported by context
+  const primaryCompanyWord = (asset.name || '')
+    .split(/\s+/)[0]
+    ?.replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase();
+  if (
+    primaryCompanyWord &&
+    primaryCompanyWord.length >= 3 &&
+    new RegExp(`\\b${primaryCompanyWord}\\b`, 'i').test(fullText)
+  ) {
+    return false;
+  }
+
+  // Exclude when used as a speaker/guest reference in the description,
+  // or when there is no supporting company-name context at all.
+  return true;
+}
+
 export function stripPublisherBrandReferences(text: string): string {
   const outlets =
     '(?:The\\s+)?(?:New York Times|NYT|CNBC|Bloomberg|Reuters|Wall Street Journal|WSJ|Financial Times|FT|BBC|CNN|Fox Business|Yahoo Finance|Barron[\'’]s|MarketWatch|Investor[\'’]?s\\s+Business\\s+Daily|IBD)';
@@ -836,6 +873,7 @@ export async function identifyAssetsFromMetadata(
   const fullContextText = `${meta.title}\n${meta.description || ''}`;
   return Array.from(merged.values())
     .filter((a) => !shouldExcludeIbdBroadcasterTicker(a.symbol, meta.channelTitle, fullContextText))
+    .filter((a) => !shouldExcludeBareTwoLetterSpeakerPrefix(a, meta.title, meta.description || ''))
     .slice(0, 10);
 }
 

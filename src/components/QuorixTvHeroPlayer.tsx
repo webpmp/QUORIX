@@ -243,7 +243,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     pendingTranscriptAssetsRef.current = [];
     const targetVideoId = video.videoId;
     try {
-      const raw = sessionStorage.getItem(`quorix_tv_assets_${targetVideoId}`);
+      const raw = sessionStorage.getItem(`quorix_tv_assets_v2_${targetVideoId}`);
       if (raw) {
         const parsed = JSON.parse(raw) as {
           status?: 'ok' | 'unavailable';
@@ -277,7 +277,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
     if (assetState.status !== 'ok' && assetState.status !== 'unavailable') return;
     try {
       sessionStorage.setItem(
-        `quorix_tv_assets_${video.videoId}`,
+        `quorix_tv_assets_v2_${video.videoId}`,
         JSON.stringify({ status: assetState.status, assets: assetState.assets, message: assetState.message })
       );
     } catch {
@@ -332,7 +332,7 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         // Title endpoint failure is non-fatal; transcript stage will still run
       });
 
-    // Stage 2: Transcript + Gemini identification (merged with title assets on server)
+    // Stage 2: Authoritative transcript + metadata identification (reconciles any stale cached symbols)
     fetch(`/api/quorix-tv/assets?${params.toString()}`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
@@ -340,15 +340,14 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
         if (data?.status === 'ok' && Array.isArray(data.assets) && data.assets.length > 0) {
           setAssetState((prev) => {
             if (prev.videoId !== requestVideoId) return prev;
-            const map = new Map<string, QuorixTvAsset>();
-            for (const a of prev.assets) map.set(a.symbol, a);
+            const authoritative = new Map<string, QuorixTvAsset>();
             for (const a of data.assets as QuorixTvAsset[]) {
-              if (!map.has(a.symbol)) map.set(a.symbol, a);
+              if (!authoritative.has(a.symbol)) authoritative.set(a.symbol, a);
             }
             return {
               videoId: requestVideoId,
               status: 'ok',
-              assets: Array.from(map.values()),
+              assets: Array.from(authoritative.values()),
               message: undefined,
             };
           });
