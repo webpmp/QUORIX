@@ -332,6 +332,53 @@ function computeTimeframeLabel(_articles: NewsItem[]): string {
   return 'LAST 24 HOURS';
 }
 
+const TABLE_HEADER_TERMS = ['change', 'high', 'low', 'open', 'close', 'volume', 'prev', 'chg'];
+const GENERIC_HEADLINE_RE = /^(?:bc-[a-z0-9\s&-]*\b(?:stock|market|select|index|indices)\b[a-z0-9\s&-]*|(?:daily\s+)?(?:stock\s+)?markets?\s+(?:update|overview|news|wrap|brief|recap|summary|report|today)|stocks?\s+(?:news|update|overview|today))\.?$/i;
+
+export function isMalformedHeadline(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  // Reject HTML markup or CSS/DOM fragments
+  if (/<\/?[a-z][^>]*>/i.test(trimmed) || /\b(class|style|className)\s*=\s*["']/i.test(trimmed)) {
+    return true;
+  }
+  // Reject market-data table headers (2+ table header terms appearing together)
+  const lowerWords = trimmed
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  const headerHits = new Set(lowerWords.filter((w) => TABLE_HEADER_TERMS.includes(w)));
+  if (headerHits.size >= 2) return true;
+  // Reject fragmented financial table rows (e.g. "Change High Low Dow Jones 15 Utilities 1099.")
+  if (/\b(?:change|high|low|open|close)\b.*\d/i.test(trimmed) && (trimmed.match(/\b\d+(?:\.\d+)?\b/g)?.length ?? 0) >= 2) {
+    return true;
+  }
+  // Reject repeated index-price columns / pipe- or tab-delimited numeric rows
+  if (/[|\t]/.test(trimmed) && (trimmed.match(/\d+(?:\.\d+)?/g)?.length ?? 0) >= 2) {
+    return true;
+  }
+  return false;
+}
+
+export function isGenericUninformativeHeadline(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return GENERIC_HEADLINE_RE.test(trimmed);
+}
+
+/**
+ * Shared display-eligibility check for both the NEWS HUB hero and LATEST MARKET NEWS list.
+ */
+export function isEligibleNewsArticle(item: Pick<NewsItem, 'title' | 'content'>): boolean {
+  const title = (item?.title || '').trim();
+  if (!title) return false;
+  if (isMalformedHeadline(title)) return false;
+  if (isGenericUninformativeHeadline(title)) return false;
+  const content = (item?.content || '').trim();
+  if (content && isMalformedHeadline(content)) return false;
+  return true;
+}
+
 export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSentimentResult {
   const validArticles = (articles || []).filter(
     (a) =>
@@ -498,6 +545,8 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
   const isCleanCompleteText = (text: string, minWords: number): boolean => {
     const trimmed = text.trim();
     if (!trimmed || BOILERPLATE_RE.test(trimmed)) return false;
+    if (isMalformedHeadline(trimmed)) return false;
+    if (isGenericUninformativeHeadline(trimmed)) return false;
     if (ADMINISTRATIVE_PATTERNS.some((re) => re.test(trimmed))) return false;
     if (LOW_VALUE_OBSERVATION_RE.test(trimmed)) return false;
     const words = trimmed.split(/\s+/).filter(Boolean);
@@ -505,19 +554,6 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
     const lastWord = words[words.length - 1].toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!lastWord || DANGLING_END_WORDS.has(lastWord)) return false;
     return true;
-  };
-
-  const extractBestSentence = (content: string): string | null => {
-    const cleaned = content.replace(/\s+/g, ' ').trim();
-    if (!cleaned || BOILERPLATE_RE.test(cleaned)) return null;
-    const sentences = cleaned.match(/[^.!?]+[.!?]/g) || [];
-    for (const s of sentences) {
-      const candidate = s.trim();
-      if (isCleanCompleteText(candidate, 8)) {
-        return candidate;
-      }
-    }
-    return null;
   };
 
   const usedQuoteIds = new Set<string>();
@@ -532,10 +568,9 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
 
     for (const candidate of ordered) {
       const title = (candidate.title || '').trim();
-      const rawContent = (candidate.content || '').trim();
 
-      // Prefer clean headline if concise and informative
-      if (isCleanCompleteText(title, 5)) {
+      // Use clean article title only; do not fall back to arbitrary article-body text
+      if (isCleanCompleteText(title, 3)) {
         usedQuoteIds.add(candidate.id || title);
         return {
           text: title,
@@ -545,22 +580,6 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
           publishedAt: candidate.publishedAt,
           url: candidate.url && /^https?:\/\//i.test(candidate.url) ? candidate.url : undefined,
         };
-      }
-
-      // Otherwise try a complete sentence from content
-      if (rawContent && rawContent.toLowerCase() !== title.toLowerCase()) {
-        const sentence = extractBestSentence(rawContent);
-        if (sentence) {
-          usedQuoteIds.add(candidate.id || title);
-          return {
-            text: sentence,
-            isHeadlineOnly: false,
-            source: candidate.source || 'Market News',
-            time: candidate.time || '',
-            publishedAt: candidate.publishedAt,
-            url: candidate.url && /^https?:\/\//i.test(candidate.url) ? candidate.url : undefined,
-          };
-        }
       }
     }
 

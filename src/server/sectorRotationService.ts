@@ -959,6 +959,7 @@ export interface MultiEtfConsensus {
   missingSymbols: string[];
   etfScores: Record<string, number>;
   exposureScores: Record<string, number>;
+  exposureSymbols?: Record<string, string[]>;
 }
 
 export interface SectorEtfSignal {
@@ -1443,8 +1444,15 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
       }
 
       const exposureScores: Record<string, number> = {};
+      const exposureSymbols: Record<string, string[]> = {};
       for (const [grp, scores] of groupBuckets.entries()) {
         exposureScores[grp] = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+      }
+      for (const spec of cfg.etfs) {
+        if (etfScores[spec.symbol] === undefined) continue;
+        const list = exposureSymbols[spec.exposureGroup] || [];
+        list.push(spec.symbol);
+        exposureSymbols[spec.exposureGroup] = list;
       }
 
       const exposureVals = Object.values(exposureScores);
@@ -1491,6 +1499,7 @@ export async function getNewsHubEtfSignals(force = false): Promise<NewsHubEtfSig
         missingSymbols,
         etfScores,
         exposureScores,
+        exposureSymbols,
       };
     }
 

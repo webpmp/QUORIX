@@ -69,6 +69,7 @@ import NewsCard, { assignLeadTickers, buildSparklinePoints, cleanHeadline, clean
 import { NewsSentimentHero } from './NewsSentimentHero';
 import {
   analyzeDailyMarketSentiment,
+  isEligibleNewsArticle,
   buildCardPerformanceFromDailyBars,
   buildTickerSentimentScreen,
   computeTickerPerformanceFromDailyBars,
@@ -2637,9 +2638,13 @@ export default function Workspace({
       if (k) seenNewsKeysRef.current.add(k);
     }
   }, [newsArticles]);
-  const dailyMarketSentiment = useMemo(
-    () => analyzeDailyMarketSentiment(generalNewsArticles),
+  const eligibleGeneralNewsArticles = useMemo(
+    () => generalNewsArticles.filter(isEligibleNewsArticle),
     [generalNewsArticles]
+  );
+  const dailyMarketSentiment = useMemo(
+    () => analyzeDailyMarketSentiment(eligibleGeneralNewsArticles),
+    [eligibleGeneralNewsArticles]
   );
 
   const [tickerPerformanceMap, setTickerPerformanceMap] = useState<Record<string, TickerPricePerformance | null>>({});
@@ -3461,10 +3466,10 @@ export default function Workspace({
       {activeScreen === 'NEWS' && (() => {
         const displayedNewsArticles =
           filteredNewsHubArticles !== null
-            ? filteredNewsHubArticles
+            ? filteredNewsHubArticles.filter(isEligibleNewsArticle)
             : activeNewsHubFilterTickers.length === 0
-              ? generalNewsArticles
-              : newsArticles;
+              ? eligibleGeneralNewsArticles
+              : newsArticles.filter(isEligibleNewsArticle);
 
         const hpColGroup = (
           <colgroup>
@@ -3743,7 +3748,7 @@ export default function Workspace({
                       {activeNewsHubFilterTickers.map((sym) => (
                         <span
                           key={sym}
-                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider"
+                          className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] rounded text-[#7dd3fc] transition-colors"
                         >
                           <span>{sym}</span>
                           <button
@@ -3754,9 +3759,9 @@ export default function Workspace({
                                 ? onRemoveNewsHubFilterTicker(sym)
                                 : onClearNewsHubFilter?.()
                             }
-                            className="hover:text-white transition-colors cursor-pointer p-0.5 inline-flex items-center justify-center text-[#ff9900]"
+                            className="inline-flex items-center justify-center text-[#7dd3fc]/70 hover:text-[#38bdf8] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-sm cursor-pointer transition-colors"
                           >
-                            <X size={11} strokeWidth={2.5} />
+                            <X size={11} strokeWidth={2.5} aria-hidden="true" />
                           </button>
                         </span>
                       ))}
@@ -4085,16 +4090,16 @@ export default function Workspace({
                           {activeNewsHubFilterTickers.map((sym) => (
                             <span
                               key={sym}
-                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900] text-xs font-bold font-mono tracking-wider"
+                              className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] rounded text-[#7dd3fc] transition-colors"
                             >
                               <span>{sym}</span>
                               <button
                                 type="button"
                                 aria-label={`Remove ${sym} filter`}
                                 onClick={() => (onRemoveNewsHubFilterTicker ? onRemoveNewsHubFilterTicker(sym) : onClearNewsHubFilter?.())}
-                                className="hover:text-white transition-colors cursor-pointer p-0.5 inline-flex items-center justify-center text-[#ff9900]"
+                                className="inline-flex items-center justify-center text-[#7dd3fc]/70 hover:text-[#38bdf8] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-sm cursor-pointer transition-colors"
                               >
-                                <X size={11} strokeWidth={2.5} />
+                                <X size={11} strokeWidth={2.5} aria-hidden="true" />
                               </button>
                             </span>
                           ))}

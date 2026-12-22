@@ -293,6 +293,8 @@ export interface InfoTooltipIconProps {
   buttonClassName?: string;
   /** Optional click handler to open the Glossary scrolled/filtered to the relevant term. */
   onOpenGlossary?: (term?: string) => void;
+  /** Optional callback fired when tooltip open state changes. */
+  onOpenChange?: (open: boolean) => void;
   /** @deprecated Replaced by interactive "Look up: [Term] →" link. Kept for backwards compatibility. */
   glossaryHint?: string;
 }
@@ -311,8 +313,19 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
   scrollable = false,
   buttonClassName,
   onOpenGlossary,
+  onOpenChange,
 }) => {
   const [touchOpen, setTouchOpen] = useState(false);
+
+  useEffect(() => {
+    onOpenChange?.(touchOpen);
+  }, [touchOpen, onOpenChange]);
+
+  useEffect(() => {
+    return () => {
+      onOpenChange?.(false);
+    };
+  }, [onOpenChange]);
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const tooltipRef = useRef<HTMLDivElement | null>(null);
   const tooltipId = useId();
@@ -506,7 +519,7 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
               width: `${coords.width}px`,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : undefined,
             }}
-            className="z-50 max-w-xs rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
+            className="z-50 rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
           >
             <span
               aria-hidden="true"

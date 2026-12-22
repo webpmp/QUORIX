@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { TerminalTooltip } from './TerminalTooltip';
+import { InfoTooltipIcon } from './TerminalTooltip';
 import { getEasternTimeComponents, isUSMarketHoliday } from '../utils/marketHours';
 import { formatQuoteWithPunctuation } from '../utils/headlineFormat';
 import {
@@ -42,6 +42,35 @@ const TIME_PERIOD_IMAGES: Record<TimeOfDayPeriod, string> = {
   afternoon: afternoonImg,
   evening: eveningImg,
 };
+
+const MONTH_ABBR = [
+  'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN',
+  'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC',
+] as const;
+
+export function formatExposureGroupLabel(groupKey: string): string {
+  return groupKey
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+export function formatSentimentDateLabel(dateStr: string): string {
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+  if (isoMatch) {
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    if (monthIdx >= 0 && monthIdx < 12 && day >= 1 && day <= 31) {
+      return `${MONTH_ABBR[monthIdx]} ${day}`;
+    }
+  }
+  const parsed = new Date(dateStr);
+  if (!Number.isNaN(parsed.getTime())) {
+    return `${MONTH_ABBR[parsed.getUTCMonth()]} ${parsed.getUTCDate()}`;
+  }
+  return dateStr.toUpperCase();
+}
 
 const ROTATION_INTERVAL_MS = 20000;
 const MANUAL_PAUSE_MS = 30000;
@@ -107,6 +136,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
+  const [isTooltipOpen, setIsTooltipOpen] = useState(false);
   const [manualPauseUntil, setManualPauseUntil] = useState(0);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const [isSvgReady, setIsSvgReady] = useState(false);
@@ -240,7 +270,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   }, [rotationItems.length, activeSectorIndex]);
 
   useEffect(() => {
-    if (isLoading || !isSvgReady || rotationItems.length <= 1 || isHovered) {
+    if (isLoading || !isSvgReady || rotationItems.length <= 1 || isHovered || isTooltipOpen) {
       return;
     }
 
@@ -257,7 +287,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
 
 
   return () => window.clearTimeout(timer);
-  }, [isLoading, isSvgReady, rotationItems.length, isHovered, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
+  }, [isLoading, isSvgReady, rotationItems.length, isHovered, isTooltipOpen, manualPauseUntil, activeSectorIndex, prefersReducedMotion]);
 
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
@@ -402,6 +432,18 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
             })))
         : [];
   const chartPoints = points;
+  const sentimentHistory = !activeTickerScreen ? activeEtfSignal?.sentimentHistory || [] : [];
+  const hasSessionDateLabels =
+    !activeTickerScreen && sentimentHistory.length > 0 && chartPoints.length > 0;
+  const oldestDateLabel = hasSessionDateLabels
+    ? formatSentimentDateLabel(sentimentHistory[0].date)
+    : '';
+  const newestDateLabel = hasSessionDateLabels
+    ? formatSentimentDateLabel(sentimentHistory[sentimentHistory.length - 1].date)
+    : '';
+  const sessionCountLabel = hasSessionDateLabels
+    ? `${chartPoints.length} TRADING ${chartPoints.length === 1 ? 'SESSION' : 'SESSIONS'}`
+    : '';
 
   useEffect(() => {
     if (prefersReducedMotion) {
@@ -445,44 +487,87 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const isWeekendBg = !isHolidayBg && isWeekend;
   const outlookLabel = isWeekendBg ? 'WEEKEND READING' : 'DAILY MARKET BRIEF';
 
+  const consensus = !activeTickerScreen ? activeEtfSignal?.consensus : undefined;
+  const consensusRows = consensus
+    ? Object.entries(consensus.exposureScores).map(([groupKey, groupScore]) => {
+        const symbols = (consensus.exposureSymbols?.[groupKey] || []).map((sym) => ({
+          symbol: sym,
+          score: consensus.etfScores[sym],
+        }));
+        return {
+          groupKey,
+          label: formatExposureGroupLabel(groupKey),
+          symbols,
+          groupScore,
+        };
+      })
+    : [];
+
   const methodologyTooltipContent = (
-    <div className="space-y-2.5 text-xs leading-relaxed text-zinc-300">
-      <div className="space-y-1">
-        <p>Sentiment is calculated using ETF price performance across multiple funds representing each sector.</p>
-        <ul className="space-y-0.5 text-zinc-200 pl-3 list-disc">
-          <li><span className="font-semibold text-zinc-100">Bullish:</span> 58–100</li>
-          <li><span className="font-semibold text-zinc-100">Neutral:</span> 43–57</li>
-          <li><span className="font-semibold text-zinc-100">Bearish:</span> 0–42</li>
-        </ul>
+    <div className="space-y-2.5 text-[11px] leading-relaxed text-zinc-300 font-mono">
+      <div className="text-[10px] tracking-wider text-zinc-400 uppercase">
+        {consensus?.benchmarkUsed === 'SPY'
+          ? 'ETF RETURNS + RELATIVE STRENGTH VS SPY'
+          : 'ETF RETURNS'}
       </div>
 
-      <p>Multiple ETFs are evaluated to measure sector-wide performance. Funds with similar exposure are grouped to avoid double-counting.</p>
-
-      <p><span className="font-semibold text-zinc-100">Confidence</span> reflects data availability and agreement among ETF groups.</p>
-
-      <p><span className="font-semibold text-zinc-100">Macro &amp; Rates</span> uses Treasury ETF performance rather than comparison with the S&amp;P 500.</p>
-
-      <div className="border-t border-[#222831] pt-2 space-y-0.5">
-        <div className="text-xs font-bold tracking-wider text-zinc-100 uppercase">
-          CURRENT CALCULATION
+      {consensusRows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[380px] table-fixed border-collapse text-left">
+            <colgroup>
+              <col className="w-[42%]" />
+              <col className="w-[38%]" />
+              <col className="w-[20%]" />
+            </colgroup>
+            <thead>
+              <tr className="border-b border-[#2a313c] text-[10px] text-zinc-500 uppercase tracking-wider">
+                <th className="py-1 pr-3 font-medium whitespace-nowrap">Exposure group</th>
+                <th className="py-1 pr-3 font-medium whitespace-nowrap">Constituent ETFs</th>
+                <th className="py-1 text-right font-medium whitespace-nowrap">Group score</th>
+              </tr>
+            </thead>
+            <tbody>
+              {consensusRows.map((row) => (
+                <tr key={row.groupKey} className="border-b border-[#1c2128] last:border-b-0">
+                  <td className="py-1 pr-3 text-zinc-200 whitespace-nowrap">{row.label}</td>
+                  <td className="py-1 pr-3 text-zinc-400 tabular-nums whitespace-nowrap">
+                    {row.symbols.length === 0
+                      ? '—'
+                      : row.symbols.map((item, idx) => (
+                          <React.Fragment key={item.symbol}>
+                            {idx > 0 && ', '}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onNavigateGp?.(item.symbol);
+                              }}
+                              className="font-bold text-zinc-300 hover:text-[#38bdf8] uppercase cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]/60 rounded px-0.5 -mx-0.5 transition-colors"
+                            >
+                              {item.symbol}
+                            </button>
+                            {item.score !== undefined && ` ${item.score}`}
+                          </React.Fragment>
+                        ))}
+                  </td>
+                  <td className="py-1 text-right font-bold text-zinc-100 tabular-nums whitespace-nowrap">
+                    {row.groupScore}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="text-zinc-200 space-y-0.5">
-          <div>
-            Confidence: <span className="font-bold">{composite.confidence}</span>
-            {composite.confidenceReason && (
-              <span className="text-zinc-400"> — {composite.confidenceReason}</span>
-            )}
-          </div>
-          <div>
-            ETF:{' '}
-            <span className="font-bold">
-              {composite.etfScore !== null
-                ? `${composite.etfScore} (${Math.round(composite.etfWeight * 100)}% wt)`
-                : 'N/A'}
-            </span>
-          </div>
+      )}
+
+      {composite.score !== null && (
+        <div className="border-t border-[#2a313c] pt-2 text-[10px] font-bold tracking-wider uppercase tabular-nums">
+          <span className="text-zinc-400">SECTOR CONSENSUS: </span>
+          <span className={getClassificationCls(composite.classification)}>
+            {composite.score}/100 {composite.classification}
+          </span>
         </div>
-      </div>
+      )}
     </div>
   );
 
@@ -601,10 +686,24 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
           {sectors.length === 0 && isLoading ? (
             <div className="h-5 w-48 bg-zinc-800/70 rounded animate-pulse" aria-hidden="true" />
           ) : (
-            <h2 className="text-lg md:text-xl font-bold tracking-wider uppercase drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] inline-flex flex-nowrap items-baseline gap-3">
+            <h2 className="text-lg md:text-xl font-bold tracking-wider uppercase drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] inline-flex flex-nowrap items-center gap-3">
               <span className="text-white">{displayEntityName}</span>
-              <span className={getClassificationCls(composite.classification)}>
-                {composite.classification}
+              <span className="inline-flex items-center gap-1.5">
+                <span className={getClassificationCls(composite.classification)}>
+                  {composite.classification}
+                </span>
+                {!activeTickerScreen && consensus && composite.score !== null && (
+                  <InfoTooltipIcon
+                    label="Market sentiment methodology"
+                    title="MARKET SENTIMENT METHODOLOGY"
+                    term="QUORIX SENTIMENT"
+                    content={methodologyTooltipContent}
+                    maxWidth={440}
+                    scrollable
+                    onOpenChange={setIsTooltipOpen}
+                    buttonClassName="text-zinc-400 hover:text-zinc-200 focus:text-zinc-100"
+                  />
+                )}
               </span>
             </h2>
           )}
@@ -768,6 +867,18 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     </svg>
                     )}
                   </div>
+                  {hasSessionDateLabels && (
+                    <div
+                      className={`mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums tracking-wider text-zinc-500 uppercase pl-[6.36%] pr-[2.27%] ${
+                        prefersReducedMotion ? '' : 'transition-opacity duration-300'
+                      } ${!isPrimaryChartPending && points.length > 0 ? 'opacity-100' : 'opacity-0'}`}
+                      data-testid="sentiment-chart-date-labels"
+                    >
+                      <span>{oldestDateLabel}</span>
+                      <span>{sessionCountLabel}</span>
+                      <span>{newestDateLabel}</span>
+                    </div>
+                  )}
                 </div>
 
                 {/* Shared alignment wrapper for ETF performance */}
