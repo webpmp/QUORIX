@@ -1006,8 +1006,8 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                   {!prefersReducedMotion && (
                     <style>{`
                       @keyframes quorixArticleReveal {
-                        from { clip-path: inset(0 100% 0 0); }
-                        to { clip-path: inset(0 0 0 0); }
+                        from { clip-path: inset(-12px calc(100% + 12px) -12px -12px); }
+                        to { clip-path: inset(-12px -12px -12px -12px); }
                       }
                     `}</style>
                   )}
@@ -1019,16 +1019,40 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         ? undefined
                         : isSvgReady
                           ? { animation: 'quorixArticleReveal 1.2s linear forwards' }
-                          : { clipPath: 'inset(0 100% 0 0)' }
+                          : { clipPath: 'inset(-12px calc(100% + 12px) -12px -12px)' }
                     }
                   >
                     {pullQuote &&
                       [
-                        '-top-2 -left-2',
-                        '-top-2 -right-2',
-                        '-bottom-2 -left-2',
-                        '-bottom-2 -right-2',
-                      ].map((pos) => (
+                        {
+                          pos: '-top-2 -left-2',
+                          lines: [
+                            { x1: 2, y1: 2, x2: 14, y2: 2 },
+                            { x1: 2, y1: 2, x2: 2, y2: 14 },
+                          ],
+                        },
+                        {
+                          pos: '-top-2 right-[-1px]',
+                          lines: [
+                            { x1: 10, y1: 2, x2: 22, y2: 2 },
+                            { x1: 22, y1: 2, x2: 22, y2: 14 },
+                          ],
+                        },
+                        {
+                          pos: '-bottom-2 -left-2',
+                          lines: [
+                            { x1: 2, y1: 10, x2: 2, y2: 22 },
+                            { x1: 2, y1: 22, x2: 14, y2: 22 },
+                          ],
+                        },
+                        {
+                          pos: '-bottom-2 right-[-1px]',
+                          lines: [
+                            { x1: 22, y1: 10, x2: 22, y2: 22 },
+                            { x1: 10, y1: 22, x2: 22, y2: 22 },
+                          ],
+                        },
+                      ].map(({ pos, lines }) => (
                         <svg
                           key={pos}
                           viewBox="0 0 24 24"
@@ -1038,8 +1062,9 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           aria-hidden="true"
                           className={`pointer-events-none absolute ${pos} w-4 h-4 text-slate-400/55`}
                         >
-                          <line x1="12" y1="2" x2="12" y2="22" />
-                          <line x1="2" y1="12" x2="22" y2="12" />
+                          {lines.map((line, idx) => (
+                            <line key={idx} {...line} />
+                          ))}
                         </svg>
                       ))}
                     {pullQuote ? (
