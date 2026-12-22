@@ -208,12 +208,25 @@ const SCREENS: ScreenSpec[] = [
           const link = document.querySelector('a[aria-label^="Read original article:"]');
           if (!link) return false;
           const container = link.closest('div[style]') as HTMLElement | null;
-          if (!container) return true;
+          if (!container) return true; // Reduced motion / animation disabled (no inline style)
           const anims = container.getAnimations();
-          if (anims.some((a) => a.playState === 'running')) return false;
+          if (anims.some((a) => a.playState === 'running' || a.playState === 'pending')) {
+            return false;
+          }
           const clip = window.getComputedStyle(container).clipPath;
-          return clip !== 'inset(0px 100% 0px 0px)';
+          if (!clip || clip === 'none') return true;
+          const match = clip.match(/^inset\(([^)]+)\)$/);
+          if (!match) return true;
+          const parts = match[1].trim().split(/\s+/);
+          // For inset(top right bottom left), check right inset is fully revealed (<= 0px)
+          const rightRaw = parts[1] ?? parts[0] ?? '0px';
+          if (rightRaw.includes('%') || rightRaw.includes('calc(')) {
+            return false;
+          }
+          const rightPx = parseFloat(rightRaw);
+          return Number.isFinite(rightPx) && rightPx <= 0;
         },
+        undefined,
         { timeout: 15000 }
       );
       await page.waitForTimeout(2000);
