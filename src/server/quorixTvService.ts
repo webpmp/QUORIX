@@ -70,8 +70,10 @@ export function parseIso8601DurationSeconds(iso?: string): number | undefined {
 
 let cachedFeed: QuorixTvFeedResponse | null = null;
 let inFlightFeed: Promise<QuorixTvFeedResponse> | null = null;
+let inFlightFeedForced = false;
 let cachedLiveDiscovery: { liveVideos: QuorixTvVideo[]; warning?: string; fetchedAt: number } | null = null;
 let inFlightLiveDiscovery: Promise<{ liveVideos: QuorixTvVideo[]; warning?: string }> | null = null;
+let inFlightLiveDiscoveryForced = false;
 const videoMetaCache = new Map<string, VideoMetaCacheEntry>();
 const channelAvatarCache = new Map<string, { url: string; fetchedAt: number }>();
 const tickerCache = new Map<string, QuorixTvTickerResponse>();
@@ -298,7 +300,8 @@ async function ensureChannelAvatars(broadcasters: BroadcasterConfig[]): Promise<
  * and `liveStreamingDetails` (never relying on title/thumbnail heuristics).
  */
 async function enrichVideoMetadata(
-  videoIds: string[]
+  videoIds: string[],
+  forceRefresh = false
 ): Promise<{ warning?: string }> {
   if (!canUseYouTubeApi() || videoIds.length === 0) {
     return {};
@@ -306,6 +309,7 @@ async function enrichVideoMetadata(
 
   const now = Date.now();
   const uncachedIds = Array.from(new Set(videoIds)).filter((id) => {
+    if (forceRefresh) return true;
     const cached = videoMetaCache.get(id);
     return !cached || now - cached.fetchedAt > VIDEO_META_CACHE_TTL_MS;
   });
@@ -405,10 +409,11 @@ async function discoverLiveBroadcasts(forceRefresh = false): Promise<{ liveVideo
     return { liveVideos: cachedLiveDiscovery.liveVideos, warning: cachedLiveDiscovery.warning };
   }
 
-  if (inFlightLiveDiscovery) {
+  if (inFlightLiveDiscovery && (!forceRefresh || inFlightLiveDiscoveryForced)) {
     return inFlightLiveDiscovery;
   }
 
+  inFlightLiveDiscoveryForced = forceRefresh;
   inFlightLiveDiscovery = (async () => {
     try {
       const apiKey = getYouTubeApiKey()!;
@@ -476,7 +481,7 @@ async function discoverLiveBroadcasts(forceRefresh = false): Promise<{ liveVideo
       }
 
       if (candidateVideos.length > 0) {
-        const metaResult = await enrichVideoMetadata(candidateVideos.map((v) => v.videoId));
+        const metaResult = await enrichVideoMetadata(candidateVideos.map((v) => v.videoId), forceRefresh);
         if (metaResult.warning) warning = metaResult.warning;
       }
 
@@ -501,6 +506,7 @@ async function discoverLiveBroadcasts(forceRefresh = false): Promise<{ liveVideo
       return result;
     } finally {
       inFlightLiveDiscovery = null;
+      inFlightLiveDiscoveryForced = false;
     }
   })();
 
@@ -587,10 +593,11 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
     return cachedFeed;
   }
 
-  if (inFlightFeed) {
+  if (inFlightFeed && (!forceRefresh || inFlightFeedForced)) {
     return inFlightFeed;
   }
 
+  inFlightFeedForced = forceRefresh;
   inFlightFeed = (async () => {
     try {
       const enabledBroadcasters = getEnabledBroadcasters();
@@ -601,7 +608,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
       ]);
 
       const allRssVideoIds = rssSections.flatMap((s) => s.videos.map((v) => v.videoId));
-      const metaResult = await enrichVideoMetadata(allRssVideoIds);
+      const metaResult = await enrichVideoMetadata(allRssVideoIds, forceRefresh);
       const apiWarning = liveDiscovery.warning || metaResult.warning;
 
       const liveByBroadcaster = new Map<string, QuorixTvVideo[]>();
@@ -662,6 +669,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
       return result;
     } finally {
       inFlightFeed = null;
+      inFlightFeedForced = false;
     }
   })();
 

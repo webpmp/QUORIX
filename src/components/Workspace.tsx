@@ -1152,6 +1152,19 @@ export default function Workspace({
   const [tvHeroSlotRect, setTvHeroSlotRect] = useState<{ top: number; left: number; width: number } | null>(null);
   const [tvHeroHeight, setTvHeroHeight] = useState<number | null>(null);
   const hasPlayedTvIntroRef = useRef<boolean>(false);
+  const DEFAULT_QTV_CHANNEL_ID = 'bloomberg';
+  const getDefaultQtvChannelIndex = (
+    broadcasters: QuorixTvBroadcasterSection[],
+    hiddenIds: Set<string>
+  ): number => {
+    const allEligible = broadcasters
+      .filter((b) => b.videos.length > 0 || Boolean(b.error && b.error !== 'No recent videos available'))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+    const visible = allEligible.filter((b) => !hiddenIds.has(b.id));
+    const list = visible.length > 0 ? visible : allEligible.slice(0, 1);
+    const idx = list.findIndex((b) => b.id === DEFAULT_QTV_CHANNEL_ID);
+    return idx !== -1 ? idx : 0;
+  };
   const [selectedChannelIndex, setSelectedChannelIndex] = useState<number>(0);
   const [qtvViewMode, setQtvViewMode] = useState<'CHANNELS' | 'GUIDE'>('CHANNELS');
   const [isTvAssetSidebarVisible, setIsTvAssetSidebarVisible] = useState(false);
@@ -1480,7 +1493,9 @@ export default function Workspace({
       setQuorixTvBroadcasters(data.broadcasters);
       setQuorixTvLastRefreshed(data.fetchedAt || Date.now());
       if (!forceRefresh) {
-        setSelectedChannelIndex(0);
+        if (quorixTvBroadcasters.length === 0) {
+          setSelectedChannelIndex(getDefaultQtvChannelIndex(data.broadcasters, hiddenTvChannelIds));
+        }
       } else {
         setQuorixTvRefreshStatus('updated');
         window.setTimeout(() => {
@@ -1527,7 +1542,7 @@ export default function Workspace({
       if (!floatingQtvActive) {
         setSelectedTvVideo(null);
         setNewsHubTab('LATEST');
-        setSelectedChannelIndex(0);
+        setSelectedChannelIndex(getDefaultQtvChannelIndex(quorixTvBroadcasters, hiddenTvChannelIds));
       }
     }
   }, [activeScreen, floatingQtvActive, newsHubTab, selectedTvVideo]);
