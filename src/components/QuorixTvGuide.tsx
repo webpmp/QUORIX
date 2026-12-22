@@ -587,7 +587,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                           }}
                           aria-label={`LIVE: ${cleanLiveTitle}`}
                           title={`LIVE: ${cleanLiveTitle}`}
-                          className={`relative w-[200px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
+                          className={`relative w-[200px] h-[72px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                             isLivePlaying
                               ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
                               : isLiveUpNext
@@ -658,7 +658,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                             }}
                             aria-label={`${block.video.title} (${durationLabel})`}
                             title={`${block.video.title} (${durationLabel})`}
-                            className={`relative w-[200px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
+                            className={`relative w-[200px] h-[72px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                               isPlaying
                                 ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
                                 : isUpNext
