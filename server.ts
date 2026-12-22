@@ -4999,11 +4999,13 @@ app.get("/api/market/search", async (req, res) => {
       }
     }
 
-    if (marketSearchCache.size >= MAX_MARKET_SEARCH_CACHE_ENTRIES) {
-      const oldest = marketSearchCache.keys().next().value;
-      if (oldest) marketSearchCache.delete(oldest);
+    if (searchRes.ok) {
+      if (marketSearchCache.size >= MAX_MARKET_SEARCH_CACHE_ENTRIES) {
+        const oldest = marketSearchCache.keys().next().value;
+        if (oldest) marketSearchCache.delete(oldest);
+      }
+      marketSearchCache.set(queryKey, { timestamp: now, results: merged });
     }
-    marketSearchCache.set(queryKey, { timestamp: now, results: merged });
 
     return res.json({ success: true, results: merged, isCached: false });
   } catch (err: any) {
