@@ -700,7 +700,7 @@ export function getVolumeZoomLimits(
       ? Math.min(defaultMinMax, referenceLowVolume * 2)
       : defaultMinMax;
   const minVisibleMax = Math.max(1, outlierAwareMinMax);
-  const maxVisibleMax = Math.max(safeAutoMax * 10, minVisibleMax * 2);
+  const maxVisibleMax = Math.max(safeAutoMax, minVisibleMax);
   return { minVisibleMax, maxVisibleMax };
 }
 
@@ -1554,10 +1554,13 @@ export function computeVolumeBreakMarker(
   barX: number,
   barY: number,
   width: number
-): Array<{ x: number; y: number; width: number; height: number }> {
+): Array<{ x1: number; y1: number; x2: number; y2: number; strokeWidth: number }> {
+  const x1 = barX - 0.5;
+  const x2 = barX + width + 0.5;
+  const slant = Math.min(3, Math.max(1.5, width * 0.2));
   return [
-    { x: barX - 0.5, y: barY + 2, width: width + 1, height: 2 },
-    { x: barX - 0.5, y: barY + 6, width: width + 1, height: 2 },
+    { x1, y1: barY + 2 + slant, x2, y2: barY + 2, strokeWidth: 1.5 },
+    { x1, y1: barY + 6 + slant, x2, y2: barY + 6, strokeWidth: 1.5 },
   ];
 }
 

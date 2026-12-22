@@ -3756,7 +3756,6 @@ export default function ChartWidget({
                 resetChartPanel('price');
               }}
             >
-              <title>Scroll or drag vertically to zoom price scale (Double-click or press 0 to reset)</title>
             </rect>
 
             <defs>
@@ -4118,64 +4117,104 @@ export default function ChartWidget({
                 />
               )}
 
-              {volExtraHeight >= 16 && (
-                <text
-                  x={paddingLeft - 12}
-                  y={volPaddingTop + 6}
-                  textAnchor="end"
-                  fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
-                  fontSize="8.5"
-                  fontFamily="monospace"
-                  fontWeight="bold"
-                  className="pointer-events-none"
-                >
-                  {formatAxisVolume(topBoundaryVolume)}
-                </text>
-              )}
+              {(() => {
+                const MIN_VOL_LABEL_GAP = 12;
+                const baselineLabelY = volBaselineY + 3;
+                const occupiedLabelYs: number[] = [baselineLabelY];
 
-              {niceTicks({ min: 0, max: visibleMaxVolume, heightPx: volScaleHeight, minSpacingPx: 18, minTicks: 3 })
-                .filter((lvl) => lvl > 0)
-                .map((lvl) => (
-                  <text
-                    key={`vol-tick-${lvl}`}
-                    x={paddingLeft - 12}
-                    y={getVolY(lvl) + 3}
-                    textAnchor="end"
-                    fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
-                    fontSize="9.5"
-                    fontFamily="monospace"
-                    fontWeight="bold"
-                    className="pointer-events-none"
-                  >
-                    {formatAxisVolume(lvl)}
-                  </text>
-                ))}
-              {isVolYZoomed && (
-                <text
-                  x={paddingLeft - 12}
-                  y={getVolY(visibleMaxVolume * 0.5) + 3}
-                  textAnchor="end"
-                  fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
-                  fontSize="8.5"
-                  fontFamily="monospace"
-                  fontWeight="bold"
-                  className="pointer-events-none"
-                >
-                  {formatAxisVolume(visibleMaxVolume * 0.5)}
-                </text>
-              )}
-              <text
-                x={paddingLeft - 12}
-                y={volBaselineY + 3}
-                textAnchor="end"
-                fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#e4e4e7'}
-                fontSize="9.5"
-                fontFamily="monospace"
-                fontWeight="bold"
-                className="pointer-events-none"
-              >
-                0
-              </text>
+                const tickLabels = niceTicks({
+                  min: 0,
+                  max: visibleMaxVolume,
+                  heightPx: volScaleHeight,
+                  minSpacingPx: 18,
+                  minTicks: 3,
+                })
+                  .filter((lvl) => lvl > 0)
+                  .map((lvl) => ({ lvl, y: getVolY(lvl) + 3 }))
+                  .filter(({ y }) => {
+                    if (occupiedLabelYs.some((oy) => Math.abs(y - oy) < MIN_VOL_LABEL_GAP)) {
+                      return false;
+                    }
+                    occupiedLabelYs.push(y);
+                    return true;
+                  });
+
+                const topBoundaryLabelY = volPaddingTop + 6;
+                const showTopBoundaryLabel =
+                  volExtraHeight >= 16 &&
+                  occupiedLabelYs.every((oy) => Math.abs(topBoundaryLabelY - oy) >= MIN_VOL_LABEL_GAP);
+                if (showTopBoundaryLabel) {
+                  occupiedLabelYs.push(topBoundaryLabelY);
+                }
+
+                const midZoomLabelY = getVolY(visibleMaxVolume * 0.5) + 3;
+                const showMidZoomLabel =
+                  isVolYZoomed &&
+                  occupiedLabelYs.every((oy) => Math.abs(midZoomLabelY - oy) >= MIN_VOL_LABEL_GAP);
+
+                return (
+                  <>
+                    {showTopBoundaryLabel && (
+                      <text
+                        x={paddingLeft - 12}
+                        y={topBoundaryLabelY}
+                        textAnchor="end"
+                        fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
+                        fontSize="8.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        className="pointer-events-none"
+                      >
+                        {formatAxisVolume(topBoundaryVolume)}
+                      </text>
+                    )}
+
+                    {tickLabels.map(({ lvl, y }) => (
+                      <text
+                        key={`vol-tick-${lvl}`}
+                        x={paddingLeft - 12}
+                        y={y}
+                        textAnchor="end"
+                        fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
+                        fontSize="9.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        className="pointer-events-none"
+                      >
+                        {formatAxisVolume(lvl)}
+                      </text>
+                    ))}
+
+                    {showMidZoomLabel && (
+                      <text
+                        x={paddingLeft - 12}
+                        y={midZoomLabelY}
+                        textAnchor="end"
+                        fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#a1a1aa'}
+                        fontSize="8.5"
+                        fontFamily="monospace"
+                        fontWeight="bold"
+                        className="pointer-events-none"
+                      >
+                        {formatAxisVolume(visibleMaxVolume * 0.5)}
+                      </text>
+                    )}
+
+                    <text
+                      x={paddingLeft - 12}
+                      y={baselineLabelY}
+                      textAnchor="end"
+                      fill={isVolYAxisHovered || isVolYAxisDragging ? '#ff9900' : '#e4e4e7'}
+                      fontSize="9.5"
+                      fontFamily="monospace"
+                      fontWeight="bold"
+                      className="pointer-events-none"
+                    >
+                      0
+                    </text>
+                  </>
+                );
+              })()}
 
               <g clipPath="url(#gp-vol-plot-clip)">
                 {history.map((h, i) => {
@@ -4217,13 +4256,15 @@ export default function ChartWidget({
                         data-empty-bar-tick={isEmptyTick ? 'true' : undefined}
                       />
                       {breakSlashes.map((slash, si) => (
-                        <rect
+                        <line
                           key={`vol-break-${i}-${si}`}
-                          x={slash.x}
-                          y={slash.y}
-                          width={slash.width}
-                          height={slash.height}
-                          fill={CHART_THEME.ui.panelBg}
+                          x1={slash.x1}
+                          y1={slash.y1}
+                          x2={slash.x2}
+                          y2={slash.y2}
+                          stroke={CHART_THEME.ui.panelBg}
+                          strokeWidth={slash.strokeWidth}
+                          strokeLinecap="butt"
                           data-vol-break="true"
                         />
                       ))}
@@ -4292,7 +4333,6 @@ export default function ChartWidget({
                   resetChartPanel('volume');
                 }}
               >
-                <title>Scroll or drag vertically to zoom volume scale (Double-click or press 0 to reset)</title>
               </rect>
 
               <defs>
@@ -4625,7 +4665,6 @@ export default function ChartWidget({
                   resetChartPanel('rsi');
                 }}
               >
-                <title>Scroll or drag vertically to zoom RSI scale (Double-click or press 0 to reset)</title>
               </rect>
 
               <defs>
@@ -4894,7 +4933,6 @@ export default function ChartWidget({
                   resetChartPanel('macd');
                 }}
               >
-                <title>Scroll or drag vertically to zoom MACD scale (Double-click or press 0 to reset)</title>
               </rect>
 
               <defs>
@@ -5398,7 +5436,6 @@ export default function ChartWidget({
                   resetChartPanel('atr');
                 }}
               >
-                <title>Scroll or drag vertically to zoom ATR scale (Double-click or press 0 to reset)</title>
               </rect>
 
               <defs>
@@ -5604,7 +5641,6 @@ export default function ChartWidget({
                   resetChartPanel('obv');
                 }}
               >
-                <title>Scroll or drag vertically to zoom OBV scale (Double-click or press 0 to reset)</title>
               </rect>
 
               <defs>

@@ -285,8 +285,8 @@ test('Part B3: computeChartBarGeometry and 252-bar 1Y SSR render scale cleanly w
   assert.equal(isEmptyLiveBar({ open: 100, high: 100, low: 100, close: 100, volume: 10 }, true), false);
   const slashes = computeVolumeBreakMarker(50, 10, 4);
   assert.equal(slashes.length, 2);
-  assert.deepEqual(slashes[0], { x: 49.5, y: 12, width: 5, height: 2 });
-  assert.deepEqual(slashes[1], { x: 49.5, y: 16, width: 5, height: 2 });
+  assert.deepEqual(slashes[0], { x1: 49.5, y1: 13.5, x2: 54.5, y2: 12, strokeWidth: 1.5 });
+  assert.deepEqual(slashes[1], { x1: 49.5, y1: 17.5, x2: 54.5, y2: 16, strokeWidth: 1.5 });
 
   // Render full 252-bar 1Y chart with split annotation, HI/LO/PC, and current-price line
   clearMarketHistoryCache();

@@ -166,9 +166,13 @@ test('Volume zoom narrows/expands upper bound, preserves zero baseline, never go
   const zoomedIn = computeScaledVolumeMax(autoMax, autoMax, 2);
   assert.equal(zoomedIn, 500_000);
 
-  // Zoom out (factor < 1) raises visible max volume -> compresses volume bars toward 0 baseline
+  // Zoom out (factor < 1) cannot exceed autoMaxVolume (lower zoom-out boundary)
   const zoomedOut = computeScaledVolumeMax(autoMax, autoMax, 0.5);
-  assert.equal(zoomedOut, 2_000_000);
+  assert.equal(zoomedOut, autoMax);
+
+  // Zooming out after zooming in returns up to autoMax, never beyond
+  const backOut = computeScaledVolumeMax(zoomedIn, autoMax, 0.25);
+  assert.equal(backOut, autoMax);
 
   // Extreme zoom in cannot collapse below minVisibleMax and stays strictly positive
   let cur = autoMax;
@@ -178,12 +182,13 @@ test('Volume zoom narrows/expands upper bound, preserves zero baseline, never go
   assert.equal(cur, minVisibleMax);
   assert.ok(cur >= 1);
 
-  // Extreme zoom out cannot exceed maxVisibleMax
+  // Extreme zoom out cannot exceed maxVisibleMax (which equals autoMax)
   cur = autoMax;
   for (let i = 0; i < 40; i++) {
     cur = computeScaledVolumeMax(cur, autoMax, 0.5);
   }
   assert.equal(cur, maxVisibleMax);
+  assert.equal(cur, autoMax);
 });
 
 test('Volume limited dynamic height expands up to +50px (125px max), fits taller bars where possible, preserves small bar magnification, and clips extreme outliers', () => {
