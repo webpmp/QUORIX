@@ -765,4 +765,31 @@ export interface CompanyFundamentalsResponse {
   error?: string;
 }
 
+export interface DividendEventItem {
+  exDate: string; // YYYY-MM-DD
+  amount: number;
+}
+
+export interface DividendAnnualItem {
+  year: number;
+  label: string;          // e.g. '2025' or '2026 YTD'
+  dps: number;            // Sum of ex-dividend event amounts for the calendar year
+  paymentCount: number;   // Number of dividend events included
+  yoyGrowthPct: number | null; // null when first year, prior DPS is 0, or current YTD year
+  yoyLabel: string;       // e.g. '+3.9%', 'n/a', 'Suspended', 'YTD'
+  isCurrentYear: boolean;
+  isSuspended: boolean;
+}
+
+export interface CompanyDividendsResponse {
+  success: boolean;
+  symbol: string;
+  currency?: string;
+  status: 'ok' | 'empty' | 'error';
+  provider: 'yahoo';
+  annual: DividendAnnualItem[];
+  events: DividendEventItem[];
+  error?: string;
+}
+
 

@@ -657,6 +657,20 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
       'Company-wide cash spent buying back the company’s own shares. The provider reports cash outflows as negative values, so the Capital Returns chart negates them for display.',
     category: 'FUNDAMENTALS',
   },
+  {
+    id: 'dividend-per-share-dps',
+    term: 'Dividend Per Share (DPS)',
+    definition:
+      'Total cash dividends paid per share in a calendar year, grouped by ex-dividend date and including special dividends. Split-adjusted for historical comparability.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'dividend-growth-yoy',
+    term: 'Dividend Growth (YoY)',
+    definition:
+      'Year-over-year percentage change in annual Dividend Per Share between consecutive completed calendar years. Partial current-year (YTD) totals and zero prior years are excluded.',
+    category: 'FUNDAMENTALS',
+  },
 
   // --- PORTFOLIO RISK MONITOR TERMS ---
   {
