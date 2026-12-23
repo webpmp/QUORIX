@@ -18,8 +18,6 @@ import {
   type SplitEvent,
 } from '../utils/shareContinuityGuard';
 import ExpandableChartCard from './ExpandableChartCard';
-import TerminalGlossaryModal from './PortfolioGlossaryModal';
-import TerminalGlossaryButton from './TerminalGlossaryButton';
 
 interface FundamentalsPanelProps {
   symbol: string;
@@ -209,7 +207,6 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
-  const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const savedScrollTopRef = useRef<number>(0);
   const prevExpandedIdRef = useRef<string | null>(null);
@@ -475,13 +472,6 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
           )}
         </div>
       )}
-
-      {/* Shared Glossary Modal */}
-      <TerminalGlossaryModal
-        isOpen={glossaryOpen}
-        onClose={() => setGlossaryOpen(false)}
-        initialCode="DES"
-      />
     </div>
   );
 };

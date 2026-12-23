@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Header from './components/Header';
-import TerminalGlossaryModal, { resolveGlossaryCode, type TerminalGlossaryCode } from './components/PortfolioGlossaryModal';
+import TerminalGlossaryModal, { resolveGlossaryCodeForView, type TerminalGlossaryCode } from './components/PortfolioGlossaryModal';
 import TickerTape, { TapeDisplayMode } from './components/TickerTape';
 import { resolveSidebarScreenTarget, resolveSelectedSidebarCommand } from './utils/commandVisibility';
 
@@ -704,7 +704,7 @@ export default function App() {
       <Header
         currentCommand={currentCommand}
         onOpenGlossary={(screen) => {
-          setGlobalGlossaryCode(resolveGlossaryCode(screen));
+          setGlobalGlossaryCode(resolveGlossaryCodeForView(screen, activeDesTab));
           setGlobalGlossaryOpen(true);
         }}
         onCommandChange={(val) => {
