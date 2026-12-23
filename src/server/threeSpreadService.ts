@@ -1772,6 +1772,8 @@ export async function fetchCompanyFundamentals(
     { cat: 'cash_and_equivalents', key: 'cashAndEquivalents' },
     { cat: 'total_debt', key: 'totalDebt' },
     { cat: 'stock_based_compensation', key: 'sbc' },
+    { cat: 'dividends_and_distributions_paid', key: 'dividendsPaid' },
+    { cat: 'repurchases_of_stock', key: 'shareRepurchases' },
   ];
 
   const periodMap = new Map<string, Partial<FundamentalsPeriodItem>>();
@@ -1810,9 +1812,9 @@ export async function fetchCompanyFundamentals(
           limit: maxLimit,
         }
       );
-      return { key, rows: Array.isArray(resp?.data) ? resp.data : [] };
+      return { key, rows: Array.isArray(resp?.data) ? resp.data : [], failed: false };
     } catch {
-      return { key, rows: [] };
+      return { key, rows: [], failed: true };
     }
   });
 
@@ -1855,7 +1857,14 @@ export async function fetchCompanyFundamentals(
   }
 
   // Aggregate metrics into periodMap
-  for (const { key, rows } of metricResults) {
+  let dividendsStatus: 'ok' | 'empty' | 'error' = 'empty';
+  let repurchasesStatus: 'ok' | 'empty' | 'error' = 'empty';
+  for (const { key, rows, failed } of metricResults) {
+    if (key === 'dividendsPaid') {
+      dividendsStatus = failed ? 'error' : rows.length > 0 ? 'ok' : 'empty';
+    } else if (key === 'shareRepurchases') {
+      repurchasesStatus = failed ? 'error' : rows.length > 0 ? 'ok' : 'empty';
+    }
     for (const r of rows) {
       const pEnd = r.period_end;
       if (!pEnd) continue;
@@ -1877,6 +1886,8 @@ export async function fetchCompanyFundamentals(
       else if (key === 'cashAndEquivalents') item.cashAndEquivalents = numVal;
       else if (key === 'totalDebt') item.totalDebt = numVal;
       else if (key === 'sbc') item.sbc = numVal;
+      else if (key === 'dividendsPaid') item.dividendsPaid = numVal;
+      else if (key === 'shareRepurchases') item.shareRepurchases = numVal;
     }
   }
 
@@ -1908,6 +1919,8 @@ export async function fetchCompanyFundamentals(
         capex: p.capex ?? null,
         fcf: p.fcf ?? null,
         sbc: p.sbc ?? null,
+        dividendsPaid: p.dividendsPaid ?? null,
+        shareRepurchases: p.shareRepurchases ?? null,
         cashAndEquivalents: p.cashAndEquivalents ?? null,
         totalDebt: p.totalDebt ?? null,
         currentRatio: p.currentRatio ?? null,
@@ -1922,6 +1935,8 @@ export async function fetchCompanyFundamentals(
     periodType: periodTypeInput,
     periods: sortedPeriods,
     currency: detectedCurrency,
+    dividendsStatus,
+    repurchasesStatus,
   };
 
   return setCached(cacheKey, payload, FUNDAMENTALS_CACHE_TTL_MS);
