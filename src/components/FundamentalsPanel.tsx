@@ -56,6 +56,27 @@ function useContainerDimensions() {
 import { formatCurrencyBillions, formatEps, formatPercent, formatRatio } from '../utils/fundamentalsFormat';
 export { formatCurrencyBillions, formatEps, formatPercent, formatRatio };
 
+// Exported pure helper for FCF vs SBC tooltip calculation (returns 'n/a' on zero/negative/missing FCF or missing SBC).
+export function computeSbcPctOfFcf(
+  fcf: number | null | undefined,
+  sbc: number | null | undefined
+): string {
+  if (
+    fcf === null ||
+    fcf === undefined ||
+    Number.isNaN(fcf) ||
+    !Number.isFinite(fcf) ||
+    fcf <= 0 ||
+    sbc === null ||
+    sbc === undefined ||
+    Number.isNaN(sbc) ||
+    !Number.isFinite(sbc)
+  ) {
+    return 'n/a';
+  }
+  return `${((sbc / fcf) * 100).toFixed(1)}%`;
+}
+
 // Helper to compute a padded domain [min, max] that includes zero and prevents 0-height ranges
 function computePaddedDomain(
   values: (number | null | undefined)[],
@@ -289,6 +310,31 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
               />
             ) : null
           )}
+          {(!expandedChartId || expandedChartId === 'chart-fcf-sbc') && (
+            <ExpandableChartCard
+              id="chart-fcf-sbc"
+              title="FCF VS SBC"
+              isExpanded={expandedChartId === 'chart-fcf-sbc'}
+              onToggleExpand={() => toggleExpand('chart-fcf-sbc')}
+              legend={
+                <>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#00ff00' }} /> Free Cash Flow
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#ff9900' }} /> SBC
+                  </span>
+                </>
+              }
+            >
+              <FcfVsSbcChart
+                periods={periods}
+                periodType={periodType}
+                symbol={symbol}
+                isExpanded={expandedChartId === 'chart-fcf-sbc'}
+              />
+            </ExpandableChartCard>
+          )}
         </div>
       )}
 
@@ -377,13 +423,18 @@ export const FundamentalsChartCard: React.FC<FundamentalsChartCardProps> = ({
               {item.label}
             </span>
           ))}
+          {cardId === 'chart-profitability' && !readOnly && (
+            <span className="inline-flex items-center gap-1 text-zinc-300">
+              <span className="w-2 h-0.5" style={{ backgroundColor: '#06b6d4' }} /> ROIC
+            </span>
+          )}
         </>
       }
     >
       {cardId === 'chart-revenue-earnings' ? (
         <RevenueEarningsChart {...chartProps} />
       ) : cardId === 'chart-profitability' ? (
-        <ProfitabilityChart {...chartProps} />
+        <ProfitabilityChart {...chartProps} showRoic={!readOnly} />
       ) : cardId === 'chart-cash-flow' ? (
         <CashFlowChart {...chartProps} />
       ) : (
@@ -795,7 +846,8 @@ const ProfitabilityChart: React.FC<{
   periodType: string;
   symbol: string;
   isExpanded: boolean;
-}> = ({ periods, periodType, symbol }) => {
+  showRoic?: boolean;
+}> = ({ periods, periodType, symbol, showRoic = false }) => {
   const { ref, width, height } = useContainerDimensions();
   // Unique per instance: FND and QI (or several QI answers) can be mounted at once.
   const clipId = useSvgId('prof-lines-clip');
@@ -813,13 +865,17 @@ const ProfitabilityChart: React.FC<{
   const innerW = Math.max(10, width - padding.left - padding.right);
   const innerH = Math.max(10, height - padding.top - padding.bottom);
   const animProgress = useChartLoadAnimation(
-    `${symbol}|${periodType}|${periods.map((p) => `${p.periodEnd}:${p.grossMargin}:${p.operatingMargin}:${p.netMargin}:${p.roe}`).join(',')}`,
+    `${symbol}|${periodType}|${showRoic}|${periods.map((p) => `${p.periodEnd}:${p.grossMargin}:${p.operatingMargin}:${p.netMargin}:${p.roe}:${p.roic}`).join(',')}`,
     100,
     850
   );
 
   const allVals = periods
-    .flatMap((p) => [p.grossMargin, p.operatingMargin, p.netMargin, p.roe])
+    .flatMap((p) =>
+      showRoic
+        ? [p.grossMargin, p.operatingMargin, p.netMargin, p.roe, p.roic]
+        : [p.grossMargin, p.operatingMargin, p.netMargin, p.roe]
+    )
     .filter((v): v is number => v !== null && !Number.isNaN(v));
 
   const hasData = allVals.length > 0;
@@ -903,6 +959,7 @@ const ProfitabilityChart: React.FC<{
   const opPoints = getPoints((p) => p.operatingMargin);
   const netPoints = getPoints((p) => p.netMargin);
   const roePoints = getPoints((p) => p.roe);
+  const roicPoints = showRoic ? getPoints((p) => p.roic) : null;
 
   const currentHighlightIdx = pinnedIdx !== null ? pinnedIdx : activeIdx;
   const activePeriod = currentHighlightIdx !== null ? periods[currentHighlightIdx] : null;
@@ -989,6 +1046,7 @@ const ProfitabilityChart: React.FC<{
           {opPoints && <polyline fill="none" stroke="#e67e22" strokeWidth="2" points={opPoints} />}
           {netPoints && <polyline fill="none" stroke="#2ecc71" strokeWidth="2" points={netPoints} />}
           {roePoints && <polyline fill="none" stroke="#9b59b6" strokeWidth="2" strokeDasharray="4 2" points={roePoints} />}
+          {roicPoints && <polyline fill="none" stroke="#06b6d4" strokeWidth="2" strokeDasharray="6 3" points={roicPoints} />}
         </g>
 
         {/* Dots on Gross, Operating, Net, and ROE for all periods */}
@@ -1050,6 +1108,16 @@ const ProfitabilityChart: React.FC<{
                   strokeWidth={isCurrent ? 2 : 1}
                 />
               )}
+              {showRoic && p.roic !== null && (
+                <circle
+                  cx={x}
+                  cy={getY(p.roic)!}
+                  r={isCurrent ? 5.5 : 3.5}
+                  fill="#06b6d4"
+                  stroke={isCurrent ? '#ffffff' : '#000'}
+                  strokeWidth={isCurrent ? 2 : 1}
+                />
+              )}
             </g>
           );
         })}
@@ -1089,6 +1157,9 @@ const ProfitabilityChart: React.FC<{
             { color: '#e67e22', name: 'Operating Margin', value: formatPercent(activePeriod.operatingMargin) },
             { color: '#2ecc71', name: 'Net Margin', value: formatPercent(activePeriod.netMargin) },
             { color: '#9b59b6', name: 'ROE', value: formatPercent(activePeriod.roe) },
+            ...(showRoic
+              ? [{ color: '#06b6d4', name: 'ROIC', value: formatPercent(activePeriod.roic) }]
+              : []),
           ]}
         />
       )}
@@ -1732,6 +1803,274 @@ const FinancialHealthChart: React.FC<{
             { color: '#2ecc71', name: 'Cash & Equiv', value: formatCurrencyBillions(activePeriod.cashAndEquivalents) },
             { color: '#e74c3c', name: 'Total Debt', value: formatCurrencyBillions(activePeriod.totalDebt) },
             { color: '#3498db', name: 'Current Ratio', value: formatRatio(activePeriod.currentRatio) },
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SVG CHART 5 (FND-ONLY): FCF VS SBC
+// ---------------------------------------------------------------------------
+export const FcfVsSbcChart: React.FC<{
+  periods: FundamentalsPeriodItem[];
+  periodType: string;
+  symbol: string;
+  isExpanded: boolean;
+}> = ({ periods, periodType, symbol }) => {
+  const { ref, width, height } = useContainerDimensions();
+  const padding = { top: 20, right: 24, bottom: 32, left: 75 };
+
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    setActiveIdx(null);
+    setPinnedIdx(null);
+  }, [periodType, symbol]);
+
+  const innerW = Math.max(10, width - padding.left - padding.right);
+  const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|sbc|${periods.map((p) => `${p.periodEnd}:${p.fcf}:${p.sbc}`).join(',')}`,
+    250,
+    850
+  );
+
+  const allVals = periods
+    .flatMap((p) => [p.fcf, p.sbc])
+    .filter((v): v is number => v !== null && v !== undefined && !Number.isNaN(v));
+  const hasData = allVals.length > 0;
+  const domain = computePaddedDomain(allVals, 1_000_000);
+
+  const getY = (val: number | null) => {
+    if (val === null || val === undefined || Number.isNaN(val)) return null;
+    return padding.top + innerH - ((val - domain.min) / domain.range) * innerH;
+  };
+
+  const zeroY = getY(0)!;
+  const n = periods.length;
+  const colWidth = innerW / Math.max(1, n);
+  const barW = Math.max(6, Math.min(28, (colWidth - 16) / 2));
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (n === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+    setMousePos({ x: clientX, y: clientY });
+    if (pinnedIdx === null) {
+      const plotX = clientX - padding.left;
+      const idx = Math.max(0, Math.min(n - 1, Math.floor(plotX / colWidth)));
+      setActiveIdx(idx);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    if (pinnedIdx === null) setActiveIdx(null);
+  };
+
+  const handleClickColumn = (idx: number) => {
+    if (pinnedIdx === idx) {
+      setPinnedIdx(null);
+    } else {
+      setPinnedIdx(idx);
+      setActiveIdx(idx);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (n === 0) return;
+    const cur = activeIdx ?? 0;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = Math.min(n - 1, cur + 1);
+      setActiveIdx(next);
+      setPinnedIdx(next);
+      setMousePos({ x: padding.left + next * colWidth + colWidth / 2, y: padding.top + innerH / 2 });
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = Math.max(0, cur - 1);
+      setActiveIdx(prev);
+      setPinnedIdx(prev);
+      setMousePos({ x: padding.left + prev * colWidth + colWidth / 2, y: padding.top + innerH / 2 });
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setPinnedIdx(null);
+      setActiveIdx(null);
+    }
+  };
+
+  const currentHighlightIdx = pinnedIdx !== null ? pinnedIdx : activeIdx;
+  const activePeriod = currentHighlightIdx !== null ? periods[currentHighlightIdx] : null;
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={0}
+      role="region"
+      aria-label="Free Cash Flow vs Stock-Based Compensation Chart. Use arrow keys to navigate periods, Escape to unpin."
+      onKeyDown={handleKeyDown}
+      className="w-full h-full min-h-0 overflow-hidden relative outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]/50"
+    >
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className="w-full h-full select-none font-mono block"
+      >
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padding.top + innerH * (1 - ratio);
+          const val = domain.min + domain.range * ratio;
+          return (
+            <g key={ratio}>
+              <line
+                x1={padding.left}
+                y1={y}
+                x2={width - padding.right}
+                y2={y}
+                stroke="#1f1f1f"
+                strokeDasharray="3 3"
+              />
+              <text x={padding.left - 8} y={y + 4} textAnchor="end" fill="#a1a1aa" fontSize="12">
+                {formatCurrencyBillions(val)}
+              </text>
+            </g>
+          );
+        })}
+
+        {zeroY >= padding.top && zeroY <= padding.top + innerH && (
+          <line
+            x1={padding.left}
+            y1={zeroY}
+            x2={width - padding.right}
+            y2={zeroY}
+            stroke="#a1a1aa"
+            strokeWidth="1.25"
+          />
+        )}
+
+        {currentHighlightIdx !== null && (
+          <g>
+            <rect
+              x={padding.left + currentHighlightIdx * colWidth}
+              y={padding.top}
+              width={colWidth}
+              height={innerH}
+              fill="#ffffff"
+              fillOpacity="0.04"
+            />
+            <line
+              x1={padding.left + currentHighlightIdx * colWidth + colWidth / 2}
+              y1={padding.top}
+              x2={padding.left + currentHighlightIdx * colWidth + colWidth / 2}
+              y2={padding.top + innerH}
+              stroke="#ff9900"
+              strokeWidth="1.5"
+              strokeDasharray={pinnedIdx !== null ? undefined : '3 3'}
+            />
+          </g>
+        )}
+
+        {periods.map((p, idx) => {
+          const isCurrent = currentHighlightIdx === idx;
+          const xGroup = padding.left + idx * colWidth + (colWidth - barW * 2 - 4) / 2;
+          const showLabel = shouldShowXLabel(idx, periods.length, innerW);
+
+          let fcfBar = null;
+          if (p.fcf !== null && p.fcf !== undefined && !Number.isNaN(p.fcf)) {
+            const yTop = getY(p.fcf)!;
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
+            fcfBar = (
+              <rect
+                x={xGroup}
+                y={barY}
+                width={barW}
+                height={barH}
+                fill="#00ff00"
+                opacity={currentHighlightIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+            );
+          }
+
+          let sbcBar = null;
+          if (p.sbc !== null && p.sbc !== undefined && !Number.isNaN(p.sbc)) {
+            const yTop = getY(p.sbc)!;
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
+            sbcBar = (
+              <rect
+                x={xGroup + barW + 4}
+                y={barY}
+                width={barW}
+                height={barH}
+                fill="#ff9900"
+                opacity={currentHighlightIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+            );
+          }
+
+          return (
+            <g key={p.periodEnd}>
+              {fcfBar}
+              {sbcBar}
+              {showLabel && (
+                <text
+                  x={padding.left + idx * colWidth + colWidth / 2}
+                  y={height - 8}
+                  textAnchor="middle"
+                  fill={isCurrent ? '#ffffff' : '#a1a1aa'}
+                  fontWeight={isCurrent ? 'bold' : 'normal'}
+                  fontSize="12"
+                >
+                  {p.periodLabel}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {periods.map((p, idx) => (
+          <rect
+            key={`hit-${p.periodEnd}`}
+            x={padding.left + idx * colWidth}
+            y={padding.top}
+            width={colWidth}
+            height={innerH}
+            fill="transparent"
+            className="cursor-pointer"
+            onClick={() => handleClickColumn(idx)}
+          />
+        ))}
+      </svg>
+
+      {!hasData && (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-400 bg-black/40">
+          N/A (No FCF or SBC history available)
+        </div>
+      )}
+
+      {activePeriod && (
+        <ChartTooltipOverlay
+          periodLabel={activePeriod.periodLabel}
+          pinned={pinnedIdx !== null}
+          x={mousePos.x}
+          y={mousePos.y}
+          containerWidth={width}
+          containerHeight={height}
+          series={[
+            { color: '#00ff00', name: 'Free Cash Flow', value: formatCurrencyBillions(activePeriod.fcf) },
+            { color: '#ff9900', name: 'SBC', value: formatCurrencyBillions(activePeriod.sbc) },
+            { color: '#a1a1aa', name: 'SBC % of FCF', value: computeSbcPctOfFcf(activePeriod.fcf, activePeriod.sbc) },
           ]}
         />
       )}

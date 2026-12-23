@@ -1771,6 +1771,7 @@ export async function fetchCompanyFundamentals(
     { cat: 'net_income', key: 'netIncome' },
     { cat: 'cash_and_equivalents', key: 'cashAndEquivalents' },
     { cat: 'total_debt', key: 'totalDebt' },
+    { cat: 'stock_based_compensation', key: 'sbc' },
   ];
 
   const periodMap = new Map<string, Partial<FundamentalsPeriodItem>>();
@@ -1875,6 +1876,7 @@ export async function fetchCompanyFundamentals(
       else if (key === 'netIncome') item.netIncome = numVal;
       else if (key === 'cashAndEquivalents') item.cashAndEquivalents = numVal;
       else if (key === 'totalDebt') item.totalDebt = numVal;
+      else if (key === 'sbc') item.sbc = numVal;
     }
   }
 
@@ -1905,6 +1907,7 @@ export async function fetchCompanyFundamentals(
         cfo: p.cfo ?? null,
         capex: p.capex ?? null,
         fcf: p.fcf ?? null,
+        sbc: p.sbc ?? null,
         cashAndEquivalents: p.cashAndEquivalents ?? null,
         totalDebt: p.totalDebt ?? null,
         currentRatio: p.currentRatio ?? null,
