@@ -161,6 +161,7 @@ import {
   isThreeSpreadConfigured,
   setRuntimeThreeSpreadApiKey,
 } from "./src/server/threeSpreadService";
+import { fetchYahooDividends } from "./src/server/yahooDividendsService";
 import {
   clearSectorRotationCache,
   getSectorRotationData,
@@ -7540,6 +7541,27 @@ app.get("/api/financials/fundamentals", async (req, res) => {
       error: "Unable to retrieve company fundamentals.",
     });
   }
+});
+
+// DES FUNDAMENTALS — Dividend Per Share (Yahoo Finance events=div, range=10y)
+app.get("/api/financials/dividends", async (req, res) => {
+  const symbol = typeof req.query.symbol === "string" ? req.query.symbol.trim().toUpperCase() : "";
+  const force = req.query.force === "true";
+
+  if (!symbol) {
+    return res.status(400).json({
+      success: false,
+      symbol: "",
+      status: "error",
+      provider: "yahoo",
+      annual: [],
+      events: [],
+      error: "Ticker symbol is required.",
+    });
+  }
+
+  const data = await fetchYahooDividends(symbol, { force });
+  return res.status(data.status === "error" ? 502 : 200).json(data);
 });
 
 // HILO (Market Highs & Lows) Endpoints

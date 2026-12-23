@@ -7,7 +7,12 @@ import {
 import { fetchFndFundamentals } from '../utils/fundamentalsClient';
 import { Skeleton } from './Skeleton';
 import { BookOpen, RefreshCw, AlertCircle } from 'lucide-react';
-import type { CompanyFundamentalsResponse, FundamentalsPeriodItem } from '../types';
+import type {
+  CompanyDividendsResponse,
+  CompanyFundamentalsResponse,
+  DividendAnnualItem,
+  FundamentalsPeriodItem,
+} from '../types';
 import ExpandableChartCard from './ExpandableChartCard';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
@@ -195,6 +200,8 @@ const ChartTooltipOverlay: React.FC<ChartTooltipOverlayProps> = ({
 export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) => {
   const [periodType, setPeriodType] = useState<'annual' | 'quarterly'>('annual');
   const [data, setData] = useState<CompanyFundamentalsResponse | null>(null);
+  const [divData, setDivData] = useState<CompanyDividendsResponse | null>(null);
+  const [divLoading, setDivLoading] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
@@ -221,6 +228,36 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
   useEffect(() => {
     fetchFundamentals();
   }, [symbol, periodType]);
+
+  useEffect(() => {
+    if (!symbol) return;
+    let cancelled = false;
+    setDivLoading(true);
+    fetch(`/api/financials/dividends?symbol=${encodeURIComponent(symbol)}`)
+      .then((res) => res.json())
+      .then((json: CompanyDividendsResponse) => {
+        if (!cancelled) setDivData(json);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDivData({
+            success: false,
+            symbol,
+            status: 'error',
+            provider: 'yahoo',
+            annual: [],
+            events: [],
+            error: 'Unable to load dividend history.',
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDivLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
 
   const toggleExpand = (id: string) => {
     if (expandedChartId === null && scrollContainerRef.current) {
@@ -377,6 +414,31 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
                 isExpanded={expandedChartId === 'chart-capital-returns'}
                 dividendsStatus={data?.dividendsStatus}
                 repurchasesStatus={data?.repurchasesStatus}
+              />
+            </ExpandableChartCard>
+          )}
+          {periodType === 'annual' && (!expandedChartId || expandedChartId === 'chart-dividend-per-share') && (
+            <ExpandableChartCard
+              id="chart-dividend-per-share"
+              title="DIVIDEND PER SHARE"
+              isExpanded={expandedChartId === 'chart-dividend-per-share'}
+              onToggleExpand={() => toggleExpand('chart-dividend-per-share')}
+              legend={
+                <>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#2ecc71' }} /> Annual DPS
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#ff9900' }} /> YTD (partial)
+                  </span>
+                </>
+              }
+            >
+              <DividendPerShareChart
+                annual={divData?.annual || []}
+                status={divLoading && !divData ? 'loading' : divData?.status || 'empty'}
+                error={divData?.error}
+                symbol={symbol}
               />
             </ExpandableChartCard>
           )}
@@ -2442,6 +2504,175 @@ export const CapitalReturnsChart: React.FC<{
                     ? 'n/a'
                     : formatCapitalValue(activePeriod.shareRepurchases),
             },
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SVG CHART 7 (FND-ONLY): DIVIDEND PER SHARE (YAHOO FINANCE, CALENDAR YEAR)
+// ---------------------------------------------------------------------------
+export const DividendPerShareChart: React.FC<{
+  annual: DividendAnnualItem[];
+  status: 'loading' | 'ok' | 'empty' | 'error';
+  error?: string;
+  symbol: string;
+}> = ({ annual, status, error, symbol }) => {
+  const { ref, width, height } = useContainerDimensions();
+  const padding = { top: 20, right: 24, bottom: 32, left: 65 };
+
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    setActiveIdx(null);
+    setPinnedIdx(null);
+  }, [symbol]);
+
+  if (status === 'loading') {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400 font-mono">
+        Loading dividend history...
+      </div>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center text-center px-4 text-xs font-mono">
+        <AlertCircle size={20} className="text-[#e74c3c] mb-1.5" />
+        <span className="text-white font-bold uppercase mb-0.5">Dividend Data Unavailable</span>
+        <span className="text-zinc-400">{error || 'Unable to load dividend history from Yahoo Finance.'}</span>
+      </div>
+    );
+  }
+
+  if (status === 'empty' || annual.length === 0) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400 font-mono">
+        No dividends reported
+      </div>
+    );
+  }
+
+  const innerW = Math.max(10, width - padding.left - padding.right);
+  const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const domain = computePaddedDomain(annual.map((a) => a.dps), 0.1);
+  const getY = (val: number) => padding.top + innerH - ((val - domain.min) / domain.range) * innerH;
+  const zeroY = getY(0);
+  const n = annual.length;
+  const colWidth = innerW / Math.max(1, n);
+  const barW = Math.max(10, Math.min(36, colWidth - 14));
+
+  const formatDps = (v: number) => (v === 0 ? '$0' : `$${v.toFixed(v < 0.1 ? 4 : 2)}`);
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+    setMousePos({ x: clientX, y: clientY });
+    if (pinnedIdx === null) {
+      const idx = Math.max(0, Math.min(n - 1, Math.floor((clientX - padding.left) / colWidth)));
+      setActiveIdx(idx);
+    }
+  };
+
+  const currentIdx = pinnedIdx !== null ? pinnedIdx : activeIdx;
+  const activeItem = currentIdx !== null ? annual[currentIdx] : null;
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={0}
+      role="region"
+      aria-label="Dividend Per Share Chart"
+      className="w-full h-full min-h-0 overflow-hidden relative outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]/50"
+    >
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => { if (pinnedIdx === null) setActiveIdx(null); }}
+        className="w-full h-full select-none font-mono block"
+      >
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padding.top + innerH * (1 - ratio);
+          const val = domain.min + domain.range * ratio;
+          return (
+            <g key={ratio}>
+              <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="#1f1f1f" strokeDasharray="3 3" />
+              <text x={padding.left - 8} y={y + 4} textAnchor="end" fill="#a1a1aa" fontSize="12">
+                {formatDps(val)}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={padding.left} y1={zeroY} x2={width - padding.right} y2={zeroY} stroke="#a1a1aa" strokeWidth="1.25" />
+
+        {annual.map((item, idx) => {
+          const isCurrent = currentIdx === idx;
+          const xCenter = padding.left + idx * colWidth + colWidth / 2;
+          const barX = xCenter - barW / 2;
+          const yTop = getY(item.dps);
+          const barH = Math.max(item.dps > 0 ? 2 : 1, zeroY - yTop);
+          const barColor = item.isSuspended ? '#ff4444' : item.isCurrentYear ? '#ff9900' : '#2ecc71';
+          return (
+            <g key={item.year}>
+              <rect
+                x={barX}
+                y={zeroY - barH}
+                width={barW}
+                height={barH}
+                fill={barColor}
+                opacity={currentIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+              {shouldShowXLabel(idx, n, innerW) && (
+                <text
+                  x={xCenter}
+                  y={height - 8}
+                  textAnchor="middle"
+                  fill={isCurrent ? '#ffffff' : '#a1a1aa'}
+                  fontWeight={isCurrent ? 'bold' : 'normal'}
+                  fontSize="12"
+                >
+                  {item.label}
+                </text>
+              )}
+              <rect
+                x={padding.left + idx * colWidth}
+                y={padding.top}
+                width={colWidth}
+                height={innerH}
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => {
+                  if (pinnedIdx === idx) setPinnedIdx(null);
+                  else { setPinnedIdx(idx); setActiveIdx(idx); }
+                }}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {activeItem && (
+        <ChartTooltipOverlay
+          periodLabel={activeItem.label}
+          pinned={pinnedIdx !== null}
+          x={mousePos.x}
+          y={mousePos.y}
+          containerWidth={width}
+          containerHeight={height}
+          series={[
+            { color: '#2ecc71', name: 'Annual DPS', value: formatDps(activeItem.dps) },
+            { color: '#ff9900', name: 'YoY Growth', value: activeItem.yoyLabel },
+            { color: '#a1a1aa', name: 'Payments', value: String(activeItem.paymentCount) },
+            { color: '#a1a1aa', name: 'Basis', value: 'Ex-date · incl. special' },
           ]}
         />
       )}
