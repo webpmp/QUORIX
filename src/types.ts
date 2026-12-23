@@ -742,6 +742,7 @@ export interface FundamentalsPeriodItem {
   cfo: number | null;             // Operating cash flow
   capex: number | null;           // Capital expenditures (positive outflow)
   fcf: number | null;             // Free cash flow
+  sbc: number | null;             // Stock-based compensation (FND-only FCF vs SBC card)
   // Chart 4: Financial Health
   cashAndEquivalents: number | null;
   totalDebt: number | null;

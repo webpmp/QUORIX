@@ -629,6 +629,20 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
       'Total debt divided by total stockholders’ equity. Measures corporate financial leverage and balance sheet risk relative to contributed equity capital.',
     category: 'FUNDAMENTALS',
   },
+  {
+    id: 'sbc-stock-based-compensation',
+    term: 'SBC (Stock-Based Compensation)',
+    definition:
+      'Compensation paid to employees through equity awards such as stock options and restricted stock units. It is a non-cash expense but can contribute to shareholder dilution.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'roic-return-on-invested-capital',
+    term: 'ROIC (Return on Invested Capital)',
+    definition:
+      'A measure of how efficiently a company generates after-tax operating profit relative to the capital invested in its business.',
+    category: 'FUNDAMENTALS',
+  },
 
   // --- PORTFOLIO RISK MONITOR TERMS ---
   {
