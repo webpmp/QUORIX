@@ -743,6 +743,9 @@ export interface FundamentalsPeriodItem {
   capex: number | null;           // Capital expenditures (positive outflow)
   fcf: number | null;             // Free cash flow
   sbc: number | null;             // Stock-based compensation (FND-only FCF vs SBC card)
+  // Chart 6 (FND-only): Capital Returns (raw provider values; negative = cash outflow)
+  dividendsPaid: number | null;
+  shareRepurchases: number | null;
   // Chart 4: Financial Health
   cashAndEquivalents: number | null;
   totalDebt: number | null;
@@ -757,6 +760,8 @@ export interface CompanyFundamentalsResponse {
   periodType: 'annual' | 'quarterly';
   periods: FundamentalsPeriodItem[];
   currency?: string;
+  dividendsStatus?: 'ok' | 'empty' | 'error';
+  repurchasesStatus?: 'ok' | 'empty' | 'error';
   error?: string;
 }
 

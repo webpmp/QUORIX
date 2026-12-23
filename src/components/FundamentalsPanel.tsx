@@ -56,6 +56,21 @@ function useContainerDimensions() {
 import { formatCurrencyBillions, formatEps, formatPercent, formatRatio } from '../utils/fundamentalsFormat';
 export { formatCurrencyBillions, formatEps, formatPercent, formatRatio };
 
+// Negate provider cash-outflow values for display (no Math.abs: positive source becomes negative).
+export function negateCashOutflow(raw: number | null | undefined): number | null {
+  if (raw === null || raw === undefined || Number.isNaN(raw) || !Number.isFinite(raw)) {
+    return null;
+  }
+  return raw === 0 ? 0 : -raw;
+}
+
+export function formatCapitalValue(raw: number | null | undefined): string {
+  const negated = negateCashOutflow(raw);
+  if (negated === null) return 'n/a';
+  if (negated === 0) return '$0';
+  return formatCurrencyBillions(negated);
+}
+
 // Exported pure helper for FCF vs SBC tooltip calculation (returns 'n/a' on zero/negative/missing FCF or missing SBC).
 export function computeSbcPctOfFcf(
   fcf: number | null | undefined,
@@ -332,6 +347,36 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
                 periodType={periodType}
                 symbol={symbol}
                 isExpanded={expandedChartId === 'chart-fcf-sbc'}
+              />
+            </ExpandableChartCard>
+          )}
+          {(!expandedChartId || expandedChartId === 'chart-capital-returns') && (
+            <ExpandableChartCard
+              id="chart-capital-returns"
+              title="CAPITAL RETURNS"
+              isExpanded={expandedChartId === 'chart-capital-returns'}
+              onToggleExpand={() => toggleExpand('chart-capital-returns')}
+              legend={
+                <>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#3498db' }} /> Dividends Paid
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#ff9900' }} /> Share Repurchases
+                  </span>
+                  {data?.dividendsStatus === 'empty' && (
+                    <span className="text-zinc-400 font-mono">No dividends reported</span>
+                  )}
+                </>
+              }
+            >
+              <CapitalReturnsChart
+                periods={periods}
+                periodType={periodType}
+                symbol={symbol}
+                isExpanded={expandedChartId === 'chart-capital-returns'}
+                dividendsStatus={data?.dividendsStatus}
+                repurchasesStatus={data?.repurchasesStatus}
               />
             </ExpandableChartCard>
           )}
@@ -2071,6 +2116,332 @@ export const FcfVsSbcChart: React.FC<{
             { color: '#00ff00', name: 'Free Cash Flow', value: formatCurrencyBillions(activePeriod.fcf) },
             { color: '#ff9900', name: 'SBC', value: formatCurrencyBillions(activePeriod.sbc) },
             { color: '#a1a1aa', name: 'SBC % of FCF', value: computeSbcPctOfFcf(activePeriod.fcf, activePeriod.sbc) },
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SVG CHART 6 (FND-ONLY): CAPITAL RETURNS (DIVIDENDS PAID + SHARE REPURCHASES)
+// ---------------------------------------------------------------------------
+export const CapitalReturnsChart: React.FC<{
+  periods: FundamentalsPeriodItem[];
+  periodType: string;
+  symbol: string;
+  isExpanded: boolean;
+  dividendsStatus?: 'ok' | 'empty' | 'error';
+  repurchasesStatus?: 'ok' | 'empty' | 'error';
+}> = ({
+  periods,
+  periodType,
+  symbol,
+  dividendsStatus,
+  repurchasesStatus,
+}) => {
+  const { ref, width, height } = useContainerDimensions();
+  const padding = { top: 20, right: 24, bottom: 32, left: 75 };
+
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    setActiveIdx(null);
+    setPinnedIdx(null);
+  }, [periodType, symbol]);
+
+  const bothError = dividendsStatus === 'error' && repurchasesStatus === 'error';
+  const partialError =
+    !bothError && (dividendsStatus === 'error' || repurchasesStatus === 'error');
+  if (bothError) {
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center text-center px-4 text-xs font-mono">
+        <AlertCircle size={20} className="text-[#e74c3c] mb-1.5" />
+        <span className="text-white font-bold uppercase mb-0.5">Capital Returns Data Error</span>
+        <span className="text-zinc-400">
+          Unable to retrieve dividends paid or share repurchases.
+        </span>
+      </div>
+    );
+  }
+
+  const innerW = Math.max(10, width - padding.left - padding.right);
+  const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const animProgress = useChartLoadAnimation(
+    `${symbol}|${periodType}|cap|${periods.map((p) => `${p.periodEnd}:${p.dividendsPaid}:${p.shareRepurchases}`).join(',')}`,
+    300,
+    850
+  );
+
+  const displayValues = periods
+    .flatMap((p) => [negateCashOutflow(p.dividendsPaid), negateCashOutflow(p.shareRepurchases)])
+    .filter((v): v is number => v !== null && !Number.isNaN(v));
+  const hasData = displayValues.length > 0;
+  const domain = computePaddedDomain(displayValues, 1_000_000);
+
+  const getY = (val: number | null) => {
+    if (val === null || Number.isNaN(val)) return null;
+    return padding.top + innerH - ((val - domain.min) / domain.range) * innerH;
+  };
+
+  const zeroY = getY(0)!;
+  const n = periods.length;
+  const colWidth = innerW / Math.max(1, n);
+  const barW = Math.max(6, Math.min(28, (colWidth - 16) / 2));
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (n === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+    setMousePos({ x: clientX, y: clientY });
+    if (pinnedIdx === null) {
+      const plotX = clientX - padding.left;
+      const idx = Math.max(0, Math.min(n - 1, Math.floor(plotX / colWidth)));
+      setActiveIdx(idx);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    if (pinnedIdx === null) setActiveIdx(null);
+  };
+
+  const handleClickColumn = (idx: number) => {
+    if (pinnedIdx === idx) {
+      setPinnedIdx(null);
+    } else {
+      setPinnedIdx(idx);
+      setActiveIdx(idx);
+    }
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (n === 0) return;
+    const cur = activeIdx ?? 0;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = Math.min(n - 1, cur + 1);
+      setActiveIdx(next);
+      setPinnedIdx(next);
+      setMousePos({ x: padding.left + next * colWidth + colWidth / 2, y: padding.top + innerH / 2 });
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = Math.max(0, cur - 1);
+      setActiveIdx(prev);
+      setPinnedIdx(prev);
+      setMousePos({ x: padding.left + prev * colWidth + colWidth / 2, y: padding.top + innerH / 2 });
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setPinnedIdx(null);
+      setActiveIdx(null);
+    }
+  };
+
+  const currentHighlightIdx = pinnedIdx !== null ? pinnedIdx : activeIdx;
+  const activePeriod = currentHighlightIdx !== null ? periods[currentHighlightIdx] : null;
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={0}
+      role="region"
+      aria-label="Capital Returns Chart. Use arrow keys to navigate periods, Escape to unpin."
+      onKeyDown={handleKeyDown}
+      className="w-full h-full min-h-0 overflow-hidden relative outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]/50"
+    >
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        className="w-full h-full select-none font-mono block"
+      >
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padding.top + innerH * (1 - ratio);
+          const val = domain.min + domain.range * ratio;
+          return (
+            <g key={ratio}>
+              <line
+                x1={padding.left}
+                y1={y}
+                x2={width - padding.right}
+                y2={y}
+                stroke="#1f1f1f"
+                strokeDasharray="3 3"
+              />
+              <text x={padding.left - 8} y={y + 4} textAnchor="end" fill="#a1a1aa" fontSize="12">
+                {formatCurrencyBillions(val)}
+              </text>
+            </g>
+          );
+        })}
+
+        {zeroY >= padding.top && zeroY <= padding.top + innerH && (
+          <line
+            x1={padding.left}
+            y1={zeroY}
+            x2={width - padding.right}
+            y2={zeroY}
+            stroke="#a1a1aa"
+            strokeWidth="1.25"
+          />
+        )}
+
+        {currentHighlightIdx !== null && (
+          <g>
+            <rect
+              x={padding.left + currentHighlightIdx * colWidth}
+              y={padding.top}
+              width={colWidth}
+              height={innerH}
+              fill="#ffffff"
+              fillOpacity="0.04"
+            />
+            <line
+              x1={padding.left + currentHighlightIdx * colWidth + colWidth / 2}
+              y1={padding.top}
+              x2={padding.left + currentHighlightIdx * colWidth + colWidth / 2}
+              y2={padding.top + innerH}
+              stroke="#ff9900"
+              strokeWidth="1.5"
+              strokeDasharray={pinnedIdx !== null ? undefined : '3 3'}
+            />
+          </g>
+        )}
+
+        {periods.map((p, idx) => {
+          const isCurrent = currentHighlightIdx === idx;
+          const xGroup = padding.left + idx * colWidth + (colWidth - barW * 2 - 4) / 2;
+          const showLabel = shouldShowXLabel(idx, periods.length, innerW);
+
+          const divDisplay = negateCashOutflow(p.dividendsPaid);
+          let divBar = null;
+          if (divDisplay !== null && dividendsStatus !== 'empty' && dividendsStatus !== 'error') {
+            const yTop = getY(divDisplay)!;
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
+            divBar = (
+              <rect
+                x={xGroup}
+                y={barY}
+                width={barW}
+                height={barH}
+                fill="#3498db"
+                opacity={currentHighlightIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+            );
+          }
+
+          const repDisplay = negateCashOutflow(p.shareRepurchases);
+          let repBar = null;
+          if (repDisplay !== null && repurchasesStatus !== 'empty' && repurchasesStatus !== 'error') {
+            const yTop = getY(repDisplay)!;
+            const barH = Math.max(1, Math.abs(yTop - zeroY)) * animProgress;
+            const barY = yTop < zeroY ? zeroY - barH : zeroY;
+            repBar = (
+              <rect
+                x={xGroup + barW + 4}
+                y={barY}
+                width={barW}
+                height={barH}
+                fill="#ff9900"
+                opacity={currentHighlightIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+            );
+          }
+
+          return (
+            <g key={p.periodEnd}>
+              {divBar}
+              {repBar}
+              {showLabel && (
+                <text
+                  x={padding.left + idx * colWidth + colWidth / 2}
+                  y={height - 8}
+                  textAnchor="middle"
+                  fill={isCurrent ? '#ffffff' : '#a1a1aa'}
+                  fontWeight={isCurrent ? 'bold' : 'normal'}
+                  fontSize="12"
+                >
+                  {p.periodLabel}
+                </text>
+              )}
+            </g>
+          );
+        })}
+
+        {periods.map((p, idx) => (
+          <rect
+            key={`hit-${p.periodEnd}`}
+            x={padding.left + idx * colWidth}
+            y={padding.top}
+            width={colWidth}
+            height={innerH}
+            fill="transparent"
+            className="cursor-pointer"
+            onClick={() => handleClickColumn(idx)}
+          />
+        ))}
+      </svg>
+
+      {!hasData && (
+        <div className="absolute inset-0 flex items-center justify-center text-xs text-zinc-400 bg-black/40">
+          {dividendsStatus === 'empty'
+            ? 'No dividends reported'
+            : 'N/A (No capital returns history available)'}
+        </div>
+      )}
+
+      {dividendsStatus === 'empty' && hasData && (
+        <div className="absolute top-1.5 right-3 text-xs text-zinc-400 font-mono pointer-events-none">
+          No dividends reported
+        </div>
+      )}
+
+      {partialError && (
+        <div className="absolute top-1.5 right-3 text-xs text-[#ff4444] font-mono pointer-events-none">
+          {dividendsStatus === 'error'
+            ? 'Dividends unavailable (error)'
+            : 'Repurchases unavailable (error)'}
+        </div>
+      )}
+
+      {activePeriod && (
+        <ChartTooltipOverlay
+          periodLabel={activePeriod.periodLabel}
+          pinned={pinnedIdx !== null}
+          x={mousePos.x}
+          y={mousePos.y}
+          containerWidth={width}
+          containerHeight={height}
+          series={[
+            {
+              color: '#3498db',
+              name: 'Dividends Paid',
+              value:
+                dividendsStatus === 'error'
+                  ? 'Unavailable (error)'
+                  : dividendsStatus === 'empty'
+                    ? 'No dividends reported'
+                    : formatCapitalValue(activePeriod.dividendsPaid),
+            },
+            {
+              color: '#ff9900',
+              name: 'Share Repurchases',
+              value:
+                repurchasesStatus === 'error'
+                  ? 'Unavailable (error)'
+                  : repurchasesStatus === 'empty'
+                    ? 'n/a'
+                    : formatCapitalValue(activePeriod.shareRepurchases),
+            },
           ]}
         />
       )}

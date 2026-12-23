@@ -643,6 +643,20 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
       'A measure of how efficiently a company generates after-tax operating profit relative to the capital invested in its business.',
     category: 'FUNDAMENTALS',
   },
+  {
+    id: 'dividends-paid',
+    term: 'Dividends Paid',
+    definition:
+      'Company-wide cash distributions paid to shareholders (not dividends per share). The provider reports cash outflows as negative values, so the Capital Returns chart negates them for display.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'share-repurchases',
+    term: 'Share Repurchases',
+    definition:
+      'Company-wide cash spent buying back the company’s own shares. The provider reports cash outflows as negative values, so the Capital Returns chart negates them for display.',
+    category: 'FUNDAMENTALS',
+  },
 
   // --- PORTFOLIO RISK MONITOR TERMS ---
   {
