@@ -29,6 +29,8 @@ function makePeriod(
     sbc: null,
     dividendsPaid: null,
     shareRepurchases: null,
+    sharesBasic: null,
+    sharesDiluted: null,
     cashAndEquivalents: null,
     totalDebt: null,
     currentRatio: null,

@@ -13,6 +13,10 @@ import type {
   DividendAnnualItem,
   FundamentalsPeriodItem,
 } from '../types';
+import {
+  evaluateAnnualShareContinuity,
+  type SplitEvent,
+} from '../utils/shareContinuityGuard';
 import ExpandableChartCard from './ExpandableChartCard';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
@@ -439,6 +443,33 @@ export const FundamentalsPanel: React.FC<FundamentalsPanelProps> = ({ symbol }) 
                 status={divLoading && !divData ? 'loading' : divData?.status || 'empty'}
                 error={divData?.error}
                 symbol={symbol}
+              />
+            </ExpandableChartCard>
+          )}
+          {periodType === 'annual' && (!expandedChartId || expandedChartId === 'chart-shares-outstanding') && (
+            <ExpandableChartCard
+              id="chart-shares-outstanding"
+              title="DILUTED SHARES"
+              isExpanded={expandedChartId === 'chart-shares-outstanding'}
+              onToggleExpand={() => toggleExpand('chart-shares-outstanding')}
+              legend={
+                <>
+                  <span className="inline-flex items-center gap-1 text-zinc-300">
+                    <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#38bdf8' }} /> Weighted average
+                  </span>
+                  {evaluateAnnualShareContinuity(periods, data?.splits || [], Boolean(data?.splitsVerified)).points.some((p) => p.yoyLabel !== 'n/a') && (
+                    <span className="inline-flex items-center gap-1 text-zinc-300">
+                      <span className="w-2.5 h-2.5 rounded-xs" style={{ backgroundColor: '#ff9900' }} /> YoY change
+                    </span>
+                  )}
+                </>
+              }
+            >
+              <DilutedSharesChart
+                periods={periods}
+                symbol={symbol}
+                splits={data?.splits}
+                splitsVerified={data?.splitsVerified}
               />
             </ExpandableChartCard>
           )}
@@ -2521,7 +2552,7 @@ export const DividendPerShareChart: React.FC<{
   symbol: string;
 }> = ({ annual, status, error, symbol }) => {
   const { ref, width, height } = useContainerDimensions();
-  const padding = { top: 20, right: 24, bottom: 32, left: 65 };
+  const padding = { top: 34, right: 24, bottom: 32, left: 65 };
 
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
@@ -2673,6 +2704,184 @@ export const DividendPerShareChart: React.FC<{
             { color: '#ff9900', name: 'YoY Growth', value: activeItem.yoyLabel },
             { color: '#a1a1aa', name: 'Payments', value: String(activeItem.paymentCount) },
             { color: '#a1a1aa', name: 'Basis', value: 'Ex-date · incl. special' },
+          ]}
+        />
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SVG CHART 8 (FND-ONLY, ANNUAL): DILUTED SHARES (WEIGHTED AVG)
+// ---------------------------------------------------------------------------
+function formatSharesCount(val: number | null): string {
+  if (val === null || !Number.isFinite(val)) return 'n/a';
+  const abs = Math.abs(val);
+  const sign = val < 0 ? '-' : '';
+  if (abs >= 1e9) return `${sign}${(abs / 1e9).toFixed(3)}B`;
+  if (abs >= 1e6) return `${sign}${(abs / 1e6).toFixed(1)}M`;
+  return `${sign}${Math.round(abs).toLocaleString()}`;
+}
+
+export const DilutedSharesChart: React.FC<{
+  periods: FundamentalsPeriodItem[];
+  symbol: string;
+  splits?: SplitEvent[];
+  splitsVerified?: boolean;
+}> = ({ periods, symbol, splits = [], splitsVerified = false }) => {
+  const { ref, width, height } = useContainerDimensions();
+  const padding = { top: 34, right: 24, bottom: 32, left: 65 };
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [mousePos, setMousePos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  useEffect(() => {
+    setActiveIdx(null);
+    setPinnedIdx(null);
+  }, [symbol]);
+
+  const continuity = evaluateAnnualShareContinuity(periods, splits, splitsVerified);
+  const { points, omittedCount, cutoffNote } = continuity;
+
+  if (points.length === 0) {
+    return (
+      <div className="w-full h-full flex items-center justify-center text-xs text-zinc-400 font-mono">
+        N/A (No annual diluted share-count history available)
+      </div>
+    );
+  }
+
+  const innerW = Math.max(10, width - padding.left - padding.right);
+  const innerH = Math.max(10, height - padding.top - padding.bottom);
+  const domain = computePaddedDomain(points.map((p) => p.diluted), 1);
+  const getY = (val: number) => padding.top + innerH - ((val - domain.min) / domain.range) * innerH;
+  const zeroY = getY(0);
+  const n = points.length;
+  const colWidth = innerW / Math.max(1, n);
+  const barW = Math.max(10, Math.min(36, colWidth - 14));
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clientX = e.clientX - rect.left;
+    const clientY = e.clientY - rect.top;
+    setMousePos({ x: clientX, y: clientY });
+    if (pinnedIdx === null) {
+      const idx = Math.max(0, Math.min(n - 1, Math.floor((clientX - padding.left) / colWidth)));
+      setActiveIdx(idx);
+    }
+  };
+
+  const currentIdx = pinnedIdx !== null ? pinnedIdx : activeIdx;
+  const activePoint = currentIdx !== null ? points[currentIdx] : null;
+
+  return (
+    <div
+      ref={ref}
+      tabIndex={0}
+      role="region"
+      aria-label="Diluted Weighted-Average Shares Chart"
+      className="w-full h-full min-h-0 overflow-hidden relative outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900]/50"
+    >
+      {omittedCount > 0 && cutoffNote && (
+        <div className="absolute top-0.5 left-2 right-2 z-10 text-xs text-[#a1a1aa] font-mono whitespace-nowrap pointer-events-none">
+          {cutoffNote}
+        </div>
+      )}
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={() => { if (pinnedIdx === null) setActiveIdx(null); }}
+        className="w-full h-full select-none font-mono block"
+      >
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const y = padding.top + innerH * (1 - ratio);
+          const val = domain.min + domain.range * ratio;
+          return (
+            <g key={ratio}>
+              <line x1={padding.left} y1={y} x2={width - padding.right} y2={y} stroke="#1f1f1f" strokeDasharray="3 3" />
+              <text x={padding.left - 8} y={y + 4} textAnchor="end" fill="#a1a1aa" fontSize="12">
+                {formatSharesCount(val)}
+              </text>
+            </g>
+          );
+        })}
+        <line x1={padding.left} y1={zeroY} x2={width - padding.right} y2={zeroY} stroke="#a1a1aa" strokeWidth="1.25" />
+
+        {points.map((pt, idx) => {
+          const isCurrent = currentIdx === idx;
+          const xCenter = padding.left + idx * colWidth + colWidth / 2;
+          const barX = xCenter - barW / 2;
+          const yTop = getY(pt.diluted);
+          const barH = Math.max(2, zeroY - yTop);
+          return (
+            <g key={pt.period.periodEnd}>
+              <rect
+                x={barX}
+                y={zeroY - barH}
+                width={barW}
+                height={barH}
+                fill="#38bdf8"
+                opacity={currentIdx !== null && !isCurrent ? 0.45 : 1}
+                stroke={isCurrent ? '#ffffff' : undefined}
+                strokeWidth={isCurrent ? 1.5 : 0}
+                rx={1}
+              />
+              {pt.yoyLabel !== 'n/a' && (
+                <text
+                  x={xCenter}
+                  y={Math.max(padding.top - 10, zeroY - barH - 6)}
+                  textAnchor="middle"
+                  fill="#ff9900"
+                  fontSize="12"
+                >
+                  {pt.yoyLabel}
+                </text>
+              )}
+              {shouldShowXLabel(idx, n, innerW) && (
+                <text
+                  x={xCenter}
+                  y={height - 8}
+                  textAnchor="middle"
+                  fill={isCurrent ? '#ffffff' : '#a1a1aa'}
+                  fontWeight={isCurrent ? 'bold' : 'normal'}
+                  fontSize="12"
+                >
+                  {pt.period.periodLabel}
+                </text>
+              )}
+              <rect
+                x={padding.left + idx * colWidth}
+                y={padding.top}
+                width={colWidth}
+                height={innerH}
+                fill="transparent"
+                className="cursor-pointer"
+                onClick={() => {
+                  if (pinnedIdx === idx) setPinnedIdx(null);
+                  else { setPinnedIdx(idx); setActiveIdx(idx); }
+                }}
+              />
+            </g>
+          );
+        })}
+      </svg>
+
+      {activePoint && (
+        <ChartTooltipOverlay
+          periodLabel={activePoint.period.periodLabel}
+          pinned={pinnedIdx !== null}
+          x={mousePos.x}
+          y={mousePos.y}
+          containerWidth={width}
+          containerHeight={height}
+          series={[
+            { color: '#38bdf8', name: 'Diluted Shares', value: formatSharesCount(activePoint.diluted) },
+            { color: '#ff9900', name: 'YoY Change', value: activePoint.yoyLabel },
+            {
+              color: '#a1a1aa',
+              name: 'Diluted − Basic',
+              value: activePoint.spread !== null ? formatSharesCount(activePoint.spread) : 'n/a',
+            },
           ]}
         />
       )}
