@@ -746,6 +746,9 @@ export interface FundamentalsPeriodItem {
   // Chart 6 (FND-only): Capital Returns (raw provider values; negative = cash outflow)
   dividendsPaid: number | null;
   shareRepurchases: number | null;
+  // Chart 8 (FND-only, annual): Weighted-average share counts
+  sharesBasic: number | null;
+  sharesDiluted: number | null;
   // Chart 4: Financial Health
   cashAndEquivalents: number | null;
   totalDebt: number | null;
@@ -762,6 +765,8 @@ export interface CompanyFundamentalsResponse {
   currency?: string;
   dividendsStatus?: 'ok' | 'empty' | 'error';
   repurchasesStatus?: 'ok' | 'empty' | 'error';
+  splits?: Array<{ date: string; ratio: number }>;
+  splitsVerified?: boolean;
   error?: string;
 }
 

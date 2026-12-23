@@ -1728,6 +1728,54 @@ function parseNullableFloat(val: unknown): number | null {
 }
 
 /**
+ * Fetches Yahoo Finance split history for annual share continuity checks.
+ * Never throws: returns { splits: [], splitsVerified: false } on error/malformed.
+ */
+export async function fetchYahooSplitHistory(
+  ticker: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ splits: Array<{ date: string; ratio: number }>; splitsVerified: boolean }> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=10y&interval=1mo&events=split`;
+    const res = await fetchImpl(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return { splits: [], splitsVerified: false };
+    const json: any = await res.json();
+    const result = json?.chart?.result?.[0];
+    if (!result || typeof result !== 'object') {
+      return { splits: [], splitsVerified: false };
+    }
+    const rawSplits = result?.events?.splits;
+    const splits: Array<{ date: string; ratio: number }> = [];
+    if (rawSplits && typeof rawSplits === 'object') {
+      for (const val of Object.values(rawSplits)) {
+        const s = val as any;
+        if (
+          typeof s?.date === 'number' &&
+          typeof s?.numerator === 'number' &&
+          typeof s?.denominator === 'number' &&
+          Number.isFinite(s.numerator) &&
+          Number.isFinite(s.denominator) &&
+          s.denominator > 0 &&
+          s.numerator > 0
+        ) {
+          splits.push({
+            date: new Date(s.date * 1000).toISOString().slice(0, 10),
+            ratio: s.numerator / s.denominator,
+          });
+        }
+      }
+    }
+    splits.sort((a, b) => a.date.localeCompare(b.date));
+    return { splits, splitsVerified: true };
+  } catch {
+    return { splits: [], splitsVerified: false };
+  }
+}
+
+/**
  * Retrieves standardized financial performance, profitability, cash flow,
  * and financial health data for DES Fundamentals (Annual or Quarterly).
  */
@@ -1774,6 +1822,12 @@ export async function fetchCompanyFundamentals(
     { cat: 'stock_based_compensation', key: 'sbc' },
     { cat: 'dividends_and_distributions_paid', key: 'dividendsPaid' },
     { cat: 'repurchases_of_stock', key: 'shareRepurchases' },
+    ...(isAnnual
+      ? [
+          { cat: 'shares_diluted', key: 'sharesDiluted' },
+          { cat: 'shares_basic', key: 'sharesBasic' },
+        ]
+      : []),
   ];
 
   const periodMap = new Map<string, Partial<FundamentalsPeriodItem>>();
@@ -1818,9 +1872,12 @@ export async function fetchCompanyFundamentals(
     }
   });
 
-  const [factorResults, metricResults] = await Promise.all([
+  const [factorResults, metricResults, splitResult] = await Promise.all([
     Promise.all(factorPromises),
     Promise.all(metricPromises),
+    isAnnual
+      ? fetchYahooSplitHistory(ticker)
+      : Promise.resolve({ splits: [], splitsVerified: false }),
   ]);
 
   // Aggregate factors into periodMap
@@ -1888,6 +1945,8 @@ export async function fetchCompanyFundamentals(
       else if (key === 'sbc') item.sbc = numVal;
       else if (key === 'dividendsPaid') item.dividendsPaid = numVal;
       else if (key === 'shareRepurchases') item.shareRepurchases = numVal;
+      else if (key === 'sharesDiluted') item.sharesDiluted = numVal;
+      else if (key === 'sharesBasic') item.sharesBasic = numVal;
     }
   }
 
@@ -1921,6 +1980,8 @@ export async function fetchCompanyFundamentals(
         sbc: p.sbc ?? null,
         dividendsPaid: p.dividendsPaid ?? null,
         shareRepurchases: p.shareRepurchases ?? null,
+        sharesBasic: p.sharesBasic ?? null,
+        sharesDiluted: p.sharesDiluted ?? null,
         cashAndEquivalents: p.cashAndEquivalents ?? null,
         totalDebt: p.totalDebt ?? null,
         currentRatio: p.currentRatio ?? null,
@@ -1937,6 +1998,7 @@ export async function fetchCompanyFundamentals(
     currency: detectedCurrency,
     dividendsStatus,
     repurchasesStatus,
+    ...(isAnnual ? { splits: splitResult.splits, splitsVerified: splitResult.splitsVerified } : {}),
   };
 
   return setCached(cacheKey, payload, FUNDAMENTALS_CACHE_TTL_MS);

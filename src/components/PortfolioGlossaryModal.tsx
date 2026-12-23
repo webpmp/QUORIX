@@ -671,6 +671,20 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
       'Year-over-year percentage change in annual Dividend Per Share between consecutive completed calendar years. Partial current-year (YTD) totals and zero prior years are excluded.',
     category: 'FUNDAMENTALS',
   },
+  {
+    id: 'diluted-weighted-average-shares',
+    term: 'Diluted Weighted-Average Shares',
+    definition:
+      'Average number of shares outstanding over a fiscal year including potentially dilutive securities such as options and RSUs. Diluted minus Basic is a weighted-average count difference, not actual shares issued or realized dilution. Older years are hidden when share counts are not comparable across periods. Reflects the combined effect of multiple equity activities.',
+    category: 'FUNDAMENTALS',
+  },
+  {
+    id: 'yoy-change-diluted-shares',
+    term: 'Year-over-Year Change in Diluted Shares',
+    definition:
+      'Percentage change in annual diluted weighted-average shares between consecutive fiscal years. Share-count changes can reflect multiple forms of equity activity and do not independently prove buybacks, issuance, or SBC.',
+    category: 'FUNDAMENTALS',
+  },
 
   // --- PORTFOLIO RISK MONITOR TERMS ---
   {
