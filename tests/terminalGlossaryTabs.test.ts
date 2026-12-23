@@ -5,6 +5,8 @@ import {
   TerminalGlossaryModal,
   TERMINAL_GLOSSARY_TERMS,
   TERMINAL_GLOSSARY_TABS,
+  resolveGlossaryCode,
+  resolveGlossaryCodeForView,
   type TerminalGlossaryCode,
 } from '../src/components/PortfolioGlossaryModal';
 
@@ -32,7 +34,7 @@ console.log('✓ Test 1 passed: PRM, DES, SCR, and GP appear in order in tab str
 
 // 2. No tabs appear for screens without glossary content
 console.log('Test 2: Verify no tabs appear for screens without glossary content');
-const futureCodes = ['US', 'QTV', 'CON', 'FND'];
+const futureCodes = ['US', 'QTV', 'CON'];
 futureCodes.forEach((code) => {
   assert.ok(
     !TERMINAL_GLOSSARY_TABS.some((t) => t.code === (code as any)),
@@ -66,11 +68,24 @@ const desHtml = renderToStaticMarkup(
     initialCode: 'DES',
   })
 );
-assert.ok(desHtml.includes('Diluted EPS'), 'DES tab must include Diluted EPS');
-assert.ok(desHtml.includes('Revenue (Total Top-Line)'), 'DES tab must include Revenue');
-assert.ok(desHtml.includes('FUNDAMENTALS'), 'DES tab entries should have FUNDAMENTALS category');
+assert.ok(desHtml.includes('Market Capitalization'), 'DES tab must include Market Capitalization');
+assert.ok(desHtml.includes('Forward P/E'), 'DES tab must include Forward P/E');
+assert.ok(!desHtml.includes('Diluted EPS'), 'DES tab must NOT include FND entry Diluted EPS');
 assert.ok(!desHtml.includes('Beta (vs SPY)'), 'DES tab must NOT include PRM entry Beta');
 assert.ok(!desHtml.includes('Quality Growth Score'), 'DES tab must NOT include SCR entry Quality Growth Score');
+
+const fndHtml = renderToStaticMarkup(
+  React.createElement(TerminalGlossaryModal, {
+    isOpen: true,
+    onClose: () => {},
+    initialCode: 'FND',
+  })
+);
+assert.ok(fndHtml.includes('Diluted EPS'), 'FND tab must include Diluted EPS');
+assert.ok(fndHtml.includes('Revenue (Total Top-Line)'), 'FND tab must include Revenue');
+assert.ok(fndHtml.includes('FUNDAMENTALS'), 'FND tab entries should have FUNDAMENTALS category');
+assert.ok(!fndHtml.includes('Market Capitalization'), 'FND tab must NOT include DES entry Market Capitalization');
+assert.ok(!fndHtml.includes('Beta (vs SPY)'), 'FND tab must NOT include PRM entry Beta');
 
 const scrHtml = renderToStaticMarkup(
   React.createElement(TerminalGlossaryModal, {
@@ -148,8 +163,8 @@ const termDesHtml = renderToStaticMarkup(
   })
 );
 assert.ok(
-  termDesHtml.includes('role="tab" aria-selected="true" aria-controls="glossary-tabpanel-DES" id="glossary-tab-DES"'),
-  'DES term operating-margin should activate DES tab'
+  termDesHtml.includes('role="tab" aria-selected="true" aria-controls="glossary-tabpanel-FND" id="glossary-tab-FND"'),
+  'FND term operating-margin should activate FND tab'
 );
 
 const termScrHtml = renderToStaticMarkup(
@@ -180,13 +195,31 @@ console.log('✓ Test 7 passed: Tab strip is single-line with overflow-x-auto.')
 // 8. Existing glossary entries and definitions remain unchanged
 console.log('Test 8: Verify existing glossary entries remain preserved');
 const prmEntries = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'PORTFOLIO');
+const desOverviewEntries = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'DES');
 const desEntries = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'FUNDAMENTALS');
 const scrEntries = TERMINAL_GLOSSARY_TERMS.filter((t) => t.category === 'SCREENER');
 
 assert.strictEqual(prmEntries.length, 27, 'Expected 27 PORTFOLIO entries');
-assert.strictEqual(desEntries.length, 23, 'Expected 23 FUNDAMENTALS entries');
+assert.strictEqual(desOverviewEntries.length, 8, 'Expected 8 DES overview entries');
+assert.strictEqual(desEntries.length, 22, 'Expected 22 FUNDAMENTALS entries');
 assert.strictEqual(scrEntries.length, 13, 'Expected 13 SCREENER entries');
-console.log('✓ Test 8 passed: All 63 glossary definitions remain exactly preserved.');
+assert.strictEqual(
+  TERMINAL_GLOSSARY_TERMS.filter((t) => t.id === 'roic-return-on-invested-capital').length,
+  0,
+  'Duplicate ROIC entry must be removed'
+);
+assert.strictEqual(
+  TERMINAL_GLOSSARY_TERMS.filter((t) => t.id === 'roic').length,
+  1,
+  'Canonical roic entry must remain'
+);
+assert.strictEqual(resolveGlossaryCode('DES'), 'DES', 'DES must resolve to DES glossary tab');
+assert.strictEqual(resolveGlossaryCode('FND'), 'FND', 'FND must resolve to FND glossary tab');
+assert.strictEqual(resolveGlossaryCode('FUNDAMENTALS'), 'FND', 'FUNDAMENTALS must resolve to FND glossary tab');
+assert.strictEqual(resolveGlossaryCodeForView('DES', 'OVERVIEW'), 'DES', 'DES + OVERVIEW must open DES');
+assert.strictEqual(resolveGlossaryCodeForView('DES', 'FUNDAMENTALS'), 'FND', 'DES + FUNDAMENTALS must open FND');
+assert.strictEqual(resolveGlossaryCodeForView('FND', 'OVERVIEW'), 'FND', 'FND command must open FND');
+console.log('✓ Test 8 passed: All 70 glossary definitions remain preserved with DES/FND separated and ROIC deduplicated.');
 
 // 9. Standardized Header across all tabs
 console.log('Test 9: Verify QUORIX GLOSSARY header is identical across PRM, DES, and SCR tabs');

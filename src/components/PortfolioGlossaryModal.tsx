@@ -104,7 +104,7 @@ export interface TerminalGlossaryEntry {
   formula?: string;
   interpretation?: readonly string[];
   goodBenchmark?: string;
-  category?: 'PORTFOLIO' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
+  category?: 'PORTFOLIO' | 'DES' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
   screen?: 'PRM' | 'DES' | 'SCR' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
 }
 
@@ -637,13 +637,6 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     category: 'FUNDAMENTALS',
   },
   {
-    id: 'roic-return-on-invested-capital',
-    term: 'ROIC (Return on Invested Capital)',
-    definition:
-      'A measure of how efficiently a company generates after-tax operating profit relative to the capital invested in its business.',
-    category: 'FUNDAMENTALS',
-  },
-  {
     id: 'dividends-paid',
     term: 'Dividends Paid',
     definition:
@@ -684,6 +677,64 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     definition:
       'Percentage change in annual diluted weighted-average shares between consecutive fiscal years. Share-count changes can reflect multiple forms of equity activity and do not independently prove buybacks, issuance, or SBC.',
     category: 'FUNDAMENTALS',
+  },
+
+  // --- DES OVERVIEW TERMS ---
+  {
+    id: 'des-market-cap',
+    term: 'Market Capitalization',
+    definition:
+      'Total equity market value of a company’s outstanding shares, calculated as share price multiplied by shares outstanding.',
+    category: 'DES',
+  },
+  {
+    id: 'des-enterprise-value',
+    term: 'Enterprise Value',
+    definition:
+      'Total value of a company’s operating business: market capitalization plus total debt minus cash and short-term equivalents.',
+    category: 'DES',
+  },
+  {
+    id: 'des-trailing-pe',
+    term: 'Trailing P/E',
+    definition:
+      'Share price divided by trailing twelve-month diluted earnings per share. Reflects how much investors pay for past annual earnings.',
+    category: 'DES',
+  },
+  {
+    id: 'des-forward-pe',
+    term: 'Forward P/E',
+    definition:
+      'Share price divided by estimated next-twelve-month earnings per share. Based on consensus analyst projections rather than reported results.',
+    category: 'DES',
+  },
+  {
+    id: 'des-price-to-sales',
+    term: 'Price-to-Sales',
+    definition:
+      'Market capitalization divided by trailing twelve-month total revenue. Useful for comparing valuation across companies with differing profit margins.',
+    category: 'DES',
+  },
+  {
+    id: 'des-price-to-book',
+    term: 'Price-to-Book',
+    definition:
+      'Share price divided by book value of equity per share. Compares market valuation to net accounting asset value.',
+    category: 'DES',
+  },
+  {
+    id: 'des-dividend-yield',
+    term: 'Dividend Yield',
+    definition:
+      'Annualized dividend per share divided by current share price, expressed as a percentage. Indicates cash income relative to price.',
+    category: 'DES',
+  },
+  {
+    id: 'des-revenue-growth',
+    term: 'Revenue Growth (YoY)',
+    definition:
+      'Year-over-year percentage change in total recognized revenue compared with the prior corresponding period.',
+    category: 'DES',
   },
 
   // --- PORTFOLIO RISK MONITOR TERMS ---
@@ -866,6 +917,7 @@ export type TerminalGlossaryCode =
   | 'PRM'
   | 'HP'
   | 'DES'
+  | 'FND'
   | 'ANR'
   | 'UA'
   | 'INST'
@@ -889,7 +941,8 @@ export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = ([
   { code: 'CORR', category: 'CORR' },
   { code: 'PRM', category: 'PORTFOLIO' },
   { code: 'HP', category: 'HP' },
-  { code: 'DES', category: 'FUNDAMENTALS' },
+  { code: 'DES', category: 'DES' },
+  { code: 'FND', category: 'FUNDAMENTALS' },
   { code: 'ANR', category: 'ANR' },
   { code: 'UA', category: 'UA' },
   { code: 'INST', category: 'INST' },
@@ -911,8 +964,8 @@ const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
   PORTFOLIO: 'PRM',
   HP: 'HP',
   DES: 'DES',
-  FND: 'DES',
-  FUNDAMENTALS: 'DES',
+  FND: 'FND',
+  FUNDAMENTALS: 'FND',
   ANR: 'ANR',
   UA: 'UA',
   INST: 'INST',
@@ -929,6 +982,17 @@ const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
 export function resolveGlossaryCode(screen?: string): TerminalGlossaryCode {
   const key = (screen || '').trim().toUpperCase();
   return SCREEN_TO_GLOSSARY_MAP[key] || 'GP';
+}
+
+export function resolveGlossaryCodeForView(
+  activeScreen?: string,
+  activeDesTab?: 'OVERVIEW' | 'FUNDAMENTALS'
+): TerminalGlossaryCode {
+  const key = (activeScreen || '').trim().toUpperCase();
+  if (key === 'DES' && activeDesTab === 'FUNDAMENTALS') {
+    return 'FND';
+  }
+  return resolveGlossaryCode(key);
 }
 
 export interface TerminalGlossaryModalProps {
