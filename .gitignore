@@ -24,6 +24,6 @@ credentials/
 .local/
 
 # Data snapshots and cache
-data/
+/data/
 
 docs/chart-polish/phase2/diff/
