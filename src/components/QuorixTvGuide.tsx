@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getNetworkGeometricPalette } from './QuorixTvAssetPanel';
-import { Check } from 'lucide-react';
+import { Check, SkipForward } from 'lucide-react';
+import { decodeHtmlEntities } from './NewsCard';
 import { QuorixTvBroadcasterSection, QuorixTvVideo } from './quorixTvTypes';
 import { projectChannelSchedule } from '../utils/qtvSchedule';
 import type { QtvProgressMap } from '../utils/qtvProgress';
@@ -44,7 +45,11 @@ function formatDuration(seconds: number | null | undefined): string | null {
 }
 
 function formatLiveTitle(title: string): string {
-  return title.replace(/🚨/g, '').replace(/\s+/g, ' ').trim();
+  return decodeHtmlEntities(title)
+    .replace(/🚨/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:LIVE\s*:\s*)+/i, '')
+    .trim();
 }
 
 export function shouldScrollSelectedChannel(params: {
@@ -428,7 +433,7 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
         <div className="flex flex-col">
           {/* Sticky compact time-context header */}
           <div ref={stickyHeaderRef} className="sticky top-0 z-20 flex items-center bg-[#0a0c10] border-b border-[#222]">
-            <div className="w-20 shrink-0 px-2 py-2 bg-[#0a0c10] border-r border-[#222] flex items-center justify-center">
+            <div className="w-[100px] shrink-0 px-2 py-2 bg-[#0a0c10] border-r border-[#222] flex items-center justify-center">
               <span className="text-xs font-sans font-bold uppercase tracking-wider text-zinc-400">
                 CH
               </span>
@@ -535,17 +540,13 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                   <div
                     title={channel.name}
                     aria-label={channel.name}
-                    className={`w-20 shrink-0 self-stretch px-1 py-1 border-r border-[#222] flex items-center justify-center ${
-                      isSelected
-                        ? 'bg-[#0c1622]/80 border-l-2 border-l-[#38bdf8] text-white'
-                        : 'bg-[#070707] text-zinc-200'
-                    }`}
+                    className="relative w-[100px] h-[100px] shrink-0 overflow-hidden border-r border-[#222] bg-[#070707] text-zinc-200 flex items-center justify-center"
                   >
                     {channel.channelAvatarUrl ? (
                       <img
                         src={channel.channelAvatarUrl}
                         alt={channel.name}
-                        className="w-full h-full object-contain"
+                        className="w-full h-full object-cover"
                       />
                     ) : (
                       <span className="w-full h-full flex items-center justify-center text-xs font-mono font-bold uppercase text-zinc-400">
@@ -563,7 +564,9 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                         rowScrollRefs.current.delete(channel.id);
                       }
                     }}
-                    className="flex-1 min-w-0 bg-[#050608] flex items-center overflow-x-auto scrollbar-none px-2 py-1.5 gap-1.5"
+                    className={`flex-1 min-w-0 flex items-center overflow-x-auto scrollbar-none px-2 py-2 gap-2.5 ${
+                      isSelected ? 'bg-[#0a0c10]' : 'bg-[#050608]'
+                    }`}
                   >
                     {liveVideo && (() => {
                       const cleanLiveTitle = formatLiveTitle(liveVideo.title);
@@ -587,21 +590,30 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                           }}
                           aria-label={`LIVE: ${cleanLiveTitle}`}
                           title={`LIVE: ${cleanLiveTitle}`}
-                          className={`relative w-[200px] h-[72px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
+                          className={`relative w-[260px] h-[84px] shrink-0 px-2.5 py-2 rounded text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                             isLivePlaying
-                              ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
-                              : isLiveUpNext
-                                ? 'border-[#52525b] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
-                                : 'border-[#262626] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
+                              ? 'border border-[#38bdf8] bg-[#0c1622] text-zinc-100'
+                              : 'bg-[#141821] hover:bg-[#1b2230] text-zinc-200'
                           }`}
                         >
-                          <div className="flex items-center gap-1.5">
+                          {isLiveUpNext && (
+                            <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
+                              <span
+                                title="Up next"
+                                aria-label="Up next"
+                                className="inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
+                              >
+                                <SkipForward size={11} strokeWidth={2.5} />
+                              </span>
+                            </div>
+                          )}
+                          <div className={`flex items-center gap-1.5 ${isLiveUpNext ? 'pr-6' : ''}`}>
                             <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
                             <span className="text-xs font-mono font-bold text-rose-400 uppercase tracking-wider shrink-0">
                               LIVE
                             </span>
                           </div>
-                          <div className="text-xs font-sans leading-snug line-clamp-2 text-zinc-100">
+                          <div className="text-sm font-sans leading-snug line-clamp-2 text-zinc-100">
                             {cleanLiveTitle}
                           </div>
                         </button>
@@ -637,8 +649,12 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                         );
                         const isWatched = Boolean(isCompleted || watchedVideoIds?.has(block.videoId));
                         const isDimmed = Boolean(progress && progress.percent >= 80);
+                        const decodedTitle = decodeHtmlEntities(block.video.title);
                         const durationLabel =
                           formatDuration(block.video.durationSeconds) ?? 'Duration unavailable';
+                        const hasTopRightIcons = isWatched || isUpNext;
+                        const topRightPaddingClass =
+                          isWatched && isUpNext ? 'pr-12' : hasTopRightIcons ? 'pr-6' : '';
 
                         return (
                           <button
@@ -656,28 +672,39 @@ export const QuorixTvGuide: React.FC<QuorixTvGuideProps> = ({
                                 handleSelectVideo(block.video);
                               }
                             }}
-                            aria-label={`${block.video.title} (${durationLabel})`}
-                            title={`${block.video.title} (${durationLabel})`}
-                            className={`relative w-[200px] h-[72px] shrink-0 px-2 py-1.5 rounded border text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
+                            aria-label={`${decodedTitle} (${durationLabel})`}
+                            title={`${decodedTitle} (${durationLabel})`}
+                            className={`relative w-[260px] h-[84px] shrink-0 px-2.5 py-2 rounded text-left overflow-hidden transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] flex flex-col justify-between gap-1 ${
                               isPlaying
-                                ? 'border-[#38bdf8] bg-[#0c1622] text-zinc-100'
-                                : isUpNext
-                                  ? 'border-[#52525b] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
-                                  : 'border-[#262626] bg-[#0a0c10] hover:border-[#38bdf8]/70 text-zinc-200'
+                                ? 'border border-[#38bdf8] bg-[#0c1622] text-zinc-100'
+                                : 'bg-[#141821] hover:bg-[#1b2230] text-zinc-200'
                             } ${isDimmed ? 'opacity-60' : ''}`}
                           >
-                            {isWatched && (
-                              <span
-                                title="Watched"
-                                aria-label="Watched"
-                                className="absolute top-1.5 right-1.5 z-10 inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
-                              >
-                                <Check size={11} strokeWidth={2.5} />
-                              </span>
+                            {hasTopRightIcons && (
+                              <div className="absolute top-1.5 right-1.5 z-10 flex items-center gap-1">
+                                {isUpNext && (
+                                  <span
+                                    title="Up next"
+                                    aria-label="Up next"
+                                    className="inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
+                                  >
+                                    <SkipForward size={11} strokeWidth={2.5} />
+                                  </span>
+                                )}
+                                {isWatched && (
+                                  <span
+                                    title="Watched"
+                                    aria-label="Watched"
+                                    className="inline-flex items-center justify-center p-0.5 rounded bg-black/85 border border-[#38bdf8]/70 text-[#38bdf8] shadow"
+                                  >
+                                    <Check size={11} strokeWidth={2.5} />
+                                  </span>
+                                )}
+                              </div>
                             )}
-                            <div className={`flex items-start justify-between gap-1 ${isWatched ? 'pr-6' : ''}`}>
-                              <span className="text-xs font-sans leading-snug line-clamp-2">
-                                {block.video.title}
+                            <div className={`flex items-start justify-between gap-1 ${topRightPaddingClass}`}>
+                              <span className="text-sm font-sans leading-snug line-clamp-2">
+                                {decodedTitle}
                               </span>
                             </div>
                             <div className="text-xs font-sans text-zinc-400 truncate">

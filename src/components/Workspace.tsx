@@ -90,7 +90,7 @@ import {
   syncNewsPaywallStatuses,
 } from '../utils/newsPaywall';
 import { normalizeEcoCategory, ECO_RELEASE_CATEGORIES } from '../utils/ecoReleaseFilter';
-import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X, Tv, CalendarRange, LayoutGrid, Eye, EyeOff } from 'lucide-react';
+import { Send, AlertCircle, RefreshCw, Search, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, X, Tv, CalendarRange, LayoutGrid, Eye, EyeOff, Star } from 'lucide-react';
 import { QuorixTvGuide } from './QuorixTvGuide';
 import {
   computeVideoProgressUpdate,
@@ -1208,6 +1208,24 @@ export default function Workspace({
     return new Set();
   });
 
+  const [favoriteTvChannelIds, setFavoriteTvChannelIds] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem('quorix_tv_channel_favorites_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { favoriteIds?: unknown } | unknown[];
+        const ids = Array.isArray(parsed)
+          ? parsed
+          : parsed && typeof parsed === 'object' && Array.isArray(parsed.favoriteIds)
+            ? parsed.favoriteIds
+            : [];
+        return new Set(ids.filter((id): id is string => typeof id === 'string'));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return new Set();
+  });
+
   useEffect(() => {
     if (quorixTvBroadcasters.length === 0) return;
     const validIds = new Set(quorixTvBroadcasters.map((b) => b.id));
@@ -1226,6 +1244,27 @@ export default function Workspace({
         localStorage.setItem(
           'quorix_tv_channel_visibility_v1',
           JSON.stringify({ version: 1, hiddenIds: Array.from(next) })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+    setFavoriteTvChannelIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      try {
+        localStorage.setItem(
+          'quorix_tv_channel_favorites_v1',
+          JSON.stringify({ version: 1, favoriteIds: Array.from(next) })
         );
       } catch {
         // Ignore storage errors
@@ -3595,13 +3634,42 @@ export default function Workspace({
             const rawVisibleBroadcasters = allEligibleTvBroadcasters.filter(
               (b) => !hiddenTvChannelIds.has(b.id)
             );
-            const eligibleTvBroadcasters =
+            const visibleBroadcasters =
               rawVisibleBroadcasters.length > 0
                 ? rawVisibleBroadcasters
                 : allEligibleTvBroadcasters.slice(0, 1);
+            const favoriteTvBroadcasters = visibleBroadcasters.filter(
+              (b) => favoriteTvChannelIds.has(b.id)
+            );
+            const regularActiveTvBroadcasters = visibleBroadcasters.filter(
+              (b) => !favoriteTvChannelIds.has(b.id)
+            );
+            const eligibleTvBroadcasters = [
+              ...favoriteTvBroadcasters,
+              ...regularActiveTvBroadcasters,
+            ];
             const hiddenEligibleTvBroadcasters = allEligibleTvBroadcasters.filter(
               (b) => hiddenTvChannelIds.has(b.id) && !eligibleTvBroadcasters.some((v) => v.id === b.id)
             );
+            const toggleTvChannelFavorite = (channelId: string) => {
+              setFavoriteTvChannelIds((prev) => {
+                const next = new Set(prev);
+                if (next.has(channelId)) {
+                  next.delete(channelId);
+                } else {
+                  next.add(channelId);
+                }
+                try {
+                  localStorage.setItem(
+                    'quorix_tv_channel_favorites_v1',
+                    JSON.stringify({ version: 1, favoriteIds: Array.from(next) })
+                  );
+                } catch {
+                  // Ignore storage errors
+                }
+                return next;
+              });
+            };
             const toggleTvChannelVisibility = (channelId: string) => {
               const isCurrentlyHidden = hiddenTvChannelIds.has(channelId);
               if (!isCurrentlyHidden && eligibleTvBroadcasters.length <= 1) {
@@ -3853,11 +3921,91 @@ export default function Workspace({
                                 aria-label="Select broadcaster channel"
                                 className="absolute right-0 top-full mt-2 z-50 w-max min-w-full max-w-[calc(100vw-2rem)] max-h-[264px] overflow-y-auto overflow-x-hidden rounded border border-[#444] bg-[#0a0a0a] shadow-2xl shadow-black/95 p-2 space-y-2"
                               >
-                                <div className="space-y-0.5">
+                                {favoriteTvBroadcasters.length > 0 && (
+                                  <div className="space-y-0.5">
+                                    <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
+                                      FAVORITES
+                                    </div>
+                                    {favoriteTvBroadcasters.map((b, favIdx) => {
+                                      const idx = favIdx;
+                                      const isActive = idx === safeChannelIndex;
+                                      const isLastVisible = eligibleTvBroadcasters.length <= 1;
+                                      return (
+                                        <div
+                                          key={b.id}
+                                          className={`w-full flex items-center justify-between gap-2 rounded px-2.5 py-1.5 border-b border-[#2e2e2e] last:border-b-0 transition-colors ${
+                                            isActive
+                                              ? 'text-white bg-[#1e293b]'
+                                              : 'text-zinc-300 hover:text-white hover:bg-[#1a1a1a]'
+                                          }`}
+                                        >
+                                          <button
+                                            type="button"
+                                            role="option"
+                                            aria-selected={isActive}
+                                            onClick={() => {
+                                              if (!isActive) {
+                                                handleSelectChannel(idx);
+                                              }
+                                              setChannelDropdownOpen(false);
+                                            }}
+                                            className={`flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-mono uppercase tracking-wider cursor-pointer ${
+                                              isActive ? 'font-bold' : ''
+                                            }`}
+                                          >
+                                            {b.channelAvatarUrl ? (
+                                              <img
+                                                src={b.channelAvatarUrl}
+                                                alt=""
+                                                className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#262626]"
+                                              />
+                                            ) : (
+                                              <span className="w-4 h-4 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
+                                            )}
+                                            <span className="truncate">{b.name}</span>
+                                          </button>
+                                          <div className="flex items-center gap-0.5 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                toggleTvChannelFavorite(b.id);
+                                              }}
+                                              aria-label={`Remove ${b.name} from favorites`}
+                                              title="Remove from favorites"
+                                              className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded text-amber-400 hover:text-amber-300 transition-colors cursor-pointer"
+                                            >
+                                              <Star size={13} className="fill-amber-400" />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                toggleTvChannelVisibility(b.id);
+                                              }}
+                                              disabled={isLastVisible}
+                                              aria-label={isLastVisible ? 'Cannot hide last visible channel' : `Hide ${b.name}`}
+                                              title={isLastVisible ? 'Cannot hide last visible channel' : 'Hide channel'}
+                                              className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded transition-colors ${
+                                                isLastVisible
+                                                  ? 'text-zinc-400 cursor-not-allowed'
+                                                  : 'text-zinc-400 hover:text-[#38bdf8] cursor-pointer'
+                                              }`}
+                                            >
+                                              <Eye size={14} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                <div className={`space-y-0.5 ${favoriteTvBroadcasters.length > 0 ? 'pt-1 border-t border-[#1e242d]' : ''}`}>
                                   <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
                                     ACTIVE CHANNELS
                                   </div>
-                                  {eligibleTvBroadcasters.map((b, idx) => {
+                                  {regularActiveTvBroadcasters.map((b, regIdx) => {
+                                    const idx = favoriteTvBroadcasters.length + regIdx;
                                     const isActive = idx === safeChannelIndex;
                                     const isLastVisible = eligibleTvBroadcasters.length <= 1;
                                     return (
@@ -3894,23 +4042,37 @@ export default function Workspace({
                                           )}
                                           <span className="truncate">{b.name}</span>
                                         </button>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            toggleTvChannelVisibility(b.id);
-                                          }}
-                                          disabled={isLastVisible}
-                                          aria-label={isLastVisible ? 'Cannot hide last visible channel' : `Hide ${b.name}`}
-                                          title={isLastVisible ? 'Cannot hide last visible channel' : 'Hide channel'}
-                                          className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded transition-colors ${
-                                            isLastVisible
-                                              ? 'text-zinc-400 cursor-not-allowed'
-                                              : 'text-zinc-400 hover:text-[#38bdf8] cursor-pointer'
-                                          }`}
-                                        >
-                                          <Eye size={14} />
-                                        </button>
+                                        <div className="flex items-center gap-0.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              toggleTvChannelFavorite(b.id);
+                                            }}
+                                            aria-label={`Add ${b.name} to favorites`}
+                                            title="Add to favorites"
+                                            className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded text-zinc-400 hover:text-amber-400 transition-colors cursor-pointer"
+                                          >
+                                            <Star size={13} />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              toggleTvChannelVisibility(b.id);
+                                            }}
+                                            disabled={isLastVisible}
+                                            aria-label={isLastVisible ? 'Cannot hide last visible channel' : `Hide ${b.name}`}
+                                            title={isLastVisible ? 'Cannot hide last visible channel' : 'Hide channel'}
+                                            className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded transition-colors ${
+                                              isLastVisible
+                                                ? 'text-zinc-400 cursor-not-allowed'
+                                                : 'text-zinc-400 hover:text-[#38bdf8] cursor-pointer'
+                                            }`}
+                                          >
+                                            <Eye size={14} />
+                                          </button>
+                                        </div>
                                       </div>
                                     );
                                   })}
@@ -3920,37 +4082,58 @@ export default function Workspace({
                                     <div className="px-2 py-1 text-xs font-mono font-bold uppercase tracking-wider text-zinc-400">
                                       HIDDEN CHANNELS
                                     </div>
-                                    {hiddenEligibleTvBroadcasters.map((b) => (
-                                      <div
-                                        key={b.id}
-                                        className="w-full flex items-center justify-between gap-2 rounded px-2 py-1.5 text-zinc-400 opacity-60 hover:opacity-90 hover:bg-[#111827] transition-colors"
-                                      >
-                                        <div className="flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-mono uppercase tracking-wider">
-                                          {b.channelAvatarUrl ? (
-                                            <img
-                                              src={b.channelAvatarUrl}
-                                              alt=""
-                                              className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#262626]"
-                                            />
-                                          ) : (
-                                            <span className="w-4 h-4 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
-                                          )}
-                                          <span className="truncate">{b.name}</span>
-                                        </div>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            toggleTvChannelVisibility(b.id);
-                                          }}
-                                          aria-label={`Show ${b.name}`}
-                                          title="Show channel"
-                                          className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded text-zinc-400 hover:text-[#38bdf8] transition-colors cursor-pointer"
+                                    {hiddenEligibleTvBroadcasters.map((b) => {
+                                      const isFavorite = favoriteTvChannelIds.has(b.id);
+                                      return (
+                                        <div
+                                          key={b.id}
+                                          className="w-full flex items-center justify-between gap-2 rounded px-2 py-1.5 text-zinc-400 opacity-60 hover:opacity-90 hover:bg-[#111827] transition-colors"
                                         >
-                                          <EyeOff size={14} />
-                                        </button>
-                                      </div>
-                                    ))}
+                                          <div className="flex-1 min-w-0 flex items-center gap-2 text-left text-xs font-mono uppercase tracking-wider">
+                                            {b.channelAvatarUrl ? (
+                                              <img
+                                                src={b.channelAvatarUrl}
+                                                alt=""
+                                                className="w-4 h-4 rounded-full object-cover shrink-0 border border-[#262626]"
+                                              />
+                                            ) : (
+                                              <span className="w-4 h-4 rounded-full bg-[#111827] border border-[#262626] shrink-0" />
+                                            )}
+                                            <span className="truncate">{b.name}</span>
+                                          </div>
+                                          <div className="flex items-center gap-0.5 shrink-0">
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                toggleTvChannelFavorite(b.id);
+                                              }}
+                                              aria-label={isFavorite ? `Remove ${b.name} from favorites` : `Add ${b.name} to favorites`}
+                                              title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                                              className={`w-6 h-6 shrink-0 inline-flex items-center justify-center rounded transition-colors cursor-pointer ${
+                                                isFavorite
+                                                  ? 'text-amber-400 hover:text-amber-300'
+                                                  : 'text-zinc-400 hover:text-amber-400'
+                                              }`}
+                                            >
+                                              <Star size={13} className={isFavorite ? 'fill-amber-400' : undefined} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                toggleTvChannelVisibility(b.id);
+                                              }}
+                                              aria-label={`Show ${b.name}`}
+                                              title="Show channel"
+                                              className="w-6 h-6 shrink-0 inline-flex items-center justify-center rounded text-zinc-400 hover:text-[#38bdf8] transition-colors cursor-pointer"
+                                            >
+                                              <EyeOff size={14} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 )}
                               </div>
