@@ -23,7 +23,9 @@ const THROTTLE_DELAY_MS = 1000; // ~1 request per second
 const COOLDOWN_DURATION_MS = 300_000; // 5 min cooldown on 429/403
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6-hour TTL
 
-const CACHE_DIR = path.resolve(process.cwd(), '.cache');
+const CACHE_DIR = process.env.CONGRESS_CACHE_DIR
+  ? path.resolve(process.env.CONGRESS_CACHE_DIR)
+  : path.resolve(process.cwd(), '.cache');
 const CACHE_FILE = path.join(CACHE_DIR, 'congress-trades.json');
 
 // Asset Types that represent listed securities eligible for ticker extraction

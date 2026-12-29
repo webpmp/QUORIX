@@ -24,6 +24,9 @@ credentials/
 .local/
 
 # Data snapshots and cache
-data/
+/data/*
+!/data/snapshots/
+/data/snapshots/*
+!/data/snapshots/company_registry.json
 
 docs/chart-polish/phase2/diff/

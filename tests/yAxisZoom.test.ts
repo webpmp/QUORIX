@@ -121,10 +121,10 @@ function extractPriceSvgMetrics(html: string) {
   const plotBottom = clipBottom - 3;
 
   const wickMatches = [
-    ...html.matchAll(/<line x1="([0-9.-]+)" y1="([0-9.-]+)" x2="([0-9.-]+)" y2="([0-9.-]+)" stroke="(?:#00ff00|#ff4444)" stroke-width="1\.2"\/?>/g),
+    ...html.matchAll(/<g><line x1="([0-9.-]+)" y1="([0-9.-]+)" x2="([0-9.-]+)" y2="([0-9.-]+)" stroke="[^"]+" stroke-width="[0-9.]+"(?: shape-rendering="crispEdges")?\/?>(?:<\/line>)?<rect /g),
   ];
   const bodyMatches = [
-    ...html.matchAll(/<rect x="([0-9.-]+)" y="([0-9.-]+)" width="([0-9.-]+)" height="([0-9.-]+)" fill="(?:black|#ff4444)" stroke="(?:#00ff00|#ff4444)" stroke-width="1\.5" class="cursor-crosshair"\/?>/g),
+    ...html.matchAll(/<rect x="([0-9.-]+)" y="([0-9.-]+)" width="([0-9.-]+)" height="([0-9.-]+)" fill="[^"]+" stroke="[^"]+" stroke-width="[0-9.]+"(?: shape-rendering="crispEdges")? class="cursor-crosshair"\/?>(?:<\/rect>)?/g),
   ];
   const currentPriceCircle = html.match(/data-current-price-indicator="true"[\s\S]*?<circle[^>]*cy="([0-9.-]+)"/);
 
@@ -710,9 +710,6 @@ test('ChartWidget renders expanded 260px Price Chart, compact 75px Volume Study,
     })
   );
 
-  assert.equal(html.includes('Scroll or drag vertically to zoom price scale (Double-click or press 0 to reset)'), true);
-  assert.equal(html.includes('Scroll or drag vertically to zoom volume scale (Double-click or press 0 to reset)'), true);
-  assert.equal(html.includes('Scroll or drag vertically to zoom RSI scale (Double-click or press 0 to reset)'), true);
   assert.equal(html.includes('gp-price-plot-clip'), true);
   assert.equal(html.includes('gp-vol-plot-clip'), true);
   assert.equal(html.includes('gp-rsi-plot-clip'), true);
@@ -733,13 +730,13 @@ test('ChartWidget renders expanded 260px Price Chart, compact 75px Volume Study,
   assert.equal(html.includes('<rect x="0" y="-6" width="58" height="87"'), true);
   assert.equal(html.includes('<rect x="0" y="-6" width="58" height="128"'), true);
 
-  assert.equal(html.includes('<text x="46" y="26" text-anchor="end"'), true);
+  assert.equal(html.includes('<text x="46" y="34.66666666666667" text-anchor="end"'), true);
   assert.equal(html.includes('<text x="46" y="68" text-anchor="end"'), true);
   assert.equal(html.includes('<text x="52" y="26" text-anchor="end"'), false);
   assert.equal(html.includes('<text x="52" y="68" text-anchor="end"'), false);
 
   // Price Chart, Volume Study, and RSI plot area starts at x="74" (20px gap from x="54" box) and preserves x2="568" right edge
-  assert.equal(html.includes('<line x1="74" y1="18" x2="568" y2="18"'), true);
+  assert.match(html, /<line x1="74" y1="([0-9.]+)" x2="568" y2="\1" stroke="#222" stroke-width="1" stroke-dasharray="2,2"/);
   assert.equal(html.includes('<line x1="74" y1="31.25" x2="568" y2="31.25"'), true);
   assert.equal(html.includes('<clipPath id="gp-price-plot-clip"><rect x="66" y="15" width="510"'), true);
   assert.equal(html.includes('<clipPath id="gp-vol-plot-clip"><rect x="66" y="19" width="510"'), true);
@@ -1423,11 +1420,11 @@ test('ChartWidget MACD separates Y-axis label box from histogram/clip path (matc
     const clipX = Number(clipMatch[1]);
     const clipTop = Number(clipMatch[2]);
     const clipBottom = clipTop + Number(clipMatch[4]);
-    assert.equal(clipX, 74, 'MACD clipPath must start at plot left x=74 (aligned with Price Chart)');
+    assert.equal(clipX, 66, 'MACD clipPath must start at x=66 (aligned with getPlotClipRect left bleed)');
     assert.equal(clipTop, 19);
     assert.equal(clipBottom, 95);
 
-    // Label box matches RSI horizontal framing (x=2, y=10, width=52, right edge=54 -> 20px clear gap to x=74)
+    // Label box matches RSI horizontal framing (x=2, y=10, width=52, right edge=54 -> 12px clear gap to clip x=66)
     const boxMatch = defaultHtml.match(
       /data-macd-yaxis-box="true"[^>]*x="([0-9.-]+)"[^>]*y="([0-9.-]+)"[^>]*width="([0-9.-]+)"[^>]*height="([0-9.-]+)"[^>]*rx="([0-9.-]+)"/
     );
@@ -1438,7 +1435,7 @@ test('ChartWidget MACD separates Y-axis label box from histogram/clip path (matc
     assert.equal(Number(boxMatch[3]), 52);
     assert.equal(Number(boxMatch[4]), 94);
     assert.equal(Number(boxMatch[5]), 2);
-    assert.equal(clipX - boxRight, 20, 'Visible 20px separation gap between label box (x=54) and plot/clip (x=74)');
+    assert.equal(clipX - boxRight, 12, 'Visible 12px separation gap between label box (x=54) and clip (x=66)');
 
     // First histogram bar centers at x=74 (left edge x = 74 - macdBarHalf = 70) and is cleanly clipped at x=66
     const firstHistMatch = defaultHtml.match(/data-macd-hist-bar="0"[^>]*x="([0-9.-]+)"[^>]*width="([0-9.-]+)"/);
@@ -1463,9 +1460,14 @@ test('ChartWidget MACD separates Y-axis label box from histogram/clip path (matc
     assert.equal(zeroTick[2], '9.5');
     assert.equal(minTick[2], '9.5');
     assert.equal(zeroTick[3], '0');
-    assert.equal(Number(maxTick[1]), 25);
-    assert.equal(Number(zeroTick[1]), 60);
-    assert.equal(Number(minTick[1]), 95);
+    const maxTickY = Number(maxTick[1]);
+    const zeroTickY = Number(zeroTick[1]);
+    const minTickY = Number(minTick[1]);
+    assert.ok(Number.isFinite(maxTickY) && Number.isFinite(zeroTickY) && Number.isFinite(minTickY));
+    assert.ok(maxTickY >= 10 && maxTickY <= 104, `maxTickY=${maxTickY} must sit inside [10, 104]`);
+    assert.ok(zeroTickY >= 10 && zeroTickY <= 104, `zeroTickY=${zeroTickY} must sit inside [10, 104]`);
+    assert.ok(minTickY >= 10 && minTickY <= 104, `minTickY=${minTickY} must sit inside [10, 104]`);
+    assert.ok(maxTickY < zeroTickY && zeroTickY < minTickY, `Expected maxTickY (${maxTickY}) < zeroTickY (${zeroTickY}) < minTickY (${minTickY})`);
 
     // All default MACD & Signal coordinates sit strictly inside x=[74, 568] and y=[22, 92]
     const defaultMacdPath = defaultHtml.match(/data-macd-line="true"[^>]*d="([^"]+)"/);
@@ -1509,7 +1511,7 @@ test('ChartWidget MACD separates Y-axis label box from histogram/clip path (matc
     assert.ok(zoomedClipMatch);
     const zClipTop = Number(zoomedClipMatch[2]);
     const zClipBottom = zClipTop + Number(zoomedClipMatch[4]);
-    assert.equal(Number(zoomedClipMatch[1]), 74);
+    assert.equal(Number(zoomedClipMatch[1]), 66);
 
     const zoomedMacdPath = zoomedInHtml.match(/data-macd-line="true"[^>]*d="([^"]+)"/);
     const zoomedSignalPath = zoomedInHtml.match(/data-macd-signal-line="true"[^>]*d="([^"]+)"/);

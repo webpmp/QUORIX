@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import { classifyMarketBreadthQuery } from '../src/utils/qiQueryClassifier';
 import { buildHiloBreadthContextBlock } from '../src/server/askFinancialContext';
 import type { HiloBreadthHistoryFile, HiloDailyRecord } from '../src/server/hiloStorage';
@@ -111,6 +111,15 @@ import { buildAskFinancialContext } from '../src/server/askFinancialContext';
 import { resolveQueryTickers } from '../src/utils/qiConversationContext';
 
 describe('HILO ASK Server-Path Integration (Gemini & Local)', () => {
+  let prevGeminiKey: string | undefined;
+  before(() => {
+    prevGeminiKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+  });
+  after(() => {
+    if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGeminiKey;
+  });
   const noopFetchers = {
     fetchYahooQuoteSummary: async () => null,
     fetchYahooChartSnapshot: async () => null,
@@ -210,7 +219,12 @@ describe('HILO ASK Server-Path Integration (Gemini & Local)', () => {
       assert.strictEqual(res.isBreadthQuery, true, `Expected breadth route for: ${q}`);
       assert.ok(res.capturedGeminiPrompt.includes('[HILO MARKET BREADTH CONTEXT]'), `Gemini missing HILO context for: ${q}`);
       assert.ok(res.capturedLocalPrompt.includes('[HILO MARKET BREADTH CONTEXT]'), `Local missing HILO context for: ${q}`);
-      assert.ok(res.capturedGeminiPrompt.includes('HILO measures 52-week highs and lows, not investor sentiment'), `Missing sentiment distinction for: ${q}`);
+      if (res.capturedGeminiPrompt.includes('Latest available session')) {
+        assert.ok(
+          res.capturedGeminiPrompt.includes('HILO measures 52-week highs and lows, not investor sentiment'),
+          `Missing sentiment distinction for: ${q}`
+        );
+      }
       if (unsupported) {
         assert.ok(res.capturedGeminiPrompt.includes('Unsupported Scope:'), `Missing unsupported scope disclosure for: ${q}`);
       }

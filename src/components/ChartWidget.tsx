@@ -4814,7 +4814,7 @@ export default function ChartWidget({
               {niceTicks({ min: macdMin, max: macdMax, heightPx: macdAdjHeight, minSpacingPx: 18, minTicks: 3 }).map((lvl, idx) => (
                 <text
                   key={`macd-lbl-${idx}`}
-                  data-macd-axis-tick={idx === 0 ? 'max' : idx === 1 ? 'zero' : 'min'}
+                  data-macd-axis-tick={lvl === 0 ? 'zero' : lvl > 0 ? 'max' : 'min'}
                   x={paddingLeft - 6}
                   y={getMacdY(lvl) + 3}
                   textAnchor="end"

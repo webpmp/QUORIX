@@ -339,10 +339,15 @@ async function run() {
   const explicitSvaq = await resolveEntityToInstrument('SVAQ', 'PRIMARY', 'explicit_ticker');
   assert.equal(explicitSvaq?.symbol, 'SVAQ', 'Explicit SVAQ ticker reference must still resolve');
 
-  // 18. End-to-end check for Hmjn7lxsdGQ: SVAQ absent, ANT and GOOG present
-  const { getQuorixTvVideoAssets } = await import('../src/server/quorixTvAssetService.js');
-  const hmjnResult = await getQuorixTvVideoAssets('Hmjn7lxsdGQ', '', null);
-  const hmjnSymbols = hmjnResult.assets.map((a) => a.symbol);
+  // 18. Deterministic check for Hmjn7lxsdGQ metadata: SVAQ absent, ANT and GOOG present (no live YouTube fetch)
+  const hmjnAssets = await identifyAssetsFromMetadata({
+    videoId: 'Hmjn7lxsdGQ',
+    title: 'Silicon Valley startups and investors are backing Anthropic and Alphabet (GOOG).',
+    channelTitle: 'Tech News',
+    description: '',
+    tags: [],
+  });
+  const hmjnSymbols = hmjnAssets.map((a) => a.symbol);
   assert.ok(!hmjnSymbols.includes('SVAQ'), 'Hmjn7lxsdGQ must not include SVAQ');
   assert.ok(hmjnSymbols.includes('ANT'), 'Hmjn7lxsdGQ must retain ANT');
   assert.ok(hmjnSymbols.includes('GOOG'), 'Hmjn7lxsdGQ must retain GOOG');
@@ -357,6 +362,7 @@ async function run() {
   });
   assert.ok(!jdVanceAssets.some((a) => a.symbol === 'JD'), 'Generic JD Vance title must not produce JD');
 
+  const { getQuorixTvVideoAssets } = await import('../src/server/quorixTvAssetService.js');
   const oTbAssets = await getQuorixTvVideoAssets('O-_TB8zcLO0', '', null);
   assert.ok(!oTbAssets.assets.some((a) => a.symbol === 'JD'), 'Video O-_TB8zcLO0 must not produce JD from JD Vance');
 

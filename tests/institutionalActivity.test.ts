@@ -419,7 +419,7 @@ test('InstitutionalActivityScreen renders clean header without PROVIDER: 3SPREAD
     })
   );
 
-  assert.match(html, /text-white text-md font-bold uppercase tracking-wider">INSTITUTIONAL ACTIVITY MONITOR<\/span>/);
+  assert.match(html, /text-white text-sm font-bold uppercase tracking-wider">INSTITUTIONAL ACTIVITY MONITOR<\/span>/);
   assert.doesNotMatch(html, /INST - INSTITUTIONAL ACTIVITY MONITOR/);
   // Regression guard: PROVIDER: 3SPREAD, DELAYED 13F DISCLOSURE badge, and tooltip triggers must not be in the header
   assert.doesNotMatch(html, /PROVIDER:\s*3SPREAD/i);
@@ -439,12 +439,10 @@ test('InstitutionalActivityScreen renders clean header without PROVIDER: 3SPREAD
     /<th[^>]*>Issuer \/ CUSIP<\/th>/,
     'Institutional Holdings table must not render redundant Issuer / CUSIP column header'
   );
-  // Quick ticker pill for selected ticker is rendered and highlighted
-  assert.match(
-    html,
-    /<button[^>]*class="[^"]*text-\[#3498db\][^"]*"[^>]*>AAPL<\/button>/,
-    'Selected stock ticker must remain selected in the quick ticker selector'
-  );
+  // Empty state directs users to global Search with INST NVDA example
+  assert.ok(html.includes('NO INSTITUTIONAL HOLDINGS FOUND'), 'Expected empty-state heading');
+  assert.ok(html.includes('Enter a ticker in Search to view institutional holdings.'), 'Expected global Search prompt');
+  assert.ok(html.includes('INST NVDA'), 'Expected INST NVDA example button');
 });
 
 test('formatHoldingsLimitationsNotice simplifies top-500 notice and removes prior-period explanatory text', () => {

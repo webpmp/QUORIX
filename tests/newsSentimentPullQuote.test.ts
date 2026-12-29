@@ -12,7 +12,8 @@ function makeItem(overrides: Partial<NewsItem> & { id: string; title: string }):
   return {
     source: 'Yahoo Finance',
     time: '1h ago',
-    publishedAt: Date.now() - 3600_000,
+    sentiment: 'neutral',
+    publishedAt: new Date(Date.now() - 3600_000).toISOString(),
     content: '',
     ...overrides,
   };
@@ -25,14 +26,12 @@ test('pickPullQuote rejects BC-Select Stock Indices and selects next meaningful 
       title: 'BC-Select Stock Indices',
       content: 'Change High Low Dow Jones 15 Utilities 1099.',
       url: 'https://finance.yahoo.com/markets/world-indices/articles/bc-select-stock-indices-223014598.html',
-      category: 'UTILITIES',
     }),
     makeItem({
       id: 'util-2',
       title: 'Utility Stocks Rally on Lower Treasury Yields',
       content: 'Defensive power names gained as benchmark yields fell.',
       url: 'https://finance.yahoo.com/news/utility-stocks-rally-12345.html',
-      category: 'UTILITIES',
     }),
   ]);
 
@@ -50,14 +49,12 @@ test('pickPullQuote accepts a meaningful three-word headline', () => {
       title: 'Utility Stocks Rally',
       content: 'Defensive power names gained as benchmark treasury yields fell.',
       url: 'https://finance.yahoo.com/news/utility-stocks-rally.html',
-      category: 'UTILITIES',
     }),
     makeItem({
       id: 'fin-ref',
       title: 'Major Bank Earnings Exceed Consensus Estimates This Quarter',
       content: 'Financials led market gains.',
       url: 'https://finance.yahoo.com/news/bank-earnings.html',
-      category: 'FINANCIALS',
     }),
   ]);
 
@@ -73,7 +70,6 @@ test('pickPullQuote never falls back to malformed article-body content', () => {
       title: 'Market Update',
       content: 'Change High Low Dow Jones 15 Utilities 1099.',
       url: 'https://finance.yahoo.com/news/market-update.html',
-      category: 'UTILITIES',
     }),
   ]);
 
@@ -88,14 +84,12 @@ test('pickPullQuote preserves valid Financials and Technology headlines', () => 
       title: 'U.S. stock futures steady after Wall St rises for 4th consecutive session',
       content: 'Major banks and financial stocks led gains ahead of earnings.',
       url: 'https://finance.yahoo.com/markets/stocks/articles/u-stock-futures-steady-wall-003856886.html',
-      category: 'FINANCIALS',
     }),
     makeItem({
       id: 'tech-1',
       title: 'Stock Market Today, Dec. 21: Google Parent Alphabet Rises on Praise for Gemini Helium AI Model',
       content: 'Big tech software and semiconductor stocks rallied.',
       url: 'https://www.fool.com/coverage/stock-market-today/2026/12/21/stock-market-today-dec-21-google-parent-alphabet-rises-on-praise-for-gemini-helium-ai-model/',
-      category: 'TECHNOLOGY',
     }),
   ]);
 

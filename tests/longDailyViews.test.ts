@@ -356,8 +356,11 @@ test('Part B3: computeChartBarGeometry and 252-bar 1Y SSR render scale cleanly w
   assert.ok(html.includes('data-macd-hist-bar="0"'), 'MACD histogram must render on 1Y');
   assert.ok(html.includes('data-atr-line="true"'), 'ATR line must render on 1Y');
   assert.ok(html.includes('data-obv-line="true"'), 'OBV line must render on 1Y');
-  // Multi-year 1Y X-axis ticks format like "Nov '25" / "Nov '26"
-  assert.ok(/[A-Z][a-z]{2} &#x27;\d{2}/.test(html) || /[A-Z][a-z]{2} '\d{2}/.test(html), '1Y X-axis should show Month \'YY ticks');
+  // 1Y X-axis ticks show month starts (with 'YY on January when spanDays >= 270)
+  assert.ok(
+    />(?:Jan (?:&#x27;|')\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))<\/text>/.test(html),
+    "1Y X-axis should show month-start ticks (with 'YY on January)"
+  );
 });
 
 test('Part B5: density rule suppresses candlestick patterns below 12px spacing while keeping structural patterns', () => {
