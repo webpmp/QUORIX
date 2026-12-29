@@ -192,11 +192,20 @@ export function buildHiloBreadthContextBlock(
 
   const history = historyOverride ?? loadHiloHistory();
   if (!history || history.records.length === 0) {
-    return [
+    const unavailableLines = [
       '[HILO MARKET BREADTH CONTEXT]',
       'Status: UNAVAILABLE (No persisted HILO breadth history found).',
-      'Instruction: State clearly that HILO market-breadth data is currently unavailable. Do not fabricate values. Direct the user to HILO.',
-    ].join('\n');
+      'Breadth vs. Sentiment: HILO measures 52-week highs and lows, not investor sentiment.',
+    ];
+    if (intent.isUnsupportedSubset) {
+      unavailableLines.push(
+        'Unsupported Scope: HILO covers broad US common stocks only and does not compute specific index or sector subset counts.'
+      );
+    }
+    unavailableLines.push(
+      'Instruction: State clearly that HILO market-breadth data is currently unavailable. Do not fabricate values. Direct the user to HILO.'
+    );
+    return unavailableLines.join('\n');
   }
 
   const latestRec = history.records[history.records.length - 1];
