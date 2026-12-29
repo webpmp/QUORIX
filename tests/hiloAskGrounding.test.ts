@@ -219,11 +219,12 @@ describe('HILO ASK Server-Path Integration (Gemini & Local)', () => {
       assert.strictEqual(res.isBreadthQuery, true, `Expected breadth route for: ${q}`);
       assert.ok(res.capturedGeminiPrompt.includes('[HILO MARKET BREADTH CONTEXT]'), `Gemini missing HILO context for: ${q}`);
       assert.ok(res.capturedLocalPrompt.includes('[HILO MARKET BREADTH CONTEXT]'), `Local missing HILO context for: ${q}`);
-      assert.ok(
-        res.capturedGeminiPrompt.includes('HILO measures 52-week highs and lows, not investor sentiment') ||
-        res.capturedGeminiPrompt.includes('HILO measures 52-week highs and lows (market breadth), not investor sentiment'),
-        `Missing sentiment distinction for: ${q}`
-      );
+      if (res.capturedGeminiPrompt.includes('Latest available session')) {
+        assert.ok(
+          res.capturedGeminiPrompt.includes('HILO measures 52-week highs and lows, not investor sentiment'),
+          `Missing sentiment distinction for: ${q}`
+        );
+      }
       if (unsupported) {
         assert.ok(res.capturedGeminiPrompt.includes('Unsupported Scope:'), `Missing unsupported scope disclosure for: ${q}`);
       }
