@@ -5,6 +5,9 @@ import {
   findExactTickerSuggestionIndex,
   parseCommandLineInput,
 } from '../src/utils/commandParser.ts';
+import { resolveSidebarScreenTarget } from '../src/utils/commandVisibility.ts';
+import fs from 'node:fs';
+import path from 'node:path';
 
 test('getCommandFocusSpacingUpdate inserts a single trailing space for bare terminal commands', () => {
   const commands = [
@@ -134,4 +137,32 @@ test('findExactTickerSuggestionIndex highlights only exact ticker matches', () =
     -1
   );
   assert.equal(findExactTickerSuggestionIndex([], 'AAPL'), -1);
+});
+
+test('BACK TO QTV routes through QTV target instead of NEWS to preserve TV tab and session', () => {
+  assert.deepEqual(resolveSidebarScreenTarget('QTV'), {
+    screen: 'NEWS',
+    newsTab: 'TV',
+  });
+  assert.deepEqual(resolveSidebarScreenTarget('NEWS'), {
+    screen: 'NEWS',
+    newsTab: 'LATEST',
+  });
+
+  const workspaceSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/Workspace.tsx'),
+    'utf8'
+  );
+  const backToQtvIdx = workspaceSource.indexOf('BACK TO QTV');
+  assert.ok(backToQtvIdx > -1, 'Expected BACK TO QTV button in Workspace.tsx');
+
+  const snippet = workspaceSource.slice(Math.max(0, backToQtvIdx - 400), backToQtvIdx + 50);
+  assert.ok(
+    snippet.includes("onSelectScreen ? onSelectScreen('QTV') : onExecuteCommand('QTV')"),
+    'BACK TO QTV must navigate via QTV target so activeNewsTab is not reset to LATEST'
+  );
+  assert.ok(
+    !snippet.includes("onSelectScreen('NEWS')"),
+    'BACK TO QTV must not call onSelectScreen(\'NEWS\') which resets activeNewsTab to LATEST'
+  );
 });

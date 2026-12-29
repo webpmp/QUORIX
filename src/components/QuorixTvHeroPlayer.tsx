@@ -797,14 +797,24 @@ export const QuorixTvHeroPlayer: React.FC<QuorixTvHeroPlayerProps> = ({
   const hasValidAssets = hasValidFinancialAssets(assets);
   const [sidebarDelayReady, setSidebarDelayReady] = useState(false);
   useEffect(() => {
+    if (floating || introActive || !youtubeReady || youtubeError) {
+      if (!wasFloating) {
+        setSidebarDelayReady(false);
+      }
+      return;
+    }
+    if (wasFloating || layoutSettled) {
+      setSidebarDelayReady(true);
+      return;
+    }
     setSidebarDelayReady(false);
-    if (floating || introActive || !youtubeReady || youtubeError) return;
     const timer = window.setTimeout(() => {
       setSidebarDelayReady(true);
     }, 12_000);
     return () => window.clearTimeout(timer);
-  }, [video.videoId, floating, introActive, youtubeReady, youtubeError]);
-  const panelOpen = !floating && !introActive && !youtubeError && layoutSettled && sidebarDelayReady && isPanelOpen && hasValidAssets;
+  }, [video.videoId, floating, wasFloating, layoutSettled, introActive, youtubeReady, youtubeError]);
+  const effectiveSidebarDelayReady = wasFloating || layoutSettled || sidebarDelayReady;
+  const panelOpen = !floating && !introActive && !youtubeError && layoutSettled && effectiveSidebarDelayReady && isPanelOpen && hasValidAssets;
 
   useEffect(() => {
     onAssetPanelVisibilityChange?.(panelOpen);

@@ -6341,7 +6341,7 @@ export default function Workspace({
                     setFloatingQtvActive(false);
                     setPlayIntroOnSelect(false);
                     setNewsHubTab('TV');
-                    onSelectScreen ? onSelectScreen('NEWS') : onExecuteCommand('NEWS');
+                    onSelectScreen ? onSelectScreen('QTV') : onExecuteCommand('QTV');
                   }}
                   className="text-xs font-mono font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] transition-colors cursor-pointer"
                 >
