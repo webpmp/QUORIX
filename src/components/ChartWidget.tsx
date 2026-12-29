@@ -641,10 +641,26 @@ export default function ChartWidget({
         )
       : null;
 
-  const rawActiveBars =
-    historyState && historyState.key === currentKey
-      ? historyState.bars
-      : cachedEntry?.bars || [];
+  const hasCurrentHistory = historyState !== null && historyState.key === currentKey;
+  const hasSameSymbolRetained =
+    Boolean(sym) &&
+    historyState !== null &&
+    historyState.bars.length > 0 &&
+    historyState.key.startsWith(`${sym}:`) &&
+    historyState.key !== currentKey;
+  const isTransitioningTimeframe =
+    !hasCurrentHistory &&
+    !cachedEntry?.bars?.length &&
+    resolvedEmptyKey !== currentKey &&
+    hasSameSymbolRetained;
+
+  const rawActiveBars = hasCurrentHistory
+    ? historyState.bars
+    : cachedEntry?.bars?.length
+      ? cachedEntry.bars
+      : isTransitioningTimeframe
+        ? historyState.bars
+        : [];
 
   const forcedBarCount =
     typeof window !== 'undefined'
@@ -900,9 +916,14 @@ export default function ChartWidget({
       : { candlestick: null, structural: resolved };
   }, [showPatterns, chartType, activeIndex, visiblePatterns]);
 
+  const lastEmittedTickTimeRef = useRef<string>('');
   useEffect(() => {
-    onTickTimeChange?.(isChartReady ? formattedHoveredDate : '');
-  }, [isChartReady, formattedHoveredDate, onTickTimeChange]);
+    if (isTransitioningTimeframe) return;
+    const next = isChartReady ? formattedHoveredDate : '';
+    if (next === lastEmittedTickTimeRef.current) return;
+    lastEmittedTickTimeRef.current = next;
+    onTickTimeChange?.(next);
+  }, [isChartReady, formattedHoveredDate, isTransitioningTimeframe, onTickTimeChange]);
 
   const hasChartData = isChartReady;
 
@@ -2703,6 +2724,7 @@ export default function ChartWidget({
       {/* 2. CHART CARD: Controls + chart panels (scrolls normally) */}
       <div
         tabIndex={0}
+        aria-busy={isTransitioningTimeframe || undefined}
         className="bg-[#010101] border border-[#333] rounded p-3.5 text-xs font-mono select-none focus:outline-none"
       >
         {/* Price Chart Header Row (Title on left, controls on right in one horizontal row) */}
@@ -2711,7 +2733,18 @@ export default function ChartWidget({
             <span className="text-white text-xs sm:text-sm font-bold uppercase tracking-wider">
               PRICE CHART
             </span>
-            {historyState?.dataQuality === 'incomplete' && (
+            {isTransitioningTimeframe && (
+              <span
+                role="status"
+                aria-live="polite"
+                data-testid="chart-timeframe-loading"
+                className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-zinc-900 text-amber-400 border border-amber-500/40 animate-pulse"
+                title={`Loading ${interval.toUpperCase()} bars; displaying previous timeframe until ready.`}
+              >
+                LOADING {interval.toUpperCase()}...
+              </span>
+            )}
+            {historyState?.key === currentKey && historyState?.dataQuality === 'incomplete' && (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-amber-500/15 text-amber-400 border border-amber-500/40"
                 title={historyState.dataNotice || 'Recent historical trading sessions are unpopulated by primary provider.'}
@@ -2719,7 +2752,7 @@ export default function ChartWidget({
                 INCOMPLETE
               </span>
             )}
-            {(historyState?.dataQuality === 'stale' || chartView.showStaleTag) && (
+            {((historyState?.key === currentKey && historyState?.dataQuality === 'stale') || (!isTransitioningTimeframe && chartView.showStaleTag)) && (
               <span
                 className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/40"
                 title={historyState?.dataNotice || chartView.message || 'Latest historical candle is materially older than current market session.'}
