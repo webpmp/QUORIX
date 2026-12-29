@@ -242,7 +242,7 @@ export const QuorixTvDiscovery: React.FC<QuorixTvDiscoveryProps> = ({
                     <img
                       src={video.thumbnailUrl}
                       alt={video.title}
-                      loading="lazy"
+                      loading={idx < 8 ? 'eager' : 'lazy'}
                       onLoad={() =>
                         setLoadedThumbIds((prev) =>
                           prev[video.videoId] ? prev : { ...prev, [video.videoId]: true }

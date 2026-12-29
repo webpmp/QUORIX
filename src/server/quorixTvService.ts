@@ -717,92 +717,110 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
   const now = Date.now();
   const hasCachedError = Boolean(cachedFeed?.broadcasters.some((b) => Boolean(b.error)));
   const effectiveTtl = hasCachedError ? FEED_ERROR_CACHE_TTL_MS : FEED_CACHE_TTL_MS;
-  if (!forceRefresh && cachedFeed && now - cachedFeed.fetchedAt < effectiveTtl) {
-    return cachedFeed;
+  const hasUsableCache = Boolean(
+    cachedFeed && cachedFeed.broadcasters.some((b) => b.videos.length > 0)
+  );
+  if (!forceRefresh && hasUsableCache && now - cachedFeed!.fetchedAt < effectiveTtl) {
+    return cachedFeed!;
   }
 
-  if (inFlightFeed && (!forceRefresh || inFlightFeedForced)) {
-    return inFlightFeed;
-  }
+  const startRefresh = (): Promise<QuorixTvFeedResponse> => {
+    if (inFlightFeed && (!forceRefresh || inFlightFeedForced)) {
+      return inFlightFeed;
+    }
 
-  inFlightFeedForced = forceRefresh;
-  inFlightFeed = (async () => {
-    try {
-      const enabledBroadcasters = getEnabledBroadcasters();
-      const [rssSections, liveDiscovery] = await Promise.all([
-        mapWithConcurrency(enabledBroadcasters, 1, fetchBroadcasterRss),
-        discoverLiveBroadcasts(forceRefresh),
-        ensureChannelAvatars(enabledBroadcasters),
-      ]);
+    inFlightFeedForced = forceRefresh;
+    inFlightFeed = (async () => {
+      try {
+        const enabledBroadcasters = getEnabledBroadcasters();
+        const prioritizedBroadcasters = [
+          ...enabledBroadcasters.filter((b) => b.id === 'bloomberg-television'),
+          ...enabledBroadcasters.filter((b) => b.id !== 'bloomberg-television'),
+        ];
+        const [rssSections, liveDiscovery] = await Promise.all([
+          mapWithConcurrency(prioritizedBroadcasters, 4, fetchBroadcasterRss),
+          discoverLiveBroadcasts(forceRefresh),
+          ensureChannelAvatars(prioritizedBroadcasters),
+        ]);
 
-      const allRssVideoIds = rssSections.flatMap((s) => s.videos.map((v) => v.videoId));
-      const metaResult = await enrichVideoMetadata(allRssVideoIds, forceRefresh);
-      const apiWarning = liveDiscovery.warning || metaResult.warning;
+        const allRssVideoIds = rssSections.flatMap((s) => s.videos.map((v) => v.videoId));
+        const metaResult = await enrichVideoMetadata(allRssVideoIds, forceRefresh);
+        const apiWarning = liveDiscovery.warning || metaResult.warning;
 
-      const liveByBroadcaster = new Map<string, QuorixTvVideo[]>();
-      for (const lv of liveDiscovery.liveVideos) {
-        const list = liveByBroadcaster.get(lv.broadcasterId) || [];
-        list.push(lv);
-        liveByBroadcaster.set(lv.broadcasterId, list);
-      }
-
-      const enrichedSections: QuorixTvBroadcasterSection[] = rssSections.map((section) => {
-        const hasAvatar = Boolean(section.channelId && channelAvatarCache.get(section.channelId)?.url);
-        const avatarUrl =
-          hasAvatar && section.channelId
-            ? `/api/quorix-tv/avatar?channelId=${encodeURIComponent(section.channelId)}`
-            : undefined;
-        const enrichedRss = applyCachedMetaToVideos(section.videos);
-        const liveForChannel = liveByBroadcaster.get(section.id) || [];
-        const seenIds = new Set<string>();
-        const merged: QuorixTvVideo[] = [];
-
-        for (const v of [...liveForChannel, ...enrichedRss]) {
-          if (seenIds.has(v.videoId)) continue;
-          seenIds.add(v.videoId);
-          merged.push(avatarUrl ? { ...v, channelAvatarUrl: avatarUrl } : v);
+        const liveByBroadcaster = new Map<string, QuorixTvVideo[]>();
+        for (const lv of liveDiscovery.liveVideos) {
+          const list = liveByBroadcaster.get(lv.broadcasterId) || [];
+          list.push(lv);
+          liveByBroadcaster.set(lv.broadcasterId, list);
         }
 
-        const freshSection: QuorixTvBroadcasterSection = {
-          ...section,
-          ...(avatarUrl ? { channelAvatarUrl: avatarUrl } : {}),
-          videos: sortBroadcasterVideos(merged).slice(0, MAX_VIDEOS_PER_BROADCASTER),
-        };
-        const prevSection = cachedFeed?.broadcasters.find((b) => b.id === section.id);
-        return mergeBroadcasterWithPreviousCache(freshSection, prevSection);
-      });
+        const enrichedSections: QuorixTvBroadcasterSection[] = rssSections.map((section) => {
+          const hasAvatar = Boolean(section.channelId && channelAvatarCache.get(section.channelId)?.url);
+          const avatarUrl =
+            hasAvatar && section.channelId
+              ? `/api/quorix-tv/avatar?channelId=${encodeURIComponent(section.channelId)}`
+              : undefined;
+          const enrichedRss = applyCachedMetaToVideos(section.videos);
+          const liveForChannel = liveByBroadcaster.get(section.id) || [];
+          const seenIds = new Set<string>();
+          const merged: QuorixTvVideo[] = [];
 
-      const allLiveVideos: QuorixTvVideo[] = [];
-      const seenLive = new Set<string>();
-      for (const section of enrichedSections) {
-        for (const v of section.videos) {
-          if (v.broadcastStatus === 'live' && !seenLive.has(v.videoId)) {
-            seenLive.add(v.videoId);
-            allLiveVideos.push(v);
+          for (const v of [...liveForChannel, ...enrichedRss]) {
+            if (seenIds.has(v.videoId)) continue;
+            seenIds.add(v.videoId);
+            merged.push(avatarUrl ? { ...v, channelAvatarUrl: avatarUrl } : v);
+          }
+
+          const freshSection: QuorixTvBroadcasterSection = {
+            ...section,
+            ...(avatarUrl ? { channelAvatarUrl: avatarUrl } : {}),
+            videos: sortBroadcasterVideos(merged).slice(0, MAX_VIDEOS_PER_BROADCASTER),
+          };
+          const prevSection = cachedFeed?.broadcasters.find((b) => b.id === section.id);
+          return mergeBroadcasterWithPreviousCache(freshSection, prevSection);
+        });
+
+        const allLiveVideos: QuorixTvVideo[] = [];
+        const seenLive = new Set<string>();
+        for (const section of enrichedSections) {
+          for (const v of section.videos) {
+            if (v.broadcastStatus === 'live' && !seenLive.has(v.videoId)) {
+              seenLive.add(v.videoId);
+              allLiveVideos.push(v);
+            }
           }
         }
+
+        const result: QuorixTvFeedResponse = {
+          broadcasters: enrichedSections,
+          liveVideos: allLiveVideos,
+          fetchedAt: Date.now(),
+          source: canUseYouTubeApi() ? 'youtube_api' : 'rss_fallback',
+          ...(apiWarning ? { apiWarning } : {}),
+        };
+
+        if (enrichedSections.some((b) => b.videos.length > 0)) {
+          cachedFeed = result;
+          saveQtvDiskCache(result);
+        }
+        return result;
+      } finally {
+        inFlightFeed = null;
+        inFlightFeedForced = false;
       }
+    })();
 
-      const result: QuorixTvFeedResponse = {
-        broadcasters: enrichedSections,
-        liveVideos: allLiveVideos,
-        fetchedAt: Date.now(),
-        source: canUseYouTubeApi() ? 'youtube_api' : 'rss_fallback',
-        ...(apiWarning ? { apiWarning } : {}),
-      };
+    return inFlightFeed;
+  };
 
-      if (enrichedSections.some((b) => b.videos.length > 0)) {
-        cachedFeed = result;
-        saveQtvDiskCache(result);
-      }
-      return result;
-    } finally {
-      inFlightFeed = null;
-      inFlightFeedForced = false;
-    }
-  })();
+  // Stale-while-revalidate: serve cached feed immediately on initial load when TTL expired,
+  // and refresh all broadcasters in the background so thumbnails appear right away.
+  if (!forceRefresh && hasUsableCache) {
+    void startRefresh().catch(() => {});
+    return cachedFeed!;
+  }
 
-  return inFlightFeed;
+  return startRefresh();
 }
 
 function buildTickerKeywords(ticker: string, companyName?: string): string[] {
