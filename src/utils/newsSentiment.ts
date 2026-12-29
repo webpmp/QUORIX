@@ -4,6 +4,7 @@ export type MarketSentimentLabel = 'BULLISH' | 'NEUTRAL' | 'BEARISH' | 'UNAVAILA
 export type HeadlineSentiment = 'positive' | 'negative' | 'neutral';
 
 export interface SectorPullQuote {
+  articleId?: string;
   text: string;
   isHeadlineOnly: boolean;
   source: string;
@@ -573,6 +574,7 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
       if (isCleanCompleteText(title, 3)) {
         usedQuoteIds.add(candidate.id || title);
         return {
+          articleId: candidate.id || undefined,
           text: title,
           isHeadlineOnly: true,
           source: candidate.source || 'Market News',
@@ -913,6 +915,9 @@ export function getRelatedTickers(
     GOOG: ['GOOGLE', 'ALPHABET', 'ANDROID', 'GEMINI', 'PICHAI'],
     AMZN: ['AMAZON', 'AWS', 'BEZOS', 'KINDLE'],
     META: ['META', 'FACEBOOK', 'INSTAGRAM', 'WHATSAPP', 'ZUCKERBERG'],
+    IONQ: ['IONQ', 'IONQ INC'],
+    HD: ['HOME DEPOT'],
+    LOW: ["LOWE'S", 'LOWES'],
     BTC: ['BITCOIN', 'BTC-USD', 'IBIT'],
     ETH: ['ETHEREUM', 'ETH-USD'],
     SOL: ['SOLANA', 'SOL-USD'],
@@ -959,13 +964,13 @@ export function getRelatedTickers(
   ];
 
   categoryKeywords.forEach(({ keywords, tickers }) => {
-    if (keywords.some((kw) => upperText.includes(kw))) {
+    if (keywords.some((kw) => new RegExp(`\\b${escapeRegExp(kw)}\\b`).test(upperText))) {
       tickers.forEach((t) => found.add(t));
     }
   });
 
   if (found.size === 0) {
-    return ['AAPL', 'MSFT', 'NVDA'];
+    return [];
   }
 
   return Array.from(found);

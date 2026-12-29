@@ -32,6 +32,7 @@ interface NewsSentimentHeroProps {
   lastRefreshed: number;
   tickerScreens?: TickerSentimentScreenData[];
   onNavigateGp?: (ticker: string) => void;
+  onActiveStoryIdChange?: (articleId: string | null) => void;
 }
 
 type TimeOfDayPeriod = 'morning' | 'noon' | 'afternoon' | 'evening';
@@ -132,6 +133,7 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   headlinesReady = true,
   tickerScreens = [],
   onNavigateGp,
+  onActiveStoryIdChange,
 }) => {
   const [timePeriod, setTimePeriod] = useState<TimeOfDayPeriod>(() => getLocalTimePeriod());
   const [activeSectorIndex, setActiveSectorIndex] = useState(0);
@@ -481,6 +483,12 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
   const pullQuote = activeTickerScreen
     ? activeTickerScreen.pullQuote
     : activeSector?.pullQuote || null;
+
+  useEffect(() => {
+    if (onActiveStoryIdChange) {
+      onActiveStoryIdChange(pullQuote?.articleId ?? null);
+    }
+  }, [pullQuote?.articleId, onActiveStoryIdChange]);
   const etNow = getEasternTimeComponents();
   const isWeekend = etNow.dayOfWeek === 0 || etNow.dayOfWeek === 6;
   const isHolidayBg = isUSMarketHoliday(etNow.year, etNow.month, etNow.day);

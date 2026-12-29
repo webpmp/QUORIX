@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import {
   getEnabledBroadcasters,
@@ -68,7 +70,61 @@ export function parseIso8601DurationSeconds(iso?: string): number | undefined {
   return Math.round(total);
 }
 
-let cachedFeed: QuorixTvFeedResponse | null = null;
+const QTV_DISK_CACHE_PATH = path.resolve(process.cwd(), 'data', 'quorix-tv-cache.json');
+
+export function loadQtvDiskCache(filePath = QTV_DISK_CACHE_PATH): QuorixTvFeedResponse | null {
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<QuorixTvFeedResponse>;
+    if (!parsed || !Array.isArray(parsed.broadcasters) || typeof parsed.fetchedAt !== 'number') {
+      return null;
+    }
+    return {
+      broadcasters: parsed.broadcasters.filter(
+        (b): b is QuorixTvBroadcasterSection =>
+          Boolean(b && typeof b.id === 'string' && Array.isArray(b.videos))
+      ),
+      liveVideos: Array.isArray(parsed.liveVideos) ? parsed.liveVideos : [],
+      fetchedAt: parsed.fetchedAt,
+      source: parsed.source === 'youtube_api' ? 'youtube_api' : 'rss_fallback',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveQtvDiskCache(feed: QuorixTvFeedResponse, filePath = QTV_DISK_CACHE_PATH): void {
+  try {
+    const dir = path.dirname(filePath);
+    fs.mkdirSync(dir, { recursive: true });
+    const existing = loadQtvDiskCache(filePath);
+    const byId = new Map<string, QuorixTvBroadcasterSection>();
+    if (existing) {
+      for (const b of existing.broadcasters) {
+        if (b.videos.length > 0) byId.set(b.id, b);
+      }
+    }
+    for (const b of feed.broadcasters) {
+      if (b.videos.length > 0) {
+        byId.set(b.id, b);
+      }
+    }
+    const payload: QuorixTvFeedResponse = {
+      broadcasters: Array.from(byId.values()),
+      liveVideos: feed.liveVideos ?? [],
+      fetchedAt: feed.fetchedAt,
+      source: feed.source,
+    };
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(payload), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    // Non-fatal: continue serving in-memory cache
+  }
+}
+
+let cachedFeed: QuorixTvFeedResponse | null = loadQtvDiskCache();
 let inFlightFeed: Promise<QuorixTvFeedResponse> | null = null;
 let inFlightFeedForced = false;
 let cachedLiveDiscovery: { liveVideos: QuorixTvVideo[]; warning?: string; fetchedAt: number } | null = null;
@@ -153,32 +209,104 @@ function isShortsOrPortraitEntry(
   return false;
 }
 
-async function fetchBroadcasterRss(
-  broadcaster: BroadcasterConfig
+const RSS_MAX_RETRIES = 2;
+const RSS_RETRY_BASE_BACKOFF_MS = 500;
+const RSS_RETRY_MAX_BACKOFF_MS = 2500;
+const TRANSIENT_RSS_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+export function isTransientRssStatus(status: number): boolean {
+  return TRANSIENT_RSS_STATUSES.has(status);
+}
+
+export interface FetchBroadcasterRssOptions {
+  fetchFn?: typeof fetch;
+  sleepFn?: (ms: number) => Promise<void>;
+  maxRetries?: number;
+  baseBackoffMs?: number;
+}
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export async function fetchBroadcasterRss(
+  broadcaster: BroadcasterConfig,
+  options: FetchBroadcasterRssOptions = {}
 ): Promise<QuorixTvBroadcasterSection> {
   const { channelId } = broadcaster;
-  try {
-    const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
-    const res = await fetch(feedUrl, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; QUORIX/1.0)' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!res.ok) {
-      return {
-        id: broadcaster.id,
-        name: broadcaster.name,
-        handle: broadcaster.handle,
-        channelUrl: broadcaster.channelUrl,
-        channelId,
-        category: broadcaster.category,
-        region: broadcaster.region,
-        liveEligible: broadcaster.liveEligible,
-        priority: broadcaster.priority,
-        videos: [],
-        error: `Feed unavailable (${res.status})`,
-      };
-    }
+  const fetchFn = options.fetchFn ?? fetch;
+  const sleepFn = options.sleepFn ?? defaultSleep;
+  const maxRetries = options.maxRetries ?? RSS_MAX_RETRIES;
+  const baseBackoffMs = options.baseBackoffMs ?? RSS_RETRY_BASE_BACKOFF_MS;
+  const feedUrl = `https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(channelId)}`;
 
+  let res: Response | undefined;
+  let lastError: string | undefined;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      res = await fetchFn(feedUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; QUORIX/1.0)' },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (res.ok) {
+        lastError = undefined;
+        break;
+      }
+      lastError = `Feed unavailable (${res.status})`;
+      if (!isTransientRssStatus(res.status) || attempt === maxRetries) {
+        return {
+          id: broadcaster.id,
+          name: broadcaster.name,
+          handle: broadcaster.handle,
+          channelUrl: broadcaster.channelUrl,
+          channelId,
+          category: broadcaster.category,
+          region: broadcaster.region,
+          liveEligible: broadcaster.liveEligible,
+          priority: broadcaster.priority,
+          videos: [],
+          error: lastError,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : 'Feed unavailable';
+      if (attempt === maxRetries) {
+        return {
+          id: broadcaster.id,
+          name: broadcaster.name,
+          handle: broadcaster.handle,
+          channelUrl: broadcaster.channelUrl,
+          channelId,
+          category: broadcaster.category,
+          region: broadcaster.region,
+          liveEligible: broadcaster.liveEligible,
+          priority: broadcaster.priority,
+          videos: [],
+          error: lastError,
+        };
+      }
+    }
+    const expDelay = Math.min(RSS_RETRY_MAX_BACKOFF_MS, baseBackoffMs * Math.pow(2, attempt));
+    const jitter = options.sleepFn ? 0 : Math.floor(Math.random() * 200);
+    await sleepFn(expDelay + jitter);
+  }
+
+  if (!res || !res.ok) {
+    return {
+      id: broadcaster.id,
+      name: broadcaster.name,
+      handle: broadcaster.handle,
+      channelUrl: broadcaster.channelUrl,
+      channelId,
+      category: broadcaster.category,
+      region: broadcaster.region,
+      liveEligible: broadcaster.liveEligible,
+      priority: broadcaster.priority,
+      videos: [],
+      error: lastError || 'Feed unavailable',
+    };
+  }
+
+  try {
     const xml = await res.text();
     const parsed = xmlParser.parse(xml) as {
       feed?: { entry?: unknown };
@@ -602,7 +730,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
     try {
       const enabledBroadcasters = getEnabledBroadcasters();
       const [rssSections, liveDiscovery] = await Promise.all([
-        mapWithConcurrency(enabledBroadcasters, 3, fetchBroadcasterRss),
+        mapWithConcurrency(enabledBroadcasters, 1, fetchBroadcasterRss),
         discoverLiveBroadcasts(forceRefresh),
         ensureChannelAvatars(enabledBroadcasters),
       ]);
@@ -665,6 +793,7 @@ export async function getQuorixTvVideos(forceRefresh = false): Promise<QuorixTvF
 
       if (enrichedSections.some((b) => b.videos.length > 0)) {
         cachedFeed = result;
+        saveQtvDiskCache(result);
       }
       return result;
     } finally {

@@ -39,6 +39,7 @@ import ChartWidget from './ChartWidget';
 import ErrorBoundary from './ErrorBoundary';
 import {
   scoreArticleForTicker,
+  isBroadMarketRoundup,
   getActiveTickerGroup,
   GP_STRONG_ALIASES,
   normalizeCompanyName,
@@ -66,6 +67,7 @@ import {
 } from '../utils/historicalPricing';
 import NewsPaywallBadge from './NewsPaywallBadge';
 import NewsCard, { assignLeadTickers, buildSparklinePoints, cleanHeadline, cleanSummary, computeNewsGridCapacity, extractSparklineCloses, formatDisplayTime } from './NewsCard';
+import NewsRow from './NewsRow';
 import { NewsSentimentHero } from './NewsSentimentHero';
 import {
   analyzeDailyMarketSentiment,
@@ -2547,6 +2549,19 @@ export default function Workspace({
 
       const tier = scoreArticleForTicker(item, targetScoreTicker, companyName);
       if (tier === 1 || tier === 2) {
+        if (isBroadMarketRoundup(item.title || '')) {
+          continue;
+        }
+        const distinctRelatedCount = Array.isArray(item.relatedTickers)
+          ? new Set(item.relatedTickers.map((t: string) => String(t).toUpperCase().trim()).filter(Boolean)).size
+          : 0;
+        const hasExplicitSymbol =
+          typeof item.symbol === 'string' &&
+          item.symbol.toUpperCase().trim() === targetScoreTicker.toUpperCase().trim();
+        // Exclude broad market stories where the ticker is only a secondary/content mention among many tickers.
+        if (tier === 2 && !hasExplicitSymbol && distinctRelatedCount >= 4) {
+          continue;
+        }
         scoredItems.push({ item, tier });
       }
     }
@@ -2561,7 +2576,7 @@ export default function Workspace({
       return timeB - timeA;
     });
 
-    return scoredItems.slice(0, 4).map((entry) => entry.item);
+    return scoredItems.slice(0, 5).map((entry) => entry.item);
   }, [gpNewsArticles, selectedTicker, etfUnderlying, currentStock?.name]);
 
   // Filtered news articles for NEWS HUB when filtered by ticker (e.g. NEWS GOOG, NEWS BTC NVDA)
@@ -2602,6 +2617,7 @@ export default function Workspace({
 
   const [generalNewsArticles, setGeneralNewsArticles] = useState<any[]>([]);
   const [newsPage, setNewsPage] = useState<number>(0);
+  const [activeHeroArticleId, setActiveHeroArticleId] = useState<string | null>(null);
   const [newsGridPageSize, setNewsGridPageSize] = useState<number>(9);
   const newsGridViewportRef = useRef<HTMLDivElement | null>(null);
 
@@ -2848,18 +2864,50 @@ export default function Workspace({
                 </p>
               </div>
             ) : tickerNews.length === 0 ? (
-              <div className="text-center py-4 text-zinc-300 text-xs uppercase font-bold tracking-wider">
-                NO RECENT HEADLINES
+              <div className="py-3 font-mono text-xs text-zinc-400">
+                No recent {selectedTicker} headlines.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div role="list" aria-label={`${selectedTicker} headlines`}>
                 {tickerNews.map((item, idx) => (
-                  <NewsCard
+                  <NewsRow
                     key={item.id || idx}
                     item={item}
-                    showTickers={false}
+                    variant="wire"
+                    showPrimaryTicker={false}
+                    showSummary={false}
+                    showTickerChips={false}
                   />
                 ))}
+              </div>
+            )}
+            {selectedTicker?.trim() && (
+              <div className="pt-2 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sym = selectedTicker.trim().toUpperCase();
+                    if (onFilterNewsTicker) {
+                      onFilterNewsTicker(sym);
+                    } else {
+                      onExecuteCommand(`NEWS ${sym}`);
+                    }
+                  }}
+                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-xs cursor-pointer transition-colors"
+                >
+                  MORE {selectedTicker.trim().toUpperCase()} NEWS →
+                </button>
+                <span className="text-zinc-600 select-none" aria-hidden="true">|</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sym = selectedTicker.trim().toUpperCase();
+                    (onRunTerminalCommand ?? onExecuteCommand)(`QTV ${sym}`);
+                  }}
+                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-xs cursor-pointer transition-colors"
+                >
+                  WATCH {selectedTicker.trim().toUpperCase()} ON QTV →
+                </button>
               </div>
             )}
           </div>
@@ -3464,12 +3512,15 @@ export default function Workspace({
 
       {/* 5. NEWS: CENTRAL SECURITIES NEWS GROUND-TRUTH FEED */}
       {activeScreen === 'NEWS' && (() => {
-        const displayedNewsArticles =
+        const baseDisplayedNewsArticles =
           filteredNewsHubArticles !== null
             ? filteredNewsHubArticles.filter(isEligibleNewsArticle)
             : activeNewsHubFilterTickers.length === 0
               ? eligibleGeneralNewsArticles
               : newsArticles.filter(isEligibleNewsArticle);
+        const displayedNewsArticles = activeHeroArticleId
+          ? baseDisplayedNewsArticles.filter((item) => item.id !== activeHeroArticleId)
+          : baseDisplayedNewsArticles;
 
         const hpColGroup = (
           <colgroup>
@@ -4047,6 +4098,7 @@ export default function Workspace({
                 headlinesReady={headlinesReady}
                 lastRefreshed={lastRefreshed}
                 tickerScreens={tickerSentimentScreens}
+                onActiveStoryIdChange={setActiveHeroArticleId}
                 onNavigateGp={(sym) => {
                   onSelectTicker?.(sym);
                   onSelectScreen ? onSelectScreen('GP') : onExecuteCommand(`GP ${sym}`);
@@ -4261,71 +4313,85 @@ export default function Workspace({
                                 </div>
                               )}
                             </div>
-                            <div className="divide-y divide-[#1f2329]" role="list" aria-label="Filtered market news">
-                              {pagedArticles.map((item, idx) => {
-                                const apiTickers: string[] = Array.isArray(item.relatedTickers)
-                                  ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
-                                  : [];
-                                const relatedTickers = apiTickers.length > 0
-                                  ? Array.from(new Set(apiTickers))
-                                  : getRelatedTickers(item.title, item.content || '', stocks);
-                                const visibleRelated = relatedTickers.filter((t) => !activeFilterSet.has(t)).slice(0, 3);
-                                const displayTime = formatDisplayTime(item.publishedAt || item.time);
-                                const cleanedTitle = cleanHeadline(item.title, item.source);
-                                const rawSummary =
-                                  item.content ||
-                                  (item as { summary?: string; description?: string; snippet?: string }).summary ||
-                                  (item as { description?: string }).description ||
-                                  (item as { snippet?: string }).snippet;
-                                const cleanedItemSummary = cleanSummary(rawSummary, cleanedTitle);
-                                const itemKey = String(item.id || item.url || item.title || idx);
+                            <div className="@container">
+                              {pagedArticles.length <= 3 ? (
+                                <div
+                                  className="grid grid-cols-1 max-w-3xl"
+                                  role="list"
+                                  aria-label="Filtered market news"
+                                >
+                                  {pagedArticles.map((item, idx) => {
+                                    const apiTickers: string[] = Array.isArray(item.relatedTickers)
+                                      ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
+                                      : [];
+                                    const relatedTickers = apiTickers.length > 0
+                                      ? Array.from(new Set(apiTickers))
+                                      : getRelatedTickers(item.title, item.content || '', stocks);
+                                    const visibleRelated = relatedTickers.filter((t) => !activeFilterSet.has(t)).slice(0, 3);
+                                    const itemKey = String(item.id || item.url || item.title || idx);
 
-                                return (
-                                  <article key={itemKey} className="py-3 first:pt-1 last:pb-1 flex flex-col gap-1.5">
-                                    {displayTime && (
-                                      <div className="text-xs font-mono text-zinc-400">
-                                        {displayTime}
-                                      </div>
-                                    )}
-                                    <div className="leading-snug break-words">
-                                      <a
-                                        href={item.url || 'https://www.reuters.com'}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-zinc-100 hover:text-[#38bdf8] text-sm leading-[1.4] font-serif font-normal no-underline break-words"
-                                      >
-                                        {cleanedTitle}
-                                      </a>
-                                    </div>
-                                    {cleanedItemSummary && (
-                                      <p className="text-xs leading-[1.5] text-[#a1a1aa] font-normal font-sans line-clamp-2">
-                                        {cleanedItemSummary}
-                                      </p>
-                                    )}
-                                    {visibleRelated.length > 0 && (
-                                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                        {visibleRelated.map((t) => (
-                                          <button
-                                            key={t}
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.preventDefault();
-                                              e.stopPropagation();
-                                              if (tickerSelectHandler) {
-                                                tickerSelectHandler(t);
-                                              }
-                                            }}
-                                            aria-label={`Filter news by ${t}`}
-                                            className="font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded text-[#7dd3fc] cursor-pointer transition-colors"
-                                          >
-                                            {t}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    )}
-                                  </article>
-                                );
-                              })}
+                                    return (
+                                      <NewsRow
+                                        key={itemKey}
+                                        item={item}
+                                        showPrimaryTicker={false}
+                                        showSummary={true}
+                                        showTickerChips={true}
+                                        relatedTickers={visibleRelated}
+                                        onSelectTicker={tickerSelectHandler}
+                                      />
+                                    );
+                                  })}
+                                </div>
+                              ) : (
+                                <div
+                                  className="grid grid-cols-1 @3xl:grid-cols-[2fr_3fr] items-start gap-x-6 gap-y-4"
+                                  role="list"
+                                  aria-label="Filtered market news"
+                                >
+                                  <div className="min-w-0">
+                                    {pagedArticles.slice(0, 3).map((item, idx) => {
+                                      const apiTickers: string[] = Array.isArray(item.relatedTickers)
+                                        ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
+                                        : [];
+                                      const relatedTickers = apiTickers.length > 0
+                                        ? Array.from(new Set(apiTickers))
+                                        : getRelatedTickers(item.title, item.content || '', stocks);
+                                      const visibleRelated = relatedTickers.filter((t) => !activeFilterSet.has(t)).slice(0, 3);
+                                      const itemKey = String(item.id || item.url || item.title || idx);
+
+                                      return (
+                                        <NewsRow
+                                          key={itemKey}
+                                          item={item}
+                                          showPrimaryTicker={false}
+                                          showSummary={true}
+                                          showTickerChips={true}
+                                          relatedTickers={visibleRelated}
+                                          onSelectTicker={tickerSelectHandler}
+                                        />
+                                      );
+                                    })}
+                                  </div>
+                                  <div className="min-w-0">
+                                    {pagedArticles.slice(3).map((item, idx) => {
+                                      const itemKey = String(item.id || item.url || item.title || idx + 3);
+
+                                      return (
+                                        <NewsRow
+                                          key={itemKey}
+                                          item={item}
+                                          variant="wire"
+                                          showPrimaryTicker={false}
+                                          showSummary={false}
+                                          showTickerChips={false}
+                                          onSelectTicker={tickerSelectHandler}
+                                        />
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
@@ -4346,76 +4412,118 @@ export default function Workspace({
                           })),
                           stocks
                         );
+                        const topStories = pageArticlesWithTickers.slice(0, 3);
+                        const wireStories = pageArticlesWithTickers.slice(3);
 
                         return (
-                      <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5">
-                        {pageArticlesWithTickers.map(({ item, relatedTickers }, idx) => {
-                          const primaryTicker = assignedLeads[idx];
-                          const { changePercent: primaryChangePercent, sparkline: primarySparkline } =
-                            resolveCardPerformance(primaryTicker, stocks, cardPerformanceMap);
-                          if (
-                            primaryTicker &&
-                            primaryChangePercent === undefined &&
-                            cardPerformanceMap[primaryTicker] === undefined &&
-                            !cardPerformanceInFlightRef.current.has(primaryTicker)
-                          ) {
-                            cardPerformanceInFlightRef.current.add(primaryTicker);
-                            fetchSecurityDailyHistory(primaryTicker)
-                              .then((series) => {
-                                const snapshot = series?.error
-                                  ? null
-                                  : buildCardPerformanceFromDailyBars(series?.bars || []);
-                                setCardPerformanceMap((prev) => ({ ...prev, [primaryTicker]: snapshot }));
-                              })
-                              .catch(() => {
-                                setCardPerformanceMap((prev) => ({ ...prev, [primaryTicker]: null }));
-                              })
-                              .finally(() => {
-                                cardPerformanceInFlightRef.current.delete(primaryTicker);
-                              });
-                          }
-                          const itemKey = String(item.id || item.url || item.title || idx);
-                          const isNew = !seenNewsKeysRef.current.has(itemKey);
-                          const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
+                      <div className="bg-[#050505] rounded-xl px-3.5 py-2 @container">
+                        {wireStories.length === 0 ? (
+                          <div className="grid grid-cols-1 max-w-3xl" role="list" aria-label="Latest market news">
+                            {topStories.map(({ item, relatedTickers }, idx) => {
+                              const primaryTicker = assignedLeads[idx] ?? 'MARKET';
+                              const itemKey = String(item.id || item.url || item.title || idx);
+                              const isNew = !seenNewsKeysRef.current.has(itemKey);
+                              const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
 
-                          const hpColGroup = (
-          <colgroup>
-            <col className="w-[100px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[140px]" />
-            <col className="w-[150px]" />
-          </colgroup>
-        );
-        const hpDiffPaddingClass = 'pl-3 pr-6';
+                              return (
+                                <div
+                                  key={itemKey}
+                                  className="min-w-0"
+                                  style={
+                                    isNew
+                                      ? {
+                                          opacity: 0,
+                                          animation: 'quorixNewsFadeIn 280ms ease-out forwards',
+                                          animationDelay: `${delayMs}ms`,
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  <NewsRow
+                                    item={item}
+                                    showPrimaryTicker={true}
+                                    primaryTicker={primaryTicker}
+                                    showSummary={true}
+                                    showTickerChips={true}
+                                    relatedTickers={relatedTickers}
+                                    onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 @3xl:grid-cols-[2fr_3fr] items-start gap-x-6 gap-y-4" role="list" aria-label="Latest market news">
+                            <div className="min-w-0">
+                              {topStories.map(({ item, relatedTickers }, idx) => {
+                                const primaryTicker = assignedLeads[idx] ?? 'MARKET';
+                                const itemKey = String(item.id || item.url || item.title || idx);
+                                const isNew = !seenNewsKeysRef.current.has(itemKey);
+                                const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
 
-        return (
-                            <div
-                              key={itemKey}
-                              style={
-                                isNew
-                                  ? {
-                                      opacity: 0,
-                                      animation: 'quorixNewsFadeIn 280ms ease-out forwards',
-                                      animationDelay: `${delayMs}ms`,
+                                return (
+                                  <div
+                                    key={itemKey}
+                                    className="min-w-0"
+                                    style={
+                                      isNew
+                                        ? {
+                                            opacity: 0,
+                                            animation: 'quorixNewsFadeIn 280ms ease-out forwards',
+                                            animationDelay: `${delayMs}ms`,
+                                          }
+                                        : undefined
                                     }
-                                  : undefined
-                              }
-                            >
-                              <NewsCard
-                                item={item}
-                                showTickers={true}
-                                relatedTickers={relatedTickers}
-                                primaryTicker={primaryTicker}
-                                primaryChangePercent={primaryChangePercent}
-                                primarySparkline={primarySparkline}
-                                onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
-                              />
+                                  >
+                                    <NewsRow
+                                      item={item}
+                                      showPrimaryTicker={true}
+                                      primaryTicker={primaryTicker}
+                                      showSummary={true}
+                                      showTickerChips={true}
+                                      relatedTickers={relatedTickers}
+                                      onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
+                                    />
+                                  </div>
+                                );
+                              })}
                             </div>
-                          );
-                        })}
+                            <div className="min-w-0">
+                              {wireStories.map(({ item }, idx) => {
+                                const primaryTicker = assignedLeads[idx + 3] ?? 'MARKET';
+                                const itemKey = String(item.id || item.url || item.title || idx + 3);
+                                const isNew = !seenNewsKeysRef.current.has(itemKey);
+                                const delayMs = isNew ? Math.min(newStaggerIdx++ * 110, 1200) : 0;
+
+                                return (
+                                  <div
+                                    key={itemKey}
+                                    className="min-w-0"
+                                    style={
+                                      isNew
+                                        ? {
+                                            opacity: 0,
+                                            animation: 'quorixNewsFadeIn 280ms ease-out forwards',
+                                            animationDelay: `${delayMs}ms`,
+                                          }
+                                        : undefined
+                                    }
+                                  >
+                                    <NewsRow
+                                      item={item}
+                                      variant="wire"
+                                      showPrimaryTicker={true}
+                                      primaryTicker={primaryTicker}
+                                      showSummary={false}
+                                      showTickerChips={false}
+                                      onSelectTicker={onFilterNewsTicker ?? onSelectTicker}
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                         );
                       })()}

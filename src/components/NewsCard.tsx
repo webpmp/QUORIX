@@ -44,7 +44,10 @@ export function decodeHtmlEntities(text: string): string {
 
 export function cleanHeadline(title: string, source?: string): string {
   if (!title) return '';
-  const decoded = decodeHtmlEntities(title).trim();
+  let decoded = decodeHtmlEntities(title).trim();
+  // Strip redundant leading prefixes while preserving the rest exactly.
+  decoded = decoded.replace(/^Update:\s*/i, '');
+  decoded = decoded.replace(/^Stock Market Today,\s+[^:]+:\s*/i, '');
   // Strip trailing source only when separated by whitespace on both sides (" - ", " – ", " — ", " | ")
   // AND the trailing segment is at the end of the title.
   // When source is provided, strip only if trailing segment matches source (or vice-versa).
@@ -81,6 +84,11 @@ export function cleanSummary(rawSummary?: string, headline?: string): string {
   // 3. Normalize whitespace and trim
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
   if (!cleaned) return '';
+
+  // Suppress boilerplate summaries beginning with "(Updates"
+  if (/^\(Updates\b/i.test(cleaned)) {
+    return '';
+  }
 
   // 4. Do not display if it merely repeats the headline
   if (headline) {

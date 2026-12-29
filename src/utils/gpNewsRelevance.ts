@@ -214,3 +214,16 @@ export function scoreArticleForTicker(
 
   return 0; // Drop everything else (tag-only relatedTickers dropped)
 }
+
+/**
+ * Detects broad index/futures market roundup headlines where individual tickers
+ * are typically mentioned alongside several others ("In Focus", "Stocks to Watch", etc.).
+ */
+export function isBroadMarketRoundup(title: string): boolean {
+  if (!title || typeof title !== "string") return false;
+  const hasIndexOrFutures =
+    /\b(s&p\s*500|nasdaq|dow\s+jones|dow\s+futures|stock\s+futures|futures\s+(slip|fall|rise|drop|jump|edge|tick|slide|tumble|rally))\b/i.test(title);
+  const hasRoundupFraming =
+    /\b(in\s+focus|stocks?\s+to\s+watch|top\s+movers?|market\s+wrap|midday\s+movers?|pre-?market\s+movers?|wall\s+street\s+(today|week|wrap))\b/i.test(title);
+  return hasIndexOrFutures && hasRoundupFraming;
+}
