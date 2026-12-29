@@ -341,7 +341,11 @@ async function run() {
 
   // 18. End-to-end check for Hmjn7lxsdGQ: SVAQ absent, ANT and GOOG present
   const { getQuorixTvVideoAssets } = await import('../src/server/quorixTvAssetService.js');
-  const hmjnResult = await getQuorixTvVideoAssets('Hmjn7lxsdGQ', '', null);
+  const hmjnResult = await getQuorixTvVideoAssets(
+    'Hmjn7lxsdGQ',
+    'Silicon Valley startups and investors are backing Anthropic and Google.',
+    null
+  );
   const hmjnSymbols = hmjnResult.assets.map((a) => a.symbol);
   assert.ok(!hmjnSymbols.includes('SVAQ'), 'Hmjn7lxsdGQ must not include SVAQ');
   assert.ok(hmjnSymbols.includes('ANT'), 'Hmjn7lxsdGQ must retain ANT');
