@@ -5,9 +5,9 @@
 </div>
 
 <div align="center">
-  <a href="docs/screenshots/ask.png">
-    <img src="docs/screenshots/ask.png"
-         alt="QUORIX ASK"
+  <a href="docs/screenshots/news.png">
+    <img src="docs/screenshots/news.png"
+         alt="QUORIX News Hub"
          width="200">
   </a>
   <a href="docs/screenshots/qtv.png">
@@ -15,9 +15,9 @@
          alt="QUORIX TV"
          width="200">
   </a>
-  <a href="docs/screenshots/des.png">
-    <img src="docs/screenshots/des.png"
-         alt="QUORIX DES"
+  <a href="docs/screenshots/qtv-epg.png">
+    <img src="docs/screenshots/qtv-epg.png"
+         alt="QUORIX TV Electronic Program Guide"
          width="200">
   </a>
 </div>
