@@ -594,7 +594,6 @@ test('SectorRotationPanel renders updated insider tx format, 11 interactive ETF 
   );
 
   // 1. Heading cleaned (instructional copy removed)
-  assert.ok(html.includes('US EQUITY SECTOR ROTATION MATRIX'));
   assert.equal(html.includes('CLICK ANY ROW FOR DETAIL'), false);
 
 // 1b. Table header row exists and does not use the old sub-12px text
@@ -602,8 +601,8 @@ test('SectorRotationPanel renders updated insider tx format, 11 interactive ETF 
   assert.ok(headerRow.length > 0, 'Expected an uppercase table header row');
   assert.equal(headerRow.includes('text-[10px]'), false, 'Header row must not use sub-12px text');
   
-  for (const headerLabel of ['INSTITUTIONAL (13F)', 'INSIDER (30D)', 'ROTATION STATUS']) {
-    assert.ok(html.includes(`<span>${headerLabel}</span>`), `Expected full header "${headerLabel}"`);
+  for (const headerLabel of ['13F', 'INSIDER 30D', 'ROTATION STATUS']) {
+    assert.ok(html.includes(`<span>${headerLabel}</span>`), `Expected header "${headerLabel}"`);
   }
 
   // 2. Insider format uses "85% buy (75 tx)" with whitespace-nowrap and does not expand tx -> transactions

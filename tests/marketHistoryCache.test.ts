@@ -161,7 +161,7 @@ test('ChartWidget renders Graph Price layout immediately on uncached search with
   assert.equal(html.includes('NO HISTORICAL DATA AVAILABLE FOR'), false);
   assert.equal(html.includes('COST'), true);
   assert.equal(html.includes('PRICE CHART'), true);
-  assert.equal(html.includes('CANDLES'), true);
+  assert.equal(html.includes('title="Candlestick chart"'), true);
   assert.equal(html.includes('LAST PRICE'), true);
   assert.equal(html.includes('$0.00'), false);
 });
@@ -230,7 +230,7 @@ test('ChartWidget displays custom message for when-issued / newly listed tickers
     'Must display when-issued custom message'
   );
   assert.equal(
-    html.includes('NO HISTORICAL DATA AVAILABLE FOR'),
+    html.includes('No data for this range'),
     false,
     'Must not display generic NO HISTORICAL DATA AVAILABLE'
   );
@@ -254,7 +254,7 @@ test('ChartWidget displays standard NO HISTORICAL DATA AVAILABLE message for nor
   );
 
   assert.equal(
-    html.includes('NO HISTORICAL DATA AVAILABLE FOR'),
+    html.includes('No data for this range'),
     true,
     'Normal zero-quote ticker should display standard message'
   );

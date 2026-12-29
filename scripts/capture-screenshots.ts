@@ -210,7 +210,7 @@ const SCREENS: ScreenSpec[] = [
           const container = link.closest('div[style]') as HTMLElement | null;
           if (!container) return true; // Reduced motion / animation disabled (no inline style)
           const anims = container.getAnimations();
-          if (anims.some((a) => a.playState === 'running' || a.playState === 'pending')) {
+          if (anims.some((a) => a.playState === 'running' || a.pending)) {
             return false;
           }
           const clip = window.getComputedStyle(container).clipPath;
