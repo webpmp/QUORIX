@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -211,6 +211,15 @@ describe('Insider Trading Utilities', () => {
 });
 
 describe('InsiderTradingPanel SSR States', () => {
+  let prevThreeSpreadKey: string | undefined;
+  before(() => {
+    prevThreeSpreadKey = process.env.THREESPREAD_API_KEY;
+    process.env.THREESPREAD_API_KEY = 'test-3spread-key';
+  });
+  after(() => {
+    if (prevThreeSpreadKey === undefined) delete process.env.THREESPREAD_API_KEY;
+    else process.env.THREESPREAD_API_KEY = prevThreeSpreadKey;
+  });
   it('renders populated insider trading table with clickable SEC source_url links opening in new tab', () => {
     const payload: InsiderTradingResponse = {
       success: true,

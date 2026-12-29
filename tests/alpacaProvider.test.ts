@@ -480,6 +480,11 @@ test('Alpaca API Routes: HTTP responses strictly match ALPACA_FEED_METADATA defi
     return new Response(JSON.stringify({ ok: true }), { status: 200 });
   }) as typeof fetch;
 
+  const prevAlpacaKey = process.env.ALPACA_API_KEY;
+  const prevAlpacaSecret = process.env.ALPACA_API_SECRET;
+  process.env.ALPACA_API_KEY = 'test-alpaca-key';
+  process.env.ALPACA_API_SECRET = 'test-alpaca-secret';
+
   const server = app.listen(0);
   const port = (server.address() as any).port;
 
@@ -551,11 +556,20 @@ test('Alpaca API Routes: HTTP responses strictly match ALPACA_FEED_METADATA defi
     assert.equal(barsSipJson.notice, expectedBarsSipMeta.description);
   } finally {
     globalThis.fetch = originalFetch;
+    if (prevAlpacaKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = prevAlpacaKey;
+    if (prevAlpacaSecret === undefined) delete process.env.ALPACA_API_SECRET;
+    else process.env.ALPACA_API_SECRET = prevAlpacaSecret;
     server.close();
   }
 });
 
 test('Alpaca API Routes: rejects invalid inputs with HTTP 400 without falling back to defaults', async () => {
+  const prevAlpacaKey = process.env.ALPACA_API_KEY;
+  const prevAlpacaSecret = process.env.ALPACA_API_SECRET;
+  process.env.ALPACA_API_KEY = 'test-alpaca-key';
+  process.env.ALPACA_API_SECRET = 'test-alpaca-secret';
+
   const server = app.listen(0);
   const port = (server.address() as any).port;
 
@@ -620,6 +634,10 @@ test('Alpaca API Routes: rejects invalid inputs with HTTP 400 without falling ba
     const excessiveActivesTopRes = await fetch(`http://localhost:${port}/api/alpaca/most-actives?top=200`);
     assert.equal(excessiveActivesTopRes.status, 400);
   } finally {
+    if (prevAlpacaKey === undefined) delete process.env.ALPACA_API_KEY;
+    else process.env.ALPACA_API_KEY = prevAlpacaKey;
+    if (prevAlpacaSecret === undefined) delete process.env.ALPACA_API_SECRET;
+    else process.env.ALPACA_API_SECRET = prevAlpacaSecret;
     server.close();
   }
 });

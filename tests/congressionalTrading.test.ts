@@ -1,18 +1,33 @@
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
-import {
+import { XMLParser } from 'fast-xml-parser';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import CongressionalTradingPanel, { getMemberBioUrl } from '../src/components/CongressionalTradingPanel';
+
+const prevCongressCacheDir = process.env.CONGRESS_CACHE_DIR;
+const tempCongressCacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quorix-congress-test-'));
+process.env.CONGRESS_CACHE_DIR = tempCongressCacheDir;
+
+const fixtureCachePath = path.resolve(process.cwd(), 'tests/fixtures/congress_test_cache.json');
+fs.copyFileSync(fixtureCachePath, path.join(tempCongressCacheDir, 'congress-trades.json'));
+
+const {
   matchLegislator,
   queryCongressTrades,
   getCongressTradingStatus,
   normalizeName,
   runIngestionBackfill,
-} from '../src/server/congressionalTradingService';
-import { XMLParser } from 'fast-xml-parser';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
-import CongressionalTradingPanel, { getMemberBioUrl } from '../src/components/CongressionalTradingPanel';
+} = await import('../src/server/congressionalTradingService');
+
+after(() => {
+  if (prevCongressCacheDir === undefined) delete process.env.CONGRESS_CACHE_DIR;
+  else process.env.CONGRESS_CACHE_DIR = prevCongressCacheDir;
+  fs.rmSync(tempCongressCacheDir, { recursive: true, force: true });
+});
 
 // 1. Legislator matching tests
 test('matchLegislator matches House members accurately by state, district, and last name', () => {
@@ -154,8 +169,8 @@ test('getCongressTradingStatus returns valid ingestion progress and counts', () 
   assert.equal(typeof status.totalParsedFilings, 'number');
   assert.equal(typeof status.totalScannedFilings, 'number');
   assert.equal(typeof status.totalTransactions, 'number');
-  assert.ok(status.totalParsedFilings >= 400);
-  assert.ok(status.totalScannedFilings >= 50);
+  assert.equal(status.totalParsedFilings, 7);
+  assert.equal(status.totalScannedFilings, 0);
 });
 
 // 6. Strict Guardrail Test: amountMin/amountMax must NEVER be displayed as exact amounts
@@ -433,35 +448,45 @@ test('CongressionalTradingPanel UI layout matches Phase 1 refinements', () => {
 
 // 14. Refresh logic: UP TO DATE vs CHECKED <time> AGO rate-limiting tests
 test('runIngestionBackfill respects rate-limiting and returns appropriate check results', async () => {
-  // Case 1: First check runs or was recently checked; testing cooldown enforcement
-  const result1 = await runIngestionBackfill({ forceCheckIndex: false });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response('<FinancialDisclosure></FinancialDisclosure>', {
+      status: 200,
+      headers: { 'content-type': 'application/xml' },
+    })) as typeof fetch;
+  try {
+    // Case 1: First check runs or was recently checked; testing cooldown enforcement
+    const result1 = await runIngestionBackfill({ forceCheckIndex: false });
 
-  if (result1.cooldownActive) {
-    // Cooldown is active because an index check ran recently
-    assert.equal(result1.indexCheckRan, false, 'Index check must NOT run when cooldown is active');
+    if (result1.cooldownActive) {
+      // Cooldown is active because an index check ran recently
+      assert.equal(result1.indexCheckRan, false, 'Index check must NOT run when cooldown is active');
+      assert.ok(
+        typeof result1.cooldownRemainingSeconds === 'number' && result1.cooldownRemainingSeconds > 0,
+        'Cooldown remaining seconds must be reported'
+      );
+    } else {
+      // Index check ran
+      assert.equal(result1.indexCheckRan, true, 'Index check ran');
+      assert.equal(result1.newFilingsFound, 0, 'No new filings in already up-to-date cache');
+    }
+
+    // Case 2: Immediate second check without forceCheckIndex must be throttled with cooldown
+    const result2 = await runIngestionBackfill({ forceCheckIndex: false });
+    assert.equal(result2.indexCheckRan, false, 'Rapid repeated check must be blocked by rate limiter');
+    assert.equal(result2.cooldownActive, true, 'Cooldown must be active on rapid repeated check');
     assert.ok(
-      typeof result1.cooldownRemainingSeconds === 'number' && result1.cooldownRemainingSeconds > 0,
-      'Cooldown remaining seconds must be reported'
+      result2.cooldownRemainingSeconds! > 0,
+      'Cooldown remaining seconds must be positive'
     );
-  } else {
-    // Index check ran
-    assert.equal(result1.indexCheckRan, true, 'Index check ran');
-    assert.equal(result1.newFilingsFound, 0, 'No new filings in already up-to-date cache');
+
+    // Status payload reports lastIndexCheck and cooldown info
+    const status = getCongressTradingStatus();
+    assert.ok(status.lastIndexCheck, 'lastIndexCheck timestamp must be present');
+    assert.equal(status.cooldownActive, true, 'cooldownActive must be reflected in status endpoint');
+  } finally {
+    globalThis.fetch = originalFetch;
   }
-
-  // Case 2: Immediate second check without forceCheckIndex must be throttled with cooldown
-  const result2 = await runIngestionBackfill({ forceCheckIndex: false });
-  assert.equal(result2.indexCheckRan, false, 'Rapid repeated check must be blocked by rate limiter');
-  assert.equal(result2.cooldownActive, true, 'Cooldown must be active on rapid repeated check');
-  assert.ok(
-    result2.cooldownRemainingSeconds! > 0,
-    'Cooldown remaining seconds must be positive'
-  );
-
-  // Status payload reports lastIndexCheck and cooldown info
-  const status = getCongressTradingStatus();
-  assert.ok(status.lastIndexCheck, 'lastIndexCheck timestamp must be present');
-  assert.equal(status.cooldownActive, true, 'cooldownActive must be reflected in status endpoint');
 });
 
 // 15. Official Member Bio Link Resolution & UI Rendering
