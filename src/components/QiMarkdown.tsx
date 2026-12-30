@@ -45,7 +45,7 @@ function renderInline(
   const normalizedText = text
     .replace(/\[\[(\d+)\]([^\]\n]+)\]\(([^)\s]+)\)/g, '[$2]($3)')
     .replace(/\$\$([^$]+)\$\$/g, '$1')
-    .replace(/\$([^$\n]+)\$/g, '$1');
+    .replace(/\$([^$\n]+?)\$(?!\d)/g, '$1');
 
   while ((match = tokenRe.exec(normalizedText)) !== null) {
     if (match.index > lastIndex) {

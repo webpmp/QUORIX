@@ -1,5 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QiMarkdown } from '../src/components/QiMarkdown';
 import {
   formatExpectedMoveAskAnswer,
   isExpectedMoveAskPrompt,
@@ -142,5 +145,13 @@ describe('expectedMoveAsk (Stage 5)', () => {
     );
     assert.ok(answer.toLowerCase().includes('unavailable'));
     assert.ok(answer.includes('No estimate is provided'));
+  });
+
+  it('preserves both dollar signs in Range line when rendered through QiMarkdown', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(QiMarkdown, { text: '- **Range:** $330.68 – $348.82' }),
+    );
+    assert.ok(html.includes('$330.68 – $348.82'), `Expected both $ signs in rendered HTML, got: ${html}`);
+    assert.ok(!html.includes('\\$'), `Unexpected backslash escape in rendered HTML: ${html}`);
   });
 });
