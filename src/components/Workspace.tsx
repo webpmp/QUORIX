@@ -52,6 +52,7 @@ import InstitutionalActivityScreen from './InstitutionalActivityScreen';
 import PortfolioRiskMonitorScreen from './PortfolioRiskMonitorScreen';
 import UnusualActivityScreen from './UnusualActivityScreen';
 import HiloScreen from './HiloScreen';
+import OptionsScreen from './OptionsScreen';
 import {
   countDistinctTradingDays,
   deduplicateAndSortHistoricalBars,
@@ -5587,6 +5588,18 @@ export default function Workspace({
       {activeScreen === 'HILO' && (
         <HiloScreen onSelectTicker={onSelectTicker} />
       )}
+
+      {/* 9.66 OPTIONS: OPTIONS CHAIN */}
+      {activeScreen === 'OPTIONS' && (() => {
+        const optStock = stocks[selectedTicker] ?? stocks[selectedTicker.toUpperCase()];
+        return (
+          <OptionsScreen
+            ticker={selectedTicker}
+            companyName={optStock?.name ?? null}
+            exchange={optStock?.exchange ?? null}
+          />
+        );
+      })()}
 
       {/* 9.7 UA: UNUSUAL ACTIVITY (ALPACA CONSOLIDATED SIP SCANNER) */}
       {activeScreen === 'UA' && (

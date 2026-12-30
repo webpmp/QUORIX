@@ -165,7 +165,7 @@ export default function CommandPanel({
                       }`}
                       id={`cmd-shortcut-${cmd.code}`}
                     >
-                      <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-16 text-center shrink-0">
+                      <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-20 text-center shrink-0">
                         {cmd.code}
                       </div>
                       
