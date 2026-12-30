@@ -177,6 +177,19 @@ The News Hub provides a consolidated, real-time stream of financial and market n
 
 ---
 
+### Options Chain (`OPTIONS`)
+
+Options Chain (`OPTIONS`, hidden alias `OMON`) displays equity option chains, implied volatility curves, and positioning analytics powered by Alpaca's indicative options snapshots and `/v2/options/contracts` open interest data.
+
+- **Chain Table & Expiry Selector**: Calls left, strike center, puts right, defaulting to the nearest expiration at least 1 day out and strikes within ±10% of spot (with a toggle to show all strikes). Highlights the at-the-money strike, marks missing or stale values as `—`, and flags computed Black-Scholes-Merton IV and delta fallbacks with a `c` superscript.
+- **Summary Metrics**: Expected Move (`(ATM call mid + ATM put mid) × 0.85`), Put/Call Volume ratio (today's non-stale volume), and Put/Call OI ratio with included/excluded contract counts and low-data qualifications in tooltips.
+- **Interactive Charts**: Expandable OI by Strike, IV Skew (±10% of spot), and IV Term Structure charts with load animations, hover/keyboard crosshairs, and spot price markers.
+- **Data Disclosure**: Labels indicative quotes and 15-minute delayed option data alongside the real-time IEX spot price and open interest date.
+
+<img src="screenshots/options.png" alt="QUORIX Options Chain (OPTIONS)" width="800">
+
+---
+
 ### Polymarket Screener (`POLY`)
 
 The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.

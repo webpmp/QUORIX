@@ -18,7 +18,8 @@ export type StudyId =
   | 'stoch'
   | 'cci'
   | 'adx'
-  | 'roc';
+  | 'roc'
+  | 'expected_move';
 
 export type StudyCategory = 'overlay' | 'volume_volatility' | 'momentum';
 
@@ -183,6 +184,17 @@ export const STUDY_CATALOG: StudyDefinition[] = [
     bgClass: 'bg-[#06b6d4]',
     textClass: 'text-[#06b6d4]',
     description: 'Cumulative volume flow adding up-bar volume and subtracting down-bar volume.',
+  },
+  {
+    id: 'expected_move',
+    code: 'EXP MOVE',
+    name: 'Expected-Move Band',
+    category: 'volume_volatility',
+    placement: 'OVERLAY',
+    color: '#38bdf8',
+    bgClass: 'bg-[#38bdf8]',
+    textClass: 'text-[#38bdf8]',
+    description: 'Market-implied ATM straddle range (spot ± (call mid + put mid)) projected out to the selected expiry. Daily views only (3M, 6M, 1Y).',
   },
 
   // Momentum & Trend Oscillators

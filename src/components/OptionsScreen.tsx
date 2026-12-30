@@ -3,6 +3,7 @@ import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
 import ExpandableChartCard from './ExpandableChartCard';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalSelect from './TerminalSelect';
+import OptionsStrategyCalcTab from './OptionsStrategyCalcTab';
 import { formatUpdatedStamp } from '../utils/qiNewsUtils';
 import { formatHiloSessionDate } from '../utils/hiloTakeaway';
 import {
@@ -641,6 +642,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
   const [selectedExpiry, setSelectedExpiry] = useState<string | null>(null);
   const [showAllStrikes, setShowAllStrikes] = useState(false);
   const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
+  const [optionsViewTab, setOptionsViewTab] = useState<'CHAIN' | 'STRATEGY_CALC'>('CHAIN');
 
   useEffect(() => {
     if (!expandedChartId) return;
@@ -823,6 +825,59 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
     <div className="h-full overflow-y-auto bg-black text-zinc-200 font-mono p-3 space-y-3 text-xs">
       {/* Header */}
       {headerBlock}
+
+      {/* View Switcher: Chain vs Strategy Calc */}
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setOptionsViewTab('CHAIN')}
+          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+            optionsViewTab === 'CHAIN'
+              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+          }`}
+        >
+          Chain
+        </button>
+        <button
+          type="button"
+          onClick={() => setOptionsViewTab('STRATEGY_CALC')}
+          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+            optionsViewTab === 'STRATEGY_CALC'
+              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+          }`}
+        >
+          Strategy Calc
+        </button>
+        {optionsViewTab === 'STRATEGY_CALC' && (
+          <div className="ml-auto flex items-center gap-2">
+            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expiry</span>
+            <TerminalSelect
+              id="strategy-calc-expiry-select"
+              sizeVariant="sm"
+              value={selectedExpiry ?? ''}
+              onChange={(e) => setSelectedExpiry(e.target.value)}
+              aria-label="Select strategy expiration date"
+            >
+              {data.expirations.map((e) => (
+                <option key={e.expiration_date} value={e.expiration_date}>
+                  {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                </option>
+              ))}
+            </TerminalSelect>
+          </div>
+        )}
+      </div>
+
+      {optionsViewTab === 'STRATEGY_CALC' ? (
+        <OptionsStrategyCalcTab
+          spot={data.underlying_spot}
+          contracts={expiryContracts}
+          expiryDate={selectedExpiry ? formatHiloSessionDate(selectedExpiry) : null}
+        />
+      ) : (
+      <>
 
       {/* Compact single-row subheader: Expiry left; metrics right */}
       <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
@@ -1113,6 +1168,8 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

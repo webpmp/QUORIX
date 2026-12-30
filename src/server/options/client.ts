@@ -5,6 +5,47 @@ export const DEFAULT_ALPACA_DATA_ORIGIN = "https://data.alpaca.markets";
 export const DEFAULT_ALPACA_TRADING_ORIGIN = "https://paper-api.alpaca.markets";
 
 /**
+ * Shared rate limiter across all Alpaca option requests (< 172 req/min).
+ * Spaces outbound calls by at least 350ms when no custom fetchFn is injected.
+ */
+const MIN_REQUEST_INTERVAL_MS = 350;
+let rateLimitChain: Promise<void> = Promise.resolve();
+let lastRequestAtMs = 0;
+
+export function acquireOptionRateLimit(): Promise<void> {
+  const next = rateLimitChain.then(async () => {
+    const now = Date.now();
+    const waitMs = Math.max(0, MIN_REQUEST_INTERVAL_MS - (now - lastRequestAtMs));
+    if (waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+    lastRequestAtMs = Date.now();
+  });
+  rateLimitChain = next.catch(() => {});
+  return next;
+}
+
+async function fetchWith429Backoff(
+  url: string,
+  headers: Record<string, string>,
+  fetchFn: typeof fetch,
+  useLimiter: boolean,
+  maxRetries = 3,
+): Promise<Response> {
+  let delayMs = 700;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (useLimiter) await acquireOptionRateLimit();
+    const res = await fetchFn(url, { headers });
+    if (res.status !== 429 || attempt === maxRetries) return res;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : delayMs;
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    delayMs *= 2;
+  }
+  return fetchFn(url, { headers });
+}
+
+/**
  * Strip any path suffix (such as `/v2`) from ALPACA_DATA_URL so `/v1beta1/...`
  * options endpoints resolve cleanly without changing existing callers.
  */
@@ -80,7 +121,7 @@ export async function fetchOptionSnapshots(
     if (pageToken) qs.set("page_token", pageToken);
 
     const url = `${dataOrigin}/v1beta1/options/snapshots/${encodeURIComponent(symbol)}?${qs}`;
-    const res = await fetchFn(url, { headers });
+    const res = await fetchWith429Backoff(url, headers, fetchFn, !deps.fetchFn);
     pages++;
     if (!res.ok) {
       throw new Error(`Alpaca options snapshots HTTP ${res.status} for ${symbol}`);
@@ -125,7 +166,7 @@ export async function fetchOptionContracts(
     if (pageToken) qs.set("page_token", pageToken);
 
     const url = `${tradingOrigin}/v2/options/contracts?${qs}`;
-    const res = await fetchFn(url, { headers });
+    const res = await fetchWith429Backoff(url, headers, fetchFn, !deps.fetchFn);
     pages++;
     if (!res.ok) {
       throw new Error(`Alpaca options contracts HTTP ${res.status} for ${symbol}`);

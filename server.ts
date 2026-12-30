@@ -218,7 +218,8 @@ import {
   type AlpacaSnapshot,
 } from "./src/server/alpacaService";
 import { runUnusualActivityScan } from "./src/server/unusualActivityService";
-import { getOptionChain } from "./src/server/options/service";
+import { getOptionChain, scanUnusualOptions } from "./src/server/options/service";
+import { formatExpectedMoveAskAnswer, isExpectedMoveAskPrompt } from "./src/server/options/expectedMoveAsk";
 
 // In-memory cooldowns and 5-minute caches to prevent rate limits (429) on ticker switches / polling
 const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1794,6 +1795,38 @@ app.post("/api/terminal/analyze", async (req, res) => {
 
   const startedAt = Date.now();
   const cmdStr = String(command || "");
+
+  // 0b. Deterministic options expected-move query (no LLM call, zero LLM-generated numbers)
+  if (isExpectedMoveAskPrompt(cmdStr)) {
+    const respondExpectedMove = (output: string) =>
+      res.json({
+        success: true,
+        output,
+        format: "markdown",
+        links: [],
+        headlines: [],
+        provider: "fallback",
+        grounded: false,
+        timestamp: new Date().toISOString(),
+      });
+    const stopWords = new Set(["WHAT", "WHATS", "IS", "THE", "BY", "IN", "INTO", "FOR", "MOVE", "WILL", "GO", "UP", "DOWN", "HIGHER", "LOWER", "BE", "ON", "AT", "TO", "OF", "A", "AN", "AND", "OR", "PRICED", "EXPECTED", "IMPLIED", "FRIDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]);
+    const upperTokens = cmdStr.replace(/['’]S\b/gi, "").match(/\b[A-Z]{1,5}\b/g) || [];
+    const extractedTicker = upperTokens.find((t) => !stopWords.has(t));
+    const targetTicker = (extractedTicker || String(ticker || "")).trim().toUpperCase();
+    if (!targetTicker) {
+      return respondExpectedMove('Please specify a ticker symbol for the expected move (e.g. "What move is priced into NVDA by Friday?").');
+    }
+    if (!isAlpacaConfigured()) {
+      return respondExpectedMove(`Expected move data is unavailable for ${targetTicker} (Alpaca credentials not configured). No estimate is provided.`);
+    }
+    try {
+      const chain = await getOptionChain(targetTicker);
+      const answer = formatExpectedMoveAskAnswer(chain, cmdStr);
+      return respondExpectedMove(answer);
+    } catch {
+      return respondExpectedMove(`Expected move data is unavailable for ${targetTicker}. No estimate is provided.`);
+    }
+  }
 
   // 0. Deterministic status query (no model call)
   if (isStatusQuery(cmdStr)) {
@@ -3610,6 +3643,32 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
 // Dedicated Alpaca Market Data endpoints for research, testing, and future HOT scanner
 const VALID_ALPACA_TIMEFRAMES = new Set(["1Min", "5Min", "15Min", "30Min", "1Hour", "1Day", "1Week", "1Month"]);
 const TICKER_SYMBOL_REGEX = /^[A-Z0-9.\-_]{1,16}$/;
+
+app.get("/api/options/unusual", async (req, res) => {
+  try {
+    const rawSymbols = typeof req.query.symbols === "string" ? req.query.symbols : "";
+    const symbols = rawSymbols
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => TICKER_SYMBOL_REGEX.test(s))
+      .slice(0, 100);
+    if (!symbols.length) {
+      return res.status(400).json({ success: false, error: "At least one valid symbol is required." });
+    }
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+    const include0dte = req.query.include0dte === "true" || req.query.include0dte === "1";
+    const data = await scanUnusualOptions(symbols, include0dte);
+    return res.status(200).json({ success: true, ...data });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to scan unusual options.");
+    return res.status(500).json({ success: false, error: safeMsg });
+  }
+});
 
 app.get("/api/options/chain", async (req, res) => {
   try {

@@ -269,6 +269,27 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     definition: 'QUORIX uses Alpaca’s free indicative options feed: quotes are indicative/modified and option trades are delayed 15 minutes, while underlying spot is a real-time IEX trade. Missing, stale, or unusable values always render as — (never 0).',
   },
   {
+    id: 'opt-unusual-options',
+    term: 'Unusual Options',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Flags tracked-equity option contracts with elevated today’s volume relative to open interest: Volume ≥ 1,000 AND Open Interest ≥ 100 AND Vol/OI ≥ 2.0x. Contracts with reported OI = 0 and Volume ≥ 1,000 are grouped separately as NEW. Missing (null) OI is never flagged and never NEW. Same-day (0DTE) expiries are excluded by default unless "Include 0DTE" is enabled.',
+  },
+  {
+    id: 'opt-strategy-calc',
+    term: 'Strategy Calculator',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Models covered calls, cash-secured puts, and vertical call/put spreads per contract (×100 shares) at expiration. Values exclude commissions, fees, slippage, dividends, and early assignment risk. Prefilled from the active option chain and editable by hand.',
+  },
+  {
+    id: 'opt-expected-move-band',
+    term: 'Expected-Move Band (GP)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Plots a market-implied range (spot ± (ATM call mid + ATM put mid)) to the right of the last candle on GP out to the selected expiry. This reflects the size of the move priced in by the options market — it is not a directional forecast or guaranteed range.',
+  },
+  {
     id: 'hilo' as any,
     term: 'HILO',
     category: 'HILO' as any,

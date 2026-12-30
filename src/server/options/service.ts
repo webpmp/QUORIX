@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   fetchOptionContracts,
   fetchOptionSnapshots,
@@ -6,6 +8,7 @@ import {
   type AlpacaOptionsFetchDeps,
 } from "./client";
 import { bsmGreeks, isUsableQuote, solveImpliedVolatility } from "./math";
+import { evaluateUnusualOption, UNUSUAL_OPTIONS_CONFIG } from "../../utils/optionsPayoff";
 import type {
   ExpectedMoveSummary,
   ExpirationSummary,
@@ -410,4 +413,216 @@ export async function getOptionChain(
     contractsPages: contractEntry.pages,
     now,
   });
+}
+
+export interface UnusualOptionRow {
+  underlying: string;
+  symbol: string;
+  expiration_date: string;
+  dte: number;
+  strike: number;
+  type: OptionType;
+  volume: number;
+  open_interest: number;
+  open_interest_date: string | null;
+  vol_oi_ratio: number | null;
+  display_vol_oi: string;
+  is_new: boolean;
+  mid: number | null;
+  iv: number | null;
+}
+
+export interface UnusualOptionsScanResponse {
+  as_of: string;
+  feed: "indicative";
+  delayed: true;
+  include_0dte: boolean;
+  thresholds: typeof UNUSUAL_OPTIONS_CONFIG;
+  open_interest_date: string | null;
+  scanning?: boolean;
+  scanned_symbols: number;
+  total_symbols?: number;
+  failed_symbols: string[];
+  new_rows: UnusualOptionRow[];
+  ratio_rows: UnusualOptionRow[];
+}
+
+const UNUSUAL_MAX_DTE = 60;
+const UNUSUAL_CACHE_FILE = path.resolve(process.cwd(), "data/unusual-options-cache.json");
+const lastUnusualScanCache = new Map<string, UnusualOptionsScanResponse>();
+let activeUnusualScan: Promise<UnusualOptionsScanResponse> | null = null;
+let activeScanProgress: UnusualOptionsScanResponse | null = null;
+
+function loadUnusualScanCacheFromDisk(): void {
+  try {
+    if (!fs.existsSync(UNUSUAL_CACHE_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(UNUSUAL_CACHE_FILE, "utf8")) as Record<string, UnusualOptionsScanResponse>;
+    for (const [k, v] of Object.entries(raw || {})) {
+      if (v && Array.isArray(v.new_rows) && Array.isArray(v.ratio_rows)) {
+        lastUnusualScanCache.set(k, { ...v, scanning: false });
+      }
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+}
+
+function saveUnusualScanCacheToDisk(): void {
+  try {
+    fs.mkdirSync(path.dirname(UNUSUAL_CACHE_FILE), { recursive: true });
+    const obj: Record<string, UnusualOptionsScanResponse> = {};
+    for (const [k, v] of lastUnusualScanCache.entries()) {
+      obj[k] = { ...v, scanning: false };
+    }
+    fs.writeFileSync(UNUSUAL_CACHE_FILE, JSON.stringify(obj), "utf8");
+  } catch {
+    // ignore disk write errors
+  }
+}
+
+loadUnusualScanCacheFromDisk();
+
+export async function scanUnusualOptions(
+  rawSymbols: string[],
+  include0dte = false,
+  deps: AlpacaOptionsFetchDeps = {},
+): Promise<UnusualOptionsScanResponse> {
+  const symbols = Array.from(
+    new Set(rawSymbols.map((s) => s.trim().toUpperCase()).filter((s) => /^[A-Z0-9.\-_]{1,16}$/.test(s))),
+  );
+  const cacheKey = `${include0dte ? "1" : "0"}:${symbols.join(",")}`;
+  const isCustomTest = Boolean(deps.fetchFn);
+
+  // For live requests, return the cached scan immediately if one exists and trigger at most one background refresh.
+  if (!isCustomTest) {
+    const startBackground = () => {
+      if (activeUnusualScan) return;
+      activeScanProgress = {
+        as_of: new Date().toISOString(),
+        feed: "indicative",
+        delayed: true,
+        include_0dte: include0dte,
+        thresholds: UNUSUAL_OPTIONS_CONFIG,
+        open_interest_date: null,
+        scanning: true,
+        scanned_symbols: 0,
+        total_symbols: symbols.length,
+        failed_symbols: [],
+        new_rows: [],
+        ratio_rows: [],
+      };
+      activeUnusualScan = runUnusualOptionsScan(symbols, include0dte, deps, (partial) => {
+        activeScanProgress = partial;
+      })
+        .then((fresh) => {
+          const done = { ...fresh, scanning: false, total_symbols: symbols.length };
+          lastUnusualScanCache.set(cacheKey, done);
+          saveUnusualScanCacheToDisk();
+          return done;
+        })
+        .finally(() => {
+          activeUnusualScan = null;
+          activeScanProgress = null;
+        });
+    };
+
+    const cached = lastUnusualScanCache.get(cacheKey);
+    if (cached) {
+      startBackground();
+      return { ...cached, scanning: Boolean(activeUnusualScan) };
+    }
+    if (!activeUnusualScan) {
+      startBackground();
+    }
+    if (activeScanProgress) {
+      return { ...activeScanProgress };
+    }
+    return activeUnusualScan!;
+  }
+
+  return runUnusualOptionsScan(symbols, include0dte, deps);
+}
+
+async function runUnusualOptionsScan(
+  symbols: string[],
+  include0dte: boolean,
+  deps: AlpacaOptionsFetchDeps,
+  onProgress?: (partial: UnusualOptionsScanResponse) => void,
+): Promise<UnusualOptionsScanResponse> {
+  const now = deps.now ?? new Date();
+  const newRows: UnusualOptionRow[] = [];
+  const ratioRows: UnusualOptionRow[] = [];
+  const failedSymbols: string[] = [];
+  let oiDateSample: string | null = null;
+  let scanned = 0;
+
+  for (const sym of symbols) {
+    try {
+      const chain = await getOptionChain(sym, deps);
+      if (!oiDateSample && chain.open_interest_date) {
+        oiDateSample = chain.open_interest_date;
+      }
+      for (const c of chain.contracts) {
+        if (c.dte > UNUSUAL_MAX_DTE) continue;
+        if (!include0dte && c.dte <= 0) continue;
+        const flag = evaluateUnusualOption(c.volume, c.open_interest);
+        if (!flag.flagged) continue;
+        const row: UnusualOptionRow = {
+          underlying: sym,
+          symbol: c.symbol,
+          expiration_date: c.expiration_date,
+          dte: c.dte,
+          strike: c.strike,
+          type: c.type,
+          volume: c.volume as number,
+          open_interest: c.open_interest as number,
+          open_interest_date: c.open_interest_date,
+          vol_oi_ratio: flag.ratio,
+          display_vol_oi: flag.displayVolOi,
+          is_new: flag.isNew,
+          mid: c.quote_usable ? c.mid : null,
+          iv: c.iv,
+        };
+        if (flag.isNew) newRows.push(row);
+        else ratioRows.push(row);
+      }
+    } catch {
+      failedSymbols.push(sym);
+    }
+    scanned++;
+    if (onProgress) {
+      onProgress({
+        as_of: now.toISOString(),
+        feed: "indicative",
+        delayed: true,
+        include_0dte: include0dte,
+        thresholds: UNUSUAL_OPTIONS_CONFIG,
+        open_interest_date: oiDateSample,
+        scanning: true,
+        scanned_symbols: scanned,
+        total_symbols: symbols.length,
+        failed_symbols: [...failedSymbols],
+        new_rows: [...newRows].sort((a, b) => b.volume - a.volume),
+        ratio_rows: [...ratioRows].sort((a, b) => (b.vol_oi_ratio ?? 0) - (a.vol_oi_ratio ?? 0)),
+      });
+    }
+  }
+
+  newRows.sort((a, b) => b.volume - a.volume);
+  ratioRows.sort((a, b) => (b.vol_oi_ratio ?? 0) - (a.vol_oi_ratio ?? 0));
+
+  return {
+    as_of: now.toISOString(),
+    feed: "indicative",
+    delayed: true,
+    include_0dte: include0dte,
+    thresholds: UNUSUAL_OPTIONS_CONFIG,
+    open_interest_date: oiDateSample,
+    scanning: false,
+    scanned_symbols: symbols.length,
+    total_symbols: symbols.length,
+    failed_symbols: failedSymbols,
+    new_rows: newRows,
+    ratio_rows: ratioRows,
+  };
 }

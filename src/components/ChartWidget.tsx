@@ -2,6 +2,12 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, type MouseEvent 
 import { StockData } from '../types';
 import { AreaChart, CandlestickChart, Info, LineChart, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
+import { selectDefaultBandExpiry } from './ExpectedMoveCone';
+import TerminalSelect from './TerminalSelect';
+import { calcAtmExpectedMove } from '../utils/optionsPayoff';
+import { findAtmStrike, formatDash, type OptionChainApiResponse } from '../utils/optionsAnalytics';
+import { formatHiloSessionDate } from '../utils/hiloTakeaway';
+import { formatUpdatedStamp } from '../utils/qiNewsUtils';
 import { getPlotClipRect } from '../utils/plotClip';
 import { pickIdleVolumeBar } from '../utils/volumeReadout';
 import { niceTicks, getNiceTickStep } from '../utils/axisTicks';
@@ -764,6 +770,11 @@ export default function ChartWidget({
 
   const showVolumeStudy = hasStudy('volume');
   const showVolMaStudy = hasStudy('volMa') && showVolumeStudy;
+  const showExpectedMoveStudy = hasStudy('expected_move');
+  const [emChain, setEmChain] = useState<OptionChainApiResponse | null>(null);
+  const [emExpiry, setEmExpiry] = useState<string | null>(null);
+  const [emLoading, setEmLoading] = useState(false);
+  const [emError, setEmError] = useState<string | null>(null);
   const showAtrStudy = hasStudy('atr');
   const showObvStudy = hasStudy('obv');
   const showRsiStudy = hasStudy('rsi');
@@ -789,6 +800,66 @@ export default function ChartWidget({
 
   const isLongDailyInterval = interval === '3M' || interval === '6M' || interval === '1Y';
   const isDailyInterval = interval === '1M' || isLongDailyInterval;
+
+  // Reset X/Y zoom and pan whenever the timeframe changes so each view opens on its latest candle.
+  useEffect(() => {
+    dragStateRef.current = null;
+    panStateRef.current = null;
+    setIsYAxisDragging(false);
+    setIsPlotPanning(false);
+    setCustomYRange(null);
+    setCustomXRange(null);
+  }, [interval]);
+
+  useEffect(() => {
+    if (!showExpectedMoveStudy || !isDailyInterval || !stock?.symbol) return;
+    let cancelled = false;
+    setEmLoading(true);
+    setEmError(null);
+    fetch(`/api/options/chain?symbol=${encodeURIComponent(stock.symbol.toUpperCase())}`)
+      .then(async (res) => {
+        const json = (await res.json()) as OptionChainApiResponse;
+        if (!res.ok || !json.success) throw new Error(json.error || `HTTP ${res.status}`);
+        return json;
+      })
+      .then((json) => {
+        if (cancelled) return;
+        setEmChain(json);
+        setEmExpiry((prev) =>
+          prev && json.expirations.some((e) => e.expiration_date === prev)
+            ? prev
+            : selectDefaultBandExpiry(json.expirations),
+        );
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        setEmChain(null);
+        setEmError(err?.message || 'Unable to load options chain.');
+      })
+      .finally(() => {
+        if (!cancelled) setEmLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showExpectedMoveStudy, isDailyInterval, stock?.symbol]);
+
+  const expectedMoveComputed = useMemo(() => {
+    if (!showExpectedMoveStudy || !isDailyInterval || !emChain || !emExpiry) return null;
+    const chartSpot = typeof stock?.price === 'number' && Number.isFinite(stock.price) && stock.price > 0
+      ? stock.price
+      : emChain.underlying_spot;
+    if (chartSpot === null || chartSpot <= 0) return null;
+    const expContracts = emChain.contracts.filter((c) => c.expiration_date === emExpiry);
+    const atmStrike = findAtmStrike(expContracts, chartSpot);
+    if (atmStrike === null) return { spot: chartSpot, em: calcAtmExpectedMove(chartSpot, null, null, null, null) };
+    const call = expContracts.find((c) => c.strike === atmStrike && c.type === 'call');
+    const put = expContracts.find((c) => c.strike === atmStrike && c.type === 'put');
+    return {
+      spot: chartSpot,
+      em: calcAtmExpectedMove(chartSpot, call?.bid ?? null, call?.ask ?? null, put?.bid ?? null, put?.ask ?? null),
+    };
+  }, [showExpectedMoveStudy, isDailyInterval, emChain, emExpiry, stock?.price]);
   const lastBarYear =
     typeof lastTs === 'number' ? new Date(lastTs * 1000).getFullYear() : new Date().getFullYear();
   const spansMultipleYears =
@@ -2075,9 +2146,20 @@ export default function ChartWidget({
     svgWidth: width,
   };
 
+  const activeEmExp =
+    showExpectedMoveStudy && isDailyInterval && emChain && emExpiry
+      ? emChain.expirations.find((e) => e.expiration_date === emExpiry) ?? null
+      : null;
+  const emTradingDays = activeEmExp ? Math.max(1, Math.ceil((activeEmExp.dte * 5) / 7)) : 0;
+  const emFutureBars =
+    showExpectedMoveStudy && isDailyInterval && expectedMoveComputed?.em.status === 'ok'
+      ? Math.max(emTradingDays, Math.ceil(Math.max(1, xSpan) * 0.2))
+      : 0;
+
   const getX = (index: number) => {
     if (history.length <= 1) return plotLeft + adjWidth / 2;
-    return plotLeft + ((index - xStart) / xSpan) * adjWidth;
+    const effectiveSpan = emFutureBars > 0 ? xSpan + emFutureBars : xSpan;
+    return plotLeft + ((index - xStart) / effectiveSpan) * adjWidth;
   };
 
   const getPriceVolX = (index: number) => {
@@ -2863,6 +2945,52 @@ export default function ChartWidget({
         </div>
 
       {/* Primary SVG Stack Wrapper */}
+      {showExpectedMoveStudy && isDailyInterval && (
+        <div className="mb-1.5 px-2.5 py-1.5 rounded border border-[#2a2a2a] bg-[#080808] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          {emLoading && !emChain ? (
+            <span className="text-zinc-400">Loading expected move...</span>
+          ) : emError ? (
+            <span className="text-amber-400">Expected move unavailable: {emError}</span>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-[#ff9900] font-bold uppercase tracking-wider">Exp Move</span>
+                {emChain && emChain.expirations.length > 0 && (
+                  <TerminalSelect
+                    id="gp-expected-move-expiry"
+                    sizeVariant="sm"
+                    value={emExpiry ?? ''}
+                    onChange={(e) => setEmExpiry(e.target.value)}
+                    aria-label="Select expected move expiration date"
+                  >
+                    {emChain.expirations.map((e) => (
+                      <option key={e.expiration_date} value={e.expiration_date}>
+                        {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                      </option>
+                    ))}
+                  </TerminalSelect>
+                )}
+                {expectedMoveComputed?.em.status === 'ok' &&
+                expectedMoveComputed.em.move !== null &&
+                expectedMoveComputed.em.low !== null &&
+                expectedMoveComputed.em.high !== null ? (
+                  <span className="tabular-nums text-zinc-200">
+                    <span className="text-[#ff9900] font-bold">
+                      ±${formatDash(expectedMoveComputed.em.move, 2)} ({formatDash(expectedMoveComputed.em.percent, 1)}%)
+                    </span>{' '}
+                    <span className="text-zinc-400">Range</span> ${formatDash(expectedMoveComputed.em.low, 2)}–${formatDash(expectedMoveComputed.em.high, 2)}
+                  </span>
+                ) : (
+                  <span className="text-amber-400">Unavailable (ATM leg missing, zero-bid, or crossed)</span>
+                )}
+              </div>
+              <span className="text-zinc-400 uppercase tracking-wider">
+                {emChain?.as_of ? formatUpdatedStamp(emChain.as_of) : 'UPDATED: —'}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       <div
         ref={chartStackRef}
         className="flex flex-col gap-2 relative bg-black rounded p-1.5 border border-[#3a3a3a]"
@@ -3453,6 +3581,38 @@ export default function ChartWidget({
                 </circle>
               </g>
             )}
+
+            {/* Inline Expected-Move Cone (shares main price SVG y-axis & future x-space) */}
+            {showExpectedMoveStudy &&
+              isDailyInterval &&
+              history.length > 0 &&
+              expectedMoveComputed?.em.status === 'ok' &&
+              expectedMoveComputed.em.low !== null &&
+              expectedMoveComputed.em.high !== null && (() => {
+                const xStartCone = getPriceVolX(lastIdx);
+                const xEndCone = Math.min(
+                  plotLeft + priceVolAdjWidth - 62,
+                  getPriceVolX(lastIdx + Math.max(1, emTradingDays)),
+                );
+                const ySpot = getY(expectedMoveComputed.spot);
+                const yHigh = getY(expectedMoveComputed.em.high);
+                const yLow = getY(expectedMoveComputed.em.low);
+                if (![xStartCone, xEndCone, ySpot, yHigh, yLow].every(Number.isFinite) || xEndCone <= xStartCone) return null;
+                return (
+                  <g className="pointer-events-none">
+                    <polygon points={`${xStartCone},${ySpot} ${xEndCone},${yHigh} ${xEndCone},${yLow}`} fill="#38bdf8" opacity="0.25" />
+                    <line x1={xStartCone} y1={ySpot} x2={xEndCone} y2={yHigh} stroke="#38bdf8" strokeWidth="2" />
+                    <line x1={xStartCone} y1={ySpot} x2={xEndCone} y2={yLow} stroke="#38bdf8" strokeWidth="2" />
+                    <circle cx={xStartCone} cy={ySpot} r="3.5" fill="#ff9900" />
+                    <text x={xEndCone + 6} y={yHigh + 4} fontSize="11" fontWeight="bold" fill="#38bdf8" textAnchor="start">
+                      ${formatDash(expectedMoveComputed.em.high, 2)}
+                    </text>
+                    <text x={xEndCone + 6} y={yLow + 4} fontSize="11" fontWeight="bold" fill="#38bdf8" textAnchor="start">
+                      ${formatDash(expectedMoveComputed.em.low, 2)}
+                    </text>
+                  </g>
+                );
+              })()}
 
             {/* Corporate Actions: Stock Split Annotations on Price Chart */}
             {Array.isArray(activeSplits) &&
