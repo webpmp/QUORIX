@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isAskResponseComplete, ORIENTATION_VIEWPORTS, parseArgs } from '../scripts/capture-screenshots';
 
-test('parseArgs defaults to landscape (1440x900) when orientation is omitted', () => {
+test('parseArgs defaults to portrait (1200x1600) when orientation is omitted', () => {
   const parsed = parseArgs(['--screen=SETT']);
   assert.equal(parsed.screenId, 'SETT');
-  assert.equal(parsed.orientation, 'landscape');
-  assert.deepEqual(ORIENTATION_VIEWPORTS[parsed.orientation], { width: 1440, height: 900 });
+  assert.equal(parsed.orientation, 'portrait');
+  assert.deepEqual(ORIENTATION_VIEWPORTS[parsed.orientation], { width: 1200, height: 1600 });
 });
 
 test('parseArgs supports portrait (1200x1600) and landscape (1440x900)', () => {
