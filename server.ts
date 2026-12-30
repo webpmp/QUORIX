@@ -218,6 +218,7 @@ import {
   type AlpacaSnapshot,
 } from "./src/server/alpacaService";
 import { runUnusualActivityScan } from "./src/server/unusualActivityService";
+import { getOptionChain } from "./src/server/options/service";
 
 // In-memory cooldowns and 5-minute caches to prevent rate limits (429) on ticker switches / polling
 const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -3609,6 +3610,30 @@ app.get("/api/alpha-vantage/quote", async (req, res) => {
 // Dedicated Alpaca Market Data endpoints for research, testing, and future HOT scanner
 const VALID_ALPACA_TIMEFRAMES = new Set(["1Min", "5Min", "15Min", "30Min", "1Hour", "1Day", "1Week", "1Month"]);
 const TICKER_SYMBOL_REGEX = /^[A-Z0-9.\-_]{1,16}$/;
+
+app.get("/api/options/chain", async (req, res) => {
+  try {
+    const rawSymbol = req.query.symbol;
+    if (typeof rawSymbol !== "string" || !rawSymbol.trim()) {
+      return res.status(400).json({ success: false, error: "Symbol is required" });
+    }
+    const symbol = rawSymbol.trim().toUpperCase();
+    if (!TICKER_SYMBOL_REGEX.test(symbol)) {
+      return res.status(400).json({ success: false, error: `Invalid symbol format "${rawSymbol}".` });
+    }
+    if (!isAlpacaConfigured()) {
+      return res.status(503).json({
+        success: false,
+        error: "Alpaca API credentials not configured (ALPACA_API_KEY or ALPACA_API_SECRET missing).",
+      });
+    }
+    const data = await getOptionChain(symbol);
+    return res.status(200).json({ success: true, ...data });
+  } catch (err: any) {
+    const safeMsg = redactErrorMessage(err, "Unable to fetch option chain.");
+    return res.status(500).json({ success: false, error: safeMsg });
+  }
+});
 
 app.get("/api/alpaca/snapshot", async (req, res) => {
   try {
