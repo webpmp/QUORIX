@@ -8,7 +8,7 @@ import {
   type AlpacaOptionsFetchDeps,
 } from "./client";
 import { bsmGreeks, isUsableQuote, solveImpliedVolatility } from "./math";
-import { evaluateUnusualOption, UNUSUAL_OPTIONS_CONFIG } from "../../utils/optionsPayoff";
+import { calcAtmExpectedMove, evaluateUnusualOption, UNUSUAL_OPTIONS_CONFIG } from "../../utils/optionsPayoff";
 import type {
   ExpectedMoveSummary,
   ExpirationSummary,
@@ -123,7 +123,7 @@ function computeExpectedMove(contracts: OptionContractRecord[], spot: number | n
     atm_strike: null,
     call_mid: null,
     put_mid: null,
-    method: "atm_straddle_x_0.85",
+    method: "atm_straddle",
   };
   if (spot === null || spot <= 0 || contracts.length === 0) return empty;
 
@@ -147,26 +147,28 @@ function computeExpectedMove(contracts: OptionContractRecord[], spot: number | n
   if (bestStrike === null) return empty;
 
   const pair = byStrike.get(bestStrike)!;
-  const callMid = pair.call && pair.call.quote_usable ? pair.call.mid : null;
-  const putMid = pair.put && pair.put.quote_usable ? pair.put.mid : null;
-
-  if (callMid === null || putMid === null) {
+  const em = calcAtmExpectedMove(
+    spot,
+    pair.call?.bid ?? null,
+    pair.call?.ask ?? null,
+    pair.put?.bid ?? null,
+    pair.put?.ask ?? null,
+  );
+  if (em.status !== "ok" || em.move === null) {
     return {
       ...empty,
       atm_strike: bestStrike,
-      call_mid: callMid,
-      put_mid: putMid,
+      call_mid: em.callMid,
+      put_mid: em.putMid,
     };
   }
-
-  const value = (callMid + putMid) * 0.85;
   return {
-    value,
-    percent_of_spot: spot > 0 ? (value / spot) * 100 : null,
+    value: em.move,
+    percent_of_spot: em.percent,
     atm_strike: bestStrike,
-    call_mid: callMid,
-    put_mid: putMid,
-    method: "atm_straddle_x_0.85",
+    call_mid: em.callMid,
+    put_mid: em.putMid,
+    method: "atm_straddle",
   };
 }
 

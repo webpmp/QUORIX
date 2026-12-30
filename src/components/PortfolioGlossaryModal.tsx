@@ -237,8 +237,8 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
     term: 'Expected Move (Est.)',
     category: 'OPTIONS',
     screen: 'OPTIONS',
-    definition: 'Approximate ± dollar and % price range implied by the market through expiration. QUORIX uses the ATM straddle mid × 0.85; returns — if either the ATM call or ATM put quote is unusable.',
-    formula: '(call_mid + put_mid) × 0.85',
+    definition: 'Approximate ± dollar and % price range implied by the market through expiration. QUORIX uses the ATM straddle mid (call mid + put mid); returns — if either the ATM call or ATM put quote is unusable.',
+    formula: 'call_mid + put_mid',
   },
   {
     id: 'opt-pc-ratios',

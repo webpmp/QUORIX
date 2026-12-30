@@ -147,13 +147,13 @@ describe("options chain Phase 1", () => {
     assert.equal(res.summary.put_call_oi_ratio.included_contracts, 3);
     assert.equal(res.summary.put_call_oi_ratio.excluded_contracts, 1);
 
-    // Expected move: (5.2 + 4.8) * 0.85 = 8.5 (8.5% of $100 spot)
+    // Expected move: 5.2 + 4.8 = 10.0 (10.0% of $100 spot)
     const exp = res.expirations[0];
-    assert.equal(exp.expected_move.method, "atm_straddle_x_0.85");
+    assert.equal(exp.expected_move.method, "atm_straddle");
     assert.ok(exp.expected_move.value !== null);
-    assert.ok(Math.abs(exp.expected_move.value - 8.5) < 1e-9);
+    assert.ok(Math.abs(exp.expected_move.value - 10.0) < 1e-9);
     assert.ok(exp.expected_move.percent_of_spot !== null);
-    assert.ok(Math.abs(exp.expected_move.percent_of_spot - 8.5) < 1e-9);
+    assert.ok(Math.abs(exp.expected_move.percent_of_spot - 10.0) < 1e-9);
 
     // Assumptions object
     assert.equal(res.assumptions.risk_free_rate_source, "hardcoded_default");

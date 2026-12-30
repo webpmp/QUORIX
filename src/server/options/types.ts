@@ -97,7 +97,7 @@ export interface ExpectedMoveSummary {
   atm_strike: number | null;
   call_mid: number | null;
   put_mid: number | null;
-  method: "atm_straddle_x_0.85";
+  method: "atm_straddle";
 }
 
 export interface ExpirationSummary {

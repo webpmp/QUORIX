@@ -914,7 +914,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
               content={
                 <div className="space-y-1">
                   <p>Estimates the price movement implied by the options market through the selected expiration.</p>
-                  <p>Calculated as <span className="text-zinc-100 font-bold">(ATM call midpoint + ATM put midpoint) × 0.85</span>.</p>
+                  <p>Calculated as <span className="text-zinc-100 font-bold">ATM call midpoint + ATM put midpoint</span>.</p>
                   <p>Shown in dollars (±$) and as a percentage of spot (%). This is an estimate, not a prediction or guaranteed trading range.</p>
                   {em?.value === null && (
                     <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
