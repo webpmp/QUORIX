@@ -374,8 +374,20 @@ export default function App() {
       setActiveScreen('NEWS');
       setActiveNewsTab('TV');
       setNewsHubFilterTickers(tokens);
+      if (tokens.length > 0) {
+        const primaryTicker = tokens[0];
+        setSelectedTicker(primaryTicker);
+        setHasResearchedTicker(true);
+        setTickerCommandSubmissionSignal({ id: Date.now(), screen: 'NEWS', ticker: primaryTicker });
+        if (trackedTickers.includes(primaryTicker) || TAPE_SYMBOLS.includes(primaryTicker) || stocks[primaryTicker]) {
+          ensureTickerSlot(primaryTicker, false);
+          fetchLiveQuote(primaryTicker, false, true);
+        } else {
+          void searchAndAddTrackedEquity(primaryTicker);
+        }
+      }
       const tickersStr = tokens.join(' ').trim();
-      const cmd = tickersStr ? `QTV ${tickersStr}` : 'QTV';
+      const cmd = tickersStr ? `QTV ${tickersStr}` : formatCommandInput('QTV');
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
       return;
@@ -385,8 +397,9 @@ export default function App() {
     if (rawCommand.trim().toUpperCase() === 'NEWS') {
       setNewsHubFilterTickers([]);
       setActiveScreen('NEWS');
-      lastPrefilledCommandRef.current = 'NEWS';
-      setCurrentCommand('NEWS');
+      const cmd = formatCommandInput('NEWS');
+      lastPrefilledCommandRef.current = cmd;
+      setCurrentCommand(cmd);
       return;
     }
     const executionToken = ++activeValidationTokenRef.current;
@@ -400,7 +413,7 @@ export default function App() {
       setActiveScreen('INST');
       setActiveInstTab('CONGRESS');
       setCongressSubmissionSignal({ id: Date.now(), politician: parsed.politician });
-      const cmd = parsed.politician ? `CON ${parsed.politician}` : 'CON';
+      const cmd = parsed.politician ? `CON ${parsed.politician}` : formatCommandInput('CON');
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
       return;
@@ -418,8 +431,9 @@ export default function App() {
         // User explicitly submitted bare INST without a ticker: clear selectedTicker so it is not restored
         setSelectedTicker('');
         setHasResearchedTicker(false);
-        lastPrefilledCommandRef.current = 'INST';
-        setCurrentCommand('INST');
+        const cmd = formatCommandInput('INST');
+        lastPrefilledCommandRef.current = cmd;
+        setCurrentCommand(cmd);
       } else if (
         parsed.screen === 'GP' ||
         parsed.screen === 'HP' ||
@@ -433,16 +447,16 @@ export default function App() {
         } else if (parsed.screen === 'DES' && !parsed.subTab) {
           // If plain DES entered, retain current subtab or default to OVERVIEW
         }
-        // User explicitly submitted bare screen command without a ticker: clear selectedTicker
-        setSelectedTicker('');
-        setHasResearchedTicker(false);
+        // Preserve the global active ticker when switching to a module without an explicit ticker
         const prefix = parsed.screen === 'DES' && (parsed.subTab === 'FUNDAMENTALS' || (parsed.screen === 'DES' && activeDesTab === 'FUNDAMENTALS' && parsed.subTab !== 'OVERVIEW')) ? 'FND' : parsed.screen;
-        lastPrefilledCommandRef.current = prefix;
-        setCurrentCommand(prefix);
+        const activeSym = (selectedTicker || '').trim().toUpperCase();
+        const cmd = activeSym && parsed.screen !== 'UA' ? `${prefix} ${activeSym}` : formatCommandInput(prefix);
+        lastPrefilledCommandRef.current = cmd;
+        setCurrentCommand(cmd);
       } else if (parsed.screen === 'NEWS') {
         setActiveNewsTab('LATEST');
         const tickersStr = newsHubFilterTickers.join(' ').trim();
-        const cmd = tickersStr ? `NEWS ${tickersStr}` : 'NEWS ';
+        const cmd = tickersStr ? `NEWS ${tickersStr}` : formatCommandInput('NEWS');
         lastPrefilledCommandRef.current = cmd;
         setCurrentCommand(cmd);
       }
@@ -611,10 +625,10 @@ export default function App() {
         activeNewsTab === 'TV'
           ? tickersStr
             ? `QTV ${tickersStr}`
-            : 'QTV'
+            : formatCommandInput('QTV')
           : tickersStr
           ? `NEWS ${tickersStr}`
-          : 'NEWS ';
+          : formatCommandInput('NEWS');
       lastPrefilledCommandRef.current = cmd;
       setCurrentCommand(cmd);
     } else if (
@@ -640,7 +654,7 @@ export default function App() {
         const currentTrim = (currentCommand || '').trim();
         if (!/^CON\b/i.test(currentTrim)) {
           const pol = (congressSubmissionSignal?.politician || '').trim();
-          const cmd = pol ? `CON ${pol}` : 'CON';
+          const cmd = pol ? `CON ${pol}` : formatCommandInput('CON');
           lastPrefilledCommandRef.current = cmd;
           setCurrentCommand(cmd);
         }
@@ -848,7 +862,7 @@ export default function App() {
           onActiveDesTabChange={setActiveDesTab}
           onCongressPoliticianSearchChange={(query) => {
             if (activeScreen === 'INST') {
-              const cmd = query.trim() ? `CON ${query.trim()}` : 'CON';
+              const cmd = query.trim() ? `CON ${query.trim()}` : formatCommandInput('CON');
               lastPrefilledCommandRef.current = cmd;
               setCurrentCommand(cmd);
               setCongressSubmissionSignal({ id: Date.now(), politician: query.trim() });
