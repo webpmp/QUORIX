@@ -75,8 +75,12 @@ import {
   buildCardPerformanceFromDailyBars,
   buildTickerSentimentScreen,
   computeTickerPerformanceFromDailyBars,
+  getNewsArticleKey,
   getPrimarySectorForTicker,
   getRelatedTickers,
+  mergeNewsArticles,
+  resolveArticleRelatedTickers,
+  resolveArticlesTickersMap,
   resolveCardPerformance,
   type CardPerformanceSnapshot,
   type TickerPricePerformance,
@@ -2014,97 +2018,94 @@ export default function Workspace({
         return JSON.parse(rawText);
       };
 
-      // Progressive provider loading for general News Hub (no specific targetTicker)
+      // Bounded single-commit provider loading for general News Hub (no specific targetTicker):
+      // Start all providers in parallel, wait until all settle or the 5s deadline expires,
+      // then deduplicate, globally sort, resolve tickers, and publish exactly once.
+      // Any provider responding after publication is ignored for this cycle.
       if (!targetTicker) {
-        if (!headlinesReady || lastNewsTickerRef.current !== '' || force) {
-          setNewsArticles([]);
-          setGeneralNewsArticles([]);
+        const shouldShowLoading = !headlinesReady || lastNewsTickerRef.current !== '';
+        if (shouldShowLoading) {
           setNewsLoading(true);
         }
         const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
-        const mergeArticles = (existing: any[], incoming: any[]) => {
-          const seen = new Set<string>();
-          const base: any[] = [];
-          for (const item of existing) {
-            if (!item?.title) continue;
-            const key = (item.url || item.title).toLowerCase().trim();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            base.push(item);
-          }
-          const added: any[] = [];
-          for (const item of incoming) {
-            if (!item?.title) continue;
-            const key = (item.url || item.title).toLowerCase().trim();
-            if (seen.has(key)) continue;
-            seen.add(key);
-            added.push(item);
-          }
-          added.sort((a, b) => {
-            const ta = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
-            const tb = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
-            return tb - ta;
-          });
-          return [...base, ...added];
-        };
+        const INITIAL_NEWS_DEADLINE_MS = 5000;
+        let finalized = false;
+        const collected: any[][] = [];
 
-        let cycleArticles: any[] = [];
-        let publishedFirstBatch = false;
+        let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+        const deadlinePromise = new Promise<void>((resolve) => {
+          deadlineTimer = setTimeout(resolve, INITIAL_NEWS_DEADLINE_MS);
+        });
 
-        await Promise.all(
+        const allProvidersPromise = Promise.all(
           providers.map(async (prov) => {
             try {
               const pData = await fetchEndpoint('', prov);
-              if (currentRequestId !== newsRequestIdRef.current) return;
+              if (finalized || currentRequestId !== newsRequestIdRef.current) return;
               if (pData?.success && Array.isArray(pData.data) && pData.data.length > 0) {
-                cycleArticles = mergeArticles(cycleArticles, pData.data);
-                const incoming = pData.data;
-                setNewsArticles((prev) => mergeArticles(prev, incoming));
-                setGeneralNewsArticles((prev) => mergeArticles(prev, incoming));
-                if (!publishedFirstBatch) {
-                  publishedFirstBatch = true;
-                  setNewsLoading(false);
-                  setHeadlinesReady(true);
-                }
+                collected.push(pData.data as any[]);
               }
             } catch {
               // Individual provider failure must not block other providers
             }
           })
         );
-        if (currentRequestId === newsRequestIdRef.current) {
-          if (cycleArticles.length > 0) {
-            setLastRefreshed(Date.now());
-            const urlsToEnrich = cycleArticles
-              .filter((a) => a?.url && !a.content && !a.summary && !a.description && !a.snippet)
-              .map((a) => a.url as string)
-              .slice(0, 20);
-            if (urlsToEnrich.length > 0) {
-              fetch('/api/news/enrich-descriptions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ urls: urlsToEnrich }),
-              })
-                .then((r) => (r.ok ? r.json() : null))
-                .then((res) => {
-                  if (!res?.success || !res.descriptions || currentRequestId !== newsRequestIdRef.current) return;
-                  const map = res.descriptions as Record<string, string>;
-                  if (Object.keys(map).length === 0) return;
-                  const applyMap = (prev: any[]) =>
-                    prev.map((art) =>
-                      art?.url && map[art.url] && !art.content && !art.summary && !art.description && !art.snippet
-                        ? { ...art, description: map[art.url] }
-                        : art
-                    );
-                  setGeneralNewsArticles(applyMap);
-                  setNewsArticles(applyMap);
-                })
-                .catch(() => {});
-            }
-          }
-          setNewsLoading(false);
-          setHeadlinesReady(true);
+
+        await Promise.race([allProvidersPromise, deadlinePromise]);
+        if (deadlineTimer !== undefined) {
+          clearTimeout(deadlineTimer);
         }
+        finalized = true;
+
+        if (currentRequestId !== newsRequestIdRef.current) {
+          return;
+        }
+
+        const cycleArticles = collected.reduce<any[]>(
+          (acc, incoming) => mergeNewsArticles(acc, incoming),
+          []
+        );
+
+        if (cycleArticles.length > 0) {
+          const nextResolved = resolveArticlesTickersMap(
+            cycleArticles,
+            stocks,
+            resolvedTickerMapRef.current
+          );
+          resolvedTickerMapRef.current = nextResolved;
+          setResolvedTickerMap(nextResolved);
+          setNewsArticles(cycleArticles);
+          setGeneralNewsArticles(cycleArticles);
+          setLastRefreshed(Date.now());
+          const urlsToEnrich = cycleArticles
+            .filter((a) => a?.url && !a.content && !a.summary && !a.description && !a.snippet)
+            .map((a) => a.url as string)
+            .slice(0, 20);
+          if (urlsToEnrich.length > 0) {
+            fetch('/api/news/enrich-descriptions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ urls: urlsToEnrich }),
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((res) => {
+                if (!res?.success || !res.descriptions || currentRequestId !== newsRequestIdRef.current) return;
+                const map = res.descriptions as Record<string, string>;
+                if (Object.keys(map).length === 0) return;
+                const applyMap = (prev: any[]) =>
+                  prev.map((art) =>
+                    art?.url && map[art.url] && !art.content && !art.summary && !art.description && !art.snippet
+                      ? { ...art, description: map[art.url] }
+                      : art
+                  );
+                setGeneralNewsArticles(applyMap);
+                setNewsArticles(applyMap);
+              })
+              .catch(() => {});
+          }
+        }
+        setNewsLoading(false);
+        setHeadlinesReady(true);
         return;
       }
 
@@ -2682,6 +2683,8 @@ export default function Workspace({
     return () => observer.disconnect();
   }, [activeScreen, newsHubTab]);
   const [headlinesReady, setHeadlinesReady] = useState<boolean>(false);
+  const [resolvedTickerMap, setResolvedTickerMap] = useState<Record<string, string[]>>({});
+  const resolvedTickerMapRef = useRef<Record<string, string[]>>({});
   useEffect(() => {
     setNewsPage(0);
   }, [lastRefreshed, activeNewsHubFilterTickers]);
@@ -2873,23 +2876,15 @@ export default function Workspace({
               <div
                 aria-busy="true"
                 aria-label="Loading headlines"
-                className="grid grid-cols-1 md:grid-cols-2 gap-3"
+                className="flex flex-col"
               >
-                {[0, 1, 2, 3].map((idx) => (
+                {['w-11/12', 'w-3/4', 'w-5/6', 'w-2/3', 'w-10/12'].map((titleWidth, idx) => (
                   <div
                     key={idx}
-                    className="bg-black border border-[#151515] p-4 rounded flex flex-col justify-between font-mono animate-pulse"
+                    className="border-b border-[#1f2329] py-2 flex items-center gap-2 font-mono text-xs min-w-0 animate-pulse"
                   >
-                    <div>
-                      <div className="mb-2 space-y-1.5">
-                        <div className="h-4 bg-[#1a1a1a] rounded w-11/12" />
-                        <div className="h-4 bg-[#1a1a1a] rounded w-3/4" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="h-3 bg-[#141414] rounded w-full" />
-                        <div className="h-3 bg-[#141414] rounded w-5/6" />
-                      </div>
-                    </div>
+                    <div className="w-16 h-3 bg-[#1a1a1a] rounded shrink-0" />
+                    <div className={`h-4 bg-[#1a1a1a] rounded ${titleWidth} min-w-0`} />
                   </div>
                 ))}
               </div>
@@ -3557,9 +3552,7 @@ export default function Workspace({
             : activeNewsHubFilterTickers.length === 0
               ? eligibleGeneralNewsArticles
               : newsArticles.filter(isEligibleNewsArticle);
-        const displayedNewsArticles = activeHeroArticleId
-          ? baseDisplayedNewsArticles.filter((item) => item.id !== activeHeroArticleId)
-          : baseDisplayedNewsArticles;
+        const displayedNewsArticles = baseDisplayedNewsArticles;
 
         const hpColGroup = (
           <colgroup>
@@ -4414,18 +4407,20 @@ export default function Workspace({
                   ))}
                 </div>
               </div>
-            ) : newsLoading ? (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
-                {Array.from({ length: 6 }).map((_, idx) => (
+            ) : newsLoading || (
+                activeNewsHubFilterTickers.length === 0 &&
+                displayedNewsArticles.some((item) => !Object.prototype.hasOwnProperty.call(resolvedTickerMap, getNewsArticleKey(item)))
+              ) ? (
+              <div className="bg-[#050505] rounded-xl px-3.5 py-2 flex flex-col" aria-busy="true" aria-label="Loading market news">
+                {['w-11/12', 'w-4/5', 'w-5/6', 'w-3/4', 'w-10/12', 'w-2/3', 'w-11/12', 'w-4/5'].map((titleWidth, idx) => (
                   <div
                     key={idx}
-                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
+                    className="border-b border-[#1f2329] py-2 flex items-center gap-2 font-mono text-xs min-w-0 animate-pulse"
                     aria-hidden="true"
                   >
-                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
-                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
+                    <div className="w-16 h-3 bg-zinc-800/70 rounded shrink-0" />
+                    <div className="w-14 h-3 bg-zinc-800/60 rounded shrink-0" />
+                    <div className={`h-4 bg-zinc-800/60 rounded ${titleWidth} min-w-0`} />
                   </div>
                 ))}
               </div>
@@ -4580,12 +4575,11 @@ export default function Workspace({
                         );
                       })() : (() => {
                         const pageArticlesWithTickers = pagedArticles.map((item) => {
-                          const apiTickers: string[] = Array.isArray(item.relatedTickers)
-                            ? item.relatedTickers.filter((t: string) => /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.'))
-                            : [];
-                          const relatedTickers = apiTickers.length > 0
-                            ? Array.from(new Set(apiTickers))
-                            : getRelatedTickers(item.title, item.content || '', stocks);
+                          const key = getNewsArticleKey(item);
+                          const relatedTickers =
+                            key && Object.prototype.hasOwnProperty.call(resolvedTickerMap, key)
+                              ? resolvedTickerMap[key]
+                              : resolveArticleRelatedTickers(item, stocks);
                           return { item, relatedTickers };
                         });
                         const assignedLeads = assignLeadTickers(
@@ -4713,17 +4707,16 @@ export default function Workspace({
 
               </>
             ) : activeNewsHubFilterTickers.length === 0 && !headlinesReady ? (
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5 bg-[#050505] rounded-xl p-2.5" aria-busy="true" aria-label="Loading market news">
-                {Array.from({ length: 6 }).map((_, idx) => (
+              <div className="bg-[#050505] rounded-xl px-3.5 py-2 flex flex-col" aria-busy="true" aria-label="Loading market news">
+                {['w-11/12', 'w-4/5', 'w-5/6', 'w-3/4', 'w-10/12', 'w-2/3', 'w-11/12', 'w-4/5'].map((titleWidth, idx) => (
                   <div
                     key={idx}
-                    className="p-3.5 bg-[#0a0c10] border border-[#1e242d] rounded space-y-2.5"
+                    className="border-b border-[#1f2329] py-2 flex items-center gap-2 font-mono text-xs min-w-0 animate-pulse"
                     aria-hidden="true"
                   >
-                    <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
-                    <div className="h-4 w-full bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-4 w-5/6 bg-zinc-800/60 rounded animate-pulse" />
-                    <div className="h-3 w-2/3 bg-zinc-800/50 rounded animate-pulse" />
+                    <div className="w-16 h-3 bg-zinc-800/70 rounded shrink-0" />
+                    <div className="w-14 h-3 bg-zinc-800/60 rounded shrink-0" />
+                    <div className={`h-4 bg-zinc-800/60 rounded ${titleWidth} min-w-0`} />
                   </div>
                 ))}
               </div>
