@@ -284,10 +284,10 @@ export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
   },
   {
     id: 'opt-expected-move-band',
-    term: 'Expected-Move Band (GP)',
+    term: 'Expected-Move Band (GP & ASK)',
     category: 'OPTIONS',
     screen: 'OPTIONS',
-    definition: 'Plots a market-implied range (spot ± (ATM call mid + ATM put mid)) to the right of the last candle on GP out to the selected expiry. This reflects the size of the move priced in by the options market — it is not a directional forecast or guaranteed range.',
+    definition: 'Shows the market-implied ATM straddle range (spot ± (ATM call mid + ATM put mid)) on GP and in ASK answers. This reflects the size of the move priced in by the options market — it is not a directional forecast or guaranteed range.',
   },
   {
     id: 'hilo' as any,

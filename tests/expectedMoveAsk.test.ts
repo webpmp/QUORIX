@@ -95,7 +95,7 @@ describe('expectedMoveAsk (Stage 5)', () => {
     assert.ok(answer.includes('indicative / delayed 15 min'));
     assert.ok(answer.includes('UPDATED: DEC 30, 18:00 UTC'));
     assert.ok(!answer.includes('As of: UPDATED:'));
-    assert.ok(!answer.includes('_Market-implied'));
+    assert.ok(!answer.includes('Market-implied ATM straddle'));
     assert.ok(answer.includes("New Year's Day"));
   });
 

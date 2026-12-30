@@ -257,6 +257,5 @@ export function formatExpectedMoveAskAnswer(
   if (resolved.holidayNote) {
     lines.push(`- **Calendar note:** ${resolved.holidayNote}`);
   }
-  lines.push("Market-implied ATM straddle estimate (call mid + put mid); not a directional forecast.");
   return lines.join("\n");
 }
