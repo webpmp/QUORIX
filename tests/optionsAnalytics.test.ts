@@ -50,9 +50,10 @@ describe('optionsAnalytics', () => {
     assert.equal(formatDash(1.234, 2), '1.23');
   });
 
-  it('selects nearest non-expired expiry', () => {
+  it('selects nearest expiry at least 1 day out', () => {
     const pick = selectDefaultExpiry([
       { expiration_date: '2026-12-29', dte: -1 } as any,
+      { expiration_date: '2026-12-30', dte: 0 } as any,
       { expiration_date: '2027-01-15', dte: 16 } as any,
       { expiration_date: '2026-12-31', dte: 1 } as any,
     ]);

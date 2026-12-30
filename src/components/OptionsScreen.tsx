@@ -1,5 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
+import ExpandableChartCard from './ExpandableChartCard';
+import { InfoTooltipIcon } from './TerminalTooltip';
 import { formatUpdatedStamp } from '../utils/qiNewsUtils';
 import { formatHiloSessionDate } from '../utils/hiloTakeaway';
 import {
@@ -23,155 +25,566 @@ interface OptionsScreenProps {
   exchange?: string | null;
 }
 
-function OiBarChart({ data }: { data: ReturnType<typeof buildOiByStrikeSeries> }) {
+/**
+ * Same chart load animation mechanism as FundamentalsPanel.tsx:
+ * requestAnimationFrame, durationMs = 850, easeOutCubic, prefers-reduced-motion,
+ * and completedKeyRef so it only replays when dataKey changes.
+ */
+function useChartLoadAnimation(dataKey: string, durationMs = 850): number {
+  const completedKeyRef = useRef<string>('');
+  const [progress, setProgress] = useState<number>(() => {
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return prefersReduced ? 1 : 0;
+  });
+
+  useEffect(() => {
+    if (!dataKey) return;
+    if (completedKeyRef.current === dataKey) return;
+
+    const prefersReduced =
+      typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) {
+      completedKeyRef.current = dataKey;
+      setProgress(1);
+      return;
+    }
+
+    setProgress(0);
+    let rafId = 0;
+    const startTime = performance.now();
+    const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, Math.max(0, elapsed / durationMs));
+      setProgress(easeOutCubic(t));
+
+      if (elapsed < durationMs) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        completedKeyRef.current = dataKey;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [dataKey, durationMs]);
+
+  return progress;
+}
+
+function buildLineSegments(points: Array<{ x: number; y: number | null }>): string[] {
+  const segs: string[] = [];
+  let current: string[] = [];
+  for (const p of points) {
+    if (p.y === null || !Number.isFinite(p.y)) {
+      if (current.length > 0) {
+        segs.push(current.join(' '));
+        current = [];
+      }
+    } else {
+      current.push(`${p.x},${p.y}`);
+    }
+  }
+  if (current.length > 0) segs.push(current.join(' '));
+  return segs;
+}
+
+function useContainerWidth(ref: React.RefObject<HTMLDivElement | null>, fallback: number): number {
+  const [width, setWidth] = useState(fallback);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      const next = Math.floor(el.getBoundingClientRect().width);
+      if (next > 0) setWidth(next);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return width;
+}
+
+const TOOLTIP_CLASS =
+  'absolute z-20 pointer-events-none bg-black/95 border border-[#3a3a3a] rounded shadow-2xl p-2.5 text-xs font-mono transition-all duration-75 min-w-[180px]';
+
+function findNearestIndex(positions: number[], targetX: number): number {
+  let best = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < positions.length; i++) {
+    const d = Math.abs(positions[i] - targetX);
+    if (d < bestDist) {
+      bestDist = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function OiBarChart({
+  data,
+  progress,
+  expanded = false,
+  spot = null,
+}: {
+  data: ReturnType<typeof buildOiByStrikeSeries>;
+  progress: number;
+  expanded?: boolean;
+  spot?: number | null;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useContainerWidth(wrapRef, expanded ? 980 : 640);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   if (!data.length) {
-    return <div className="text-xs text-zinc-500 py-8 text-center">No open interest data for this expiration.</div>;
+    return <div className="text-xs text-zinc-400 py-16 text-center">No open interest data for this expiration.</div>;
   }
   const maxOi = Math.max(1, ...data.flatMap((d) => [d.callOi ?? 0, d.putOi ?? 0]));
-  const w = 420;
-  const h = 130;
-  const padL = 36;
-  const padB = 22;
-  const plotW = w - padL - 8;
-  const plotH = h - padB - 8;
+  const w = measuredW;
+  const h = expanded ? 430 : 210;
+  const padL = 56;
+  const padR = expanded ? 24 : 16;
+  const padT = expanded ? 22 : 14;
+  const padB = 34;
+  const plotW = Math.max(60, w - padL - padR);
+  const plotH = h - padT - padB;
+  const baseY = padT + plotH;
   const step = plotW / data.length;
-  const barW = Math.max(2, step * 0.36);
+  const barW = Math.max(3, Math.min(expanded ? 24 : 18, step * 0.36));
+  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const maxLabels = Math.max(3, Math.floor(plotW / 72));
+  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
+  const centers = data.map((_, i) => padL + i * step + step / 2);
+
+  let spotX: number | null = null;
+  if (expanded && spot !== null && Number.isFinite(spot) && data.length > 0) {
+    const firstS = data[0].strike;
+    const lastS = data[data.length - 1].strike;
+    if (spot >= firstS && spot <= lastS && lastS > firstS) {
+      for (let i = 0; i < data.length - 1; i++) {
+        if (spot >= data[i].strike && spot <= data[i + 1].strike) {
+          const frac = (spot - data[i].strike) / Math.max(1e-9, data[i + 1].strike - data[i].strike);
+          spotX = centers[i] + frac * (centers[i + 1] - centers[i]);
+          break;
+        }
+      }
+    } else if (data.length === 1 && spot === firstS) {
+      spotX = centers[0];
+    }
+  }
+
+  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = expanded && hoverIdx !== null ? centers[hoverIdx] : 0;
+  const pcRatio = active && active.callOi !== null && active.callOi > 0 && active.putOi !== null
+    ? active.putOi / active.callOi
+    : null;
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36">
-      <line x1={padL} y1={plotH + 4} x2={w - 8} y2={plotH + 4} stroke="#333" strokeWidth="1" />
-      {data.map((d, i) => {
-        const cx = padL + i * step + step / 2;
-        const cH = d.callOi !== null ? (d.callOi / maxOi) * plotH : 0;
-        const pH = d.putOi !== null ? (d.putOi / maxOi) * plotH : 0;
-        const showLabel = data.length <= 10 || i % Math.ceil(data.length / 8) === 0;
-        return (
-          <g key={d.strike}>
-            {d.callOi !== null && (
-              <rect x={cx - barW - 0.5} y={plotH + 4 - cH} width={barW} height={cH} fill="#22c55e" opacity="0.85">
-                <title>{`Strike ${d.strike} Call OI: ${d.callOi.toLocaleString()}`}</title>
-              </rect>
-            )}
-            {d.putOi !== null && (
-              <rect x={cx + 0.5} y={plotH + 4 - pH} width={barW} height={pH} fill="#ef4444" opacity="0.85">
-                <title>{`Strike ${d.strike} Put OI: ${d.putOi.toLocaleString()}`}</title>
-              </rect>
-            )}
-            {showLabel && (
-              <text x={cx} y={h - 6} fontSize="8" fill="#888" textAnchor="middle">
-                {d.strike}
+    <div
+      ref={wrapRef}
+      tabIndex={expanded ? 0 : undefined}
+      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
+      onKeyDown={
+        expanded
+          ? (e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+              }
+            }
+          : undefined
+      }
+      className="relative w-full focus:outline-none"
+    >
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="w-full block"
+        onMouseMove={
+          expanded
+            ? (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+                setHoverIdx(findNearestIndex(centers, mx));
+              }
+            : undefined
+        }
+      >
+        {yTicks.map((t) => {
+          const y = baseY - t * plotH;
+          const val = t * maxOi;
+          const label = val >= 1000 ? `${(val / 1000).toFixed(1)}k` : `${Math.round(val)}`;
+          return (
+            <g key={t}>
+              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? '#3a3a3a' : '#1e1e1e'} strokeDasharray={t === 0 ? undefined : '2 3'} strokeWidth="1" />
+              <text x={padL - 8} y={y + 4} fontSize="12" fill="#888" textAnchor="end">
+                {label}
               </text>
-            )}
+            </g>
+          );
+        })}
+        {spotX !== null && (
+          <g>
+            <line x1={spotX} y1={padT} x2={spotX} y2={baseY} stroke="#ff9900" strokeDasharray="4 3" strokeWidth="1.2" opacity="0.85" />
+            <text x={spotX} y={padT - 6} fontSize="11" fill="#ff9900" textAnchor="middle">
+              {`Spot $${formatDash(spot, 2)}`}
+            </text>
           </g>
-        );
-      })}
-      <text x={padL - 4} y={12} fontSize="8" fill="#888" textAnchor="end">
-        {maxOi >= 1000 ? `${(maxOi / 1000).toFixed(1)}k` : maxOi}
-      </text>
-    </svg>
+        )}
+        {expanded && active && (
+          <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
+        )}
+        {data.map((d, i) => {
+          const cx = centers[i];
+          const cH = d.callOi !== null ? (d.callOi / maxOi) * plotH * progress : 0;
+          const pH = d.putOi !== null ? (d.putOi / maxOi) * plotH * progress : 0;
+          const showLabel = i % labelEvery === 0;
+          return (
+            <g key={d.strike}>
+              {d.callOi !== null && (
+                <rect x={cx - barW - 1} y={baseY - cH} width={barW} height={cH} fill="#22c55e" opacity="0.88">
+                  <title>{`Strike ${d.strike} Call OI: ${d.callOi.toLocaleString()}`}</title>
+                </rect>
+              )}
+              {d.putOi !== null && (
+                <rect x={cx + 1} y={baseY - pH} width={barW} height={pH} fill="#ef4444" opacity="0.88">
+                  <title>{`Strike ${d.strike} Put OI: ${d.putOi.toLocaleString()}`}</title>
+                </rect>
+              )}
+              {showLabel && (
+                <text x={cx} y={h - 10} fontSize="12" fill="#9ca3af" textAnchor="middle">
+                  {d.strike}
+                </text>
+              )}
+            </g>
+          );
+        })}
+      </svg>
+      {expanded && active && (
+        <div
+          className={TOOLTIP_CLASS}
+          style={{
+            top: 12,
+            left: activeX > w * 0.6 ? Math.max(8, activeX - 200) : Math.min(w - 196, activeX + 12),
+          }}
+        >
+          <div className="text-[#ff9900] font-bold mb-1">Strike {active.strike}</div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">Call OI</span><span className="text-green-400">{formatIntDash(active.callOi)}</span></div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">Put OI</span><span className="text-red-400">{formatIntDash(active.putOi)}</span></div>
+          <div className="flex justify-between gap-4 border-t border-[#222] mt-1 pt-1"><span className="text-zinc-400">Put / Call</span><span className="text-zinc-100">{formatDash(pcRatio, 2)}</span></div>
+        </div>
+      )}
+    </div>
   );
 }
 
-function IvSkewChart({ data }: { data: ReturnType<typeof buildIvSkewSeries> }) {
+function IvSkewChart({
+  data,
+  progress,
+  expanded = false,
+  spot = null,
+}: {
+  data: ReturnType<typeof buildIvSkewSeries>;
+  progress: number;
+  expanded?: boolean;
+  spot?: number | null;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useContainerWidth(wrapRef, expanded ? 980 : 640);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   if (!data.length) {
-    return <div className="text-xs text-zinc-500 py-8 text-center">No usable IV quotes for this expiration.</div>;
+    return <div className="text-xs text-zinc-400 py-16 text-center">No usable IV quotes within ±10% of spot.</div>;
   }
   const vals = data.flatMap((d) => [d.callIv, d.putIv]).filter((v): v is number => v !== null);
   const minV = Math.min(...vals);
   const maxV = Math.max(...vals);
   const span = Math.max(0.05, maxV - minV);
-  const w = 420;
-  const h = 130;
-  const padL = 36;
-  const padB = 22;
-  const plotW = w - padL - 8;
-  const plotH = h - padB - 8;
+  const w = measuredW;
+  const h = expanded ? 430 : 210;
+  const padL = 56;
+  const padR = expanded ? 24 : 16;
+  const padT = expanded ? 22 : 14;
+  const padB = 34;
+  const plotW = Math.max(60, w - padL - padR);
+  const plotH = h - padT - padB;
+  const baseY = padT + plotH;
 
   const xOf = (i: number) => (data.length === 1 ? padL + plotW / 2 : padL + (i / (data.length - 1)) * plotW);
-  const yOf = (v: number) => plotH + 4 - ((v - minV) / span) * plotH;
+  const yOf = (v: number) => baseY - ((v - minV) / span) * plotH;
+  const xs = data.map((_, i) => xOf(i));
 
-  const callPts = data
-    .map((d, i) => (d.callIv !== null ? `${xOf(i)},${yOf(d.callIv)}` : null))
-    .filter(Boolean)
-    .join(' ');
-  const putPts = data
-    .map((d, i) => (d.putIv !== null ? `${xOf(i)},${yOf(d.putIv)}` : null))
-    .filter(Boolean)
-    .join(' ');
+  const callSegs = buildLineSegments(data.map((d, i) => ({ x: xs[i], y: d.callIv !== null ? yOf(d.callIv) : null })));
+  const putSegs = buildLineSegments(data.map((d, i) => ({ x: xs[i], y: d.putIv !== null ? yOf(d.putIv) : null })));
+  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const maxLabels = Math.max(3, Math.floor(plotW / 72));
+  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
+
+  let spotX: number | null = null;
+  if (expanded && spot !== null && Number.isFinite(spot) && data.length > 0) {
+    const firstS = data[0].strike;
+    const lastS = data[data.length - 1].strike;
+    if (spot >= firstS && spot <= lastS && lastS > firstS) {
+      for (let i = 0; i < data.length - 1; i++) {
+        if (spot >= data[i].strike && spot <= data[i + 1].strike) {
+          const frac = (spot - data[i].strike) / Math.max(1e-9, data[i + 1].strike - data[i].strike);
+          spotX = xs[i] + frac * (xs[i + 1] - xs[i]);
+          break;
+        }
+      }
+    } else if (data.length === 1 && spot === firstS) {
+      spotX = xs[0];
+    }
+  }
+
+  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
+  const distPct = active && spot !== null && spot > 0 ? ((active.strike - spot) / spot) * 100 : null;
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36">
-      <line x1={padL} y1={plotH + 4} x2={w - 8} y2={plotH + 4} stroke="#333" strokeWidth="1" />
-      {callPts && <polyline fill="none" stroke="#22c55e" strokeWidth="1.5" points={callPts} />}
-      {putPts && <polyline fill="none" stroke="#ff9900" strokeWidth="1.5" points={putPts} />}
-      {data.map((d, i) => {
-        const showLabel = data.length <= 8 || i % Math.ceil(data.length / 6) === 0;
-        return showLabel ? (
-          <text key={d.strike} x={xOf(i)} y={h - 6} fontSize="8" fill="#888" textAnchor="middle">
-            {d.strike}
-          </text>
-        ) : null;
-      })}
-      <text x={padL - 4} y={12} fontSize="8" fill="#888" textAnchor="end">
-        {(maxV * 100).toFixed(0)}%
-      </text>
-      <text x={padL - 4} y={plotH + 4} fontSize="8" fill="#888" textAnchor="end">
-        {(minV * 100).toFixed(0)}%
-      </text>
-    </svg>
+    <div
+      ref={wrapRef}
+      tabIndex={expanded ? 0 : undefined}
+      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
+      onKeyDown={
+        expanded
+          ? (e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+              }
+            }
+          : undefined
+      }
+      className="relative w-full focus:outline-none"
+    >
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="w-full block"
+        onMouseMove={
+          expanded
+            ? (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+                setHoverIdx(findNearestIndex(xs, mx));
+              }
+            : undefined
+        }
+      >
+        <defs>
+          <clipPath id="options-iv-skew-clip">
+            <rect x={padL - 4} y={0} width={(plotW + 8) * progress} height={h} />
+          </clipPath>
+        </defs>
+        {yTicks.map((t) => {
+          const y = baseY - t * plotH;
+          const val = minV + t * span;
+          return (
+            <g key={t}>
+              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? '#3a3a3a' : '#1e1e1e'} strokeDasharray={t === 0 ? undefined : '2 3'} strokeWidth="1" />
+              <text x={padL - 8} y={y + 4} fontSize="12" fill="#888" textAnchor="end">
+                {(val * 100).toFixed(0)}%
+              </text>
+            </g>
+          );
+        })}
+        {spotX !== null && (
+          <g>
+            <line x1={spotX} y1={padT} x2={spotX} y2={baseY} stroke="#ff9900" strokeDasharray="4 3" strokeWidth="1.2" opacity="0.85" />
+            <text x={spotX} y={padT - 6} fontSize="11" fill="#ff9900" textAnchor="middle">
+              {`Spot $${formatDash(spot, 2)}`}
+            </text>
+          </g>
+        )}
+        {expanded && active && (
+          <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
+        )}
+        <g clipPath="url(#options-iv-skew-clip)">
+          {callSegs.map((pts, idx) => (
+            <polyline key={`c-${idx}`} fill="none" stroke="#22c55e" strokeWidth="2" points={pts} />
+          ))}
+          {putSegs.map((pts, idx) => (
+            <polyline key={`p-${idx}`} fill="none" stroke="#ff9900" strokeWidth="2" points={pts} />
+          ))}
+          {data.map((d, i) => (
+            <g key={`pt-${d.strike}`}>
+              {d.callIv !== null && <circle cx={xs[i]} cy={yOf(d.callIv)} r={expanded && hoverIdx === i ? 4.5 : 2.5} fill="#22c55e" />}
+              {d.putIv !== null && <circle cx={xs[i]} cy={yOf(d.putIv)} r={expanded && hoverIdx === i ? 4.5 : 2.5} fill="#ff9900" />}
+            </g>
+          ))}
+        </g>
+        {data.map((d, i) => {
+          const showLabel = i % labelEvery === 0;
+          return showLabel ? (
+            <text key={d.strike} x={xs[i]} y={h - 10} fontSize="12" fill="#9ca3af" textAnchor="middle">
+              {d.strike}
+            </text>
+          ) : null;
+        })}
+      </svg>
+      {expanded && active && (
+        <div
+          className={TOOLTIP_CLASS}
+          style={{
+            top: 12,
+            left: activeX > w * 0.6 ? Math.max(8, activeX - 200) : Math.min(w - 196, activeX + 12),
+          }}
+        >
+          <div className="text-[#ff9900] font-bold mb-1">Strike {active.strike}</div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">vs Spot</span><span className="text-zinc-200">{distPct !== null ? `${distPct >= 0 ? '+' : ''}${distPct.toFixed(1)}%` : '—'}</span></div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">Call IV</span><span className="text-green-400">{formatPctDash(active.callIv, 1)}</span></div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">Put IV</span><span className="text-[#ff9900]">{formatPctDash(active.putIv, 1)}</span></div>
+        </div>
+      )}
+    </div>
   );
 }
 
-function IvTermChart({ data }: { data: ReturnType<typeof buildIvTermStructureSeries> }) {
+function IvTermChart({
+  data,
+  progress,
+  expanded = false,
+}: {
+  data: ReturnType<typeof buildIvTermStructureSeries>;
+  progress: number;
+  expanded?: boolean;
+}) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const measuredW = useContainerWidth(wrapRef, 1280);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
   if (!data.length) {
-    return <div className="text-xs text-zinc-500 py-8 text-center">No usable ATM IV term structure data.</div>;
+    return <div className="text-xs text-zinc-400 py-16 text-center">No usable ATM IV term structure data.</div>;
   }
   const vals = data.map((d) => d.atmIv);
   const minV = Math.min(...vals);
   const maxV = Math.max(...vals);
   const span = Math.max(0.05, maxV - minV);
-  const w = 420;
-  const h = 130;
-  const padL = 36;
-  const padB = 22;
-  const plotW = w - padL - 8;
-  const plotH = h - padB - 8;
+  const w = measuredW;
+  const h = expanded ? 430 : 210;
+  const padL = 64;
+  const padR = 52;
+  const padT = expanded ? 22 : 14;
+  const padB = 34;
+  const plotW = Math.max(60, w - padL - padR);
+  const plotH = h - padT - padB;
+  const baseY = padT + plotH;
 
   const xOf = (i: number) => (data.length === 1 ? padL + plotW / 2 : padL + (i / (data.length - 1)) * plotW);
-  const yOf = (v: number) => plotH + 4 - ((v - minV) / span) * plotH;
-  const pts = data.map((d, i) => `${xOf(i)},${yOf(d.atmIv)}`).join(' ');
+  const yOf = (v: number) => baseY - ((v - minV) / span) * plotH;
+  const xs = data.map((_, i) => xOf(i));
+  const pts = data.map((d, i) => `${xs[i]},${yOf(d.atmIv)}`).join(' ');
+  const yTicks = [0, 0.25, 0.5, 0.75, 1];
+  const maxLabels = Math.max(3, Math.floor(plotW / 110));
+  const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
+
+  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
 
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-36">
-      <line x1={padL} y1={plotH + 4} x2={w - 8} y2={plotH + 4} stroke="#333" strokeWidth="1" />
-      <polyline fill="none" stroke="#38bdf8" strokeWidth="1.5" points={pts} />
-      {data.map((d, i) => {
-        const showLabel = data.length <= 8 || i % Math.ceil(data.length / 6) === 0;
-        return (
-          <g key={d.expiration_date}>
-            <circle cx={xOf(i)} cy={yOf(d.atmIv)} r="2.5" fill={d.source === 'computed' ? '#ff9900' : '#38bdf8'}>
-              <title>{`${d.expiration_date} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}% [${d.source}]`}</title>
-            </circle>
-            {showLabel && (
-              <text x={xOf(i)} y={h - 6} fontSize="8" fill="#888" textAnchor="middle">
-                {`${d.dte}d`}
+    <div
+      ref={wrapRef}
+      tabIndex={expanded ? 0 : undefined}
+      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
+      onKeyDown={
+        expanded
+          ? (e) => {
+              if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+              } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+              }
+            }
+          : undefined
+      }
+      className="relative w-full focus:outline-none"
+    >
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="w-full block"
+        onMouseMove={
+          expanded
+            ? (e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+                setHoverIdx(findNearestIndex(xs, mx));
+              }
+            : undefined
+        }
+      >
+        <defs>
+          <clipPath id="options-iv-term-clip">
+            <rect x={padL - 4} y={0} width={(plotW + 8) * progress} height={h} />
+          </clipPath>
+        </defs>
+        {yTicks.map((t) => {
+          const y = baseY - t * plotH;
+          const val = minV + t * span;
+          return (
+            <g key={t}>
+              <line x1={padL} y1={y} x2={w - padR} y2={y} stroke={t === 0 ? '#3a3a3a' : '#1e1e1e'} strokeDasharray={t === 0 ? undefined : '2 3'} strokeWidth="1" />
+              <text x={padL - 8} y={y + 4} fontSize="12" fill="#888" textAnchor="end">
+                {(val * 100).toFixed(0)}%
               </text>
-            )}
-          </g>
-        );
-      })}
-      <text x={padL - 4} y={12} fontSize="8" fill="#888" textAnchor="end">
-        {(maxV * 100).toFixed(0)}%
-      </text>
-      <text x={padL - 4} y={plotH + 4} fontSize="8" fill="#888" textAnchor="end">
-        {(minV * 100).toFixed(0)}%
-      </text>
-    </svg>
+            </g>
+          );
+        })}
+        {expanded && active && (
+          <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
+        )}
+        <g clipPath="url(#options-iv-term-clip)">
+          <polyline fill="none" stroke="#38bdf8" strokeWidth="2" points={pts} />
+          {data.map((d, i) => (
+            <circle
+              key={d.expiration_date}
+              cx={xs[i]}
+              cy={yOf(d.atmIv)}
+              r={expanded && hoverIdx === i ? 5.5 : 3.5}
+              fill={d.source === 'computed' ? '#ff9900' : '#38bdf8'}
+            >
+              <title>{`${formatHiloSessionDate(d.expiration_date)} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}% [${d.source}]`}</title>
+            </circle>
+          ))}
+        </g>
+        {data.map((d, i) => {
+          const showLabel = i % labelEvery === 0;
+          return showLabel ? (
+            <text key={d.expiration_date} x={xs[i]} y={h - 10} fontSize="12" fill="#9ca3af" textAnchor="middle">
+              {formatHiloSessionDate(d.expiration_date)}
+            </text>
+          ) : null;
+        })}
+      </svg>
+      {expanded && active && (
+        <div
+          className={TOOLTIP_CLASS}
+          style={{
+            top: 12,
+            left: activeX > w * 0.6 ? Math.max(8, activeX - 200) : Math.min(w - 196, activeX + 12),
+          }}
+        >
+          <div className="text-[#ff9900] font-bold mb-1">{formatHiloSessionDate(active.expiration_date)}</div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">DTE</span><span className="text-zinc-100">{active.dte}d</span></div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">ATM IV</span><span className="text-sky-400">{formatPctDash(active.atmIv, 1)}</span></div>
+          <div className="flex justify-between gap-4"><span className="text-zinc-400">Source</span><span className="text-zinc-200 capitalize">{active.source ?? '—'}</span></div>
+        </div>
+      )}
+    </div>
   );
 }
 
 function renderIvCell(c: OptionContractRecord | null) {
-  if (!c || c.iv === null) return <span className="text-zinc-600">—</span>;
+  if (!c || c.iv === null) return <span className="text-zinc-400">—</span>;
   const isComputed = c.iv_source === 'computed';
   return (
     <span
@@ -179,13 +592,13 @@ function renderIvCell(c: OptionContractRecord | null) {
       title={isComputed ? 'Computed via BSM from usable mid quote' : 'Provider IV'}
     >
       {formatPctDash(c.iv, 1)}
-      {isComputed && <sup className="ml-0.5 text-[9px] text-[#ff9900]">c</sup>}
+      {isComputed && <sup className="ml-0.5 text-[10px] text-[#ff9900]">c</sup>}
     </span>
   );
 }
 
 function renderDeltaCell(c: OptionContractRecord | null) {
-  if (!c || c.delta === null) return <span className="text-zinc-600">—</span>;
+  if (!c || c.delta === null) return <span className="text-zinc-400">—</span>;
   const isComputed = c.greeks_source === 'computed';
   return (
     <span
@@ -193,24 +606,30 @@ function renderDeltaCell(c: OptionContractRecord | null) {
       title={isComputed ? 'Computed via BSM from usable mid quote' : 'Provider delta'}
     >
       {formatDash(c.delta, 2)}
-      {isComputed && <sup className="ml-0.5 text-[9px] text-[#ff9900]">c</sup>}
+      {isComputed && <sup className="ml-0.5 text-[10px] text-[#ff9900]">c</sup>}
     </span>
   );
 }
 
 function renderVolumeCell(c: OptionContractRecord | null) {
-  if (!c) return <span className="text-zinc-600">—</span>;
+  if (!c) return <span className="text-zinc-400">—</span>;
   if (c.volume === null) {
     const title = c.volume_is_stale
       ? `Prior session (${c.volume_date}): ${c.prior_volume?.toLocaleString() ?? '—'} (excluded from today)`
       : 'No volume reported today';
     return (
-      <span className="text-zinc-600" title={title}>
+      <span className="text-zinc-400" title={title}>
         —
       </span>
     );
   }
   return <span className="text-zinc-200">{formatIntDash(c.volume)}</span>;
+}
+
+function isLowDataRatio(r: { value: number | null; included_contracts: number; excluded_contracts: number } | undefined | null): boolean {
+  if (!r || r.value === null) return false;
+  const total = r.included_contracts + r.excluded_contracts;
+  return total > 0 && r.included_contracts < total / 2;
 }
 
 export default function OptionsScreen({ ticker, companyName, exchange }: OptionsScreenProps) {
@@ -220,6 +639,19 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
   const [error, setError] = useState<string | null>(null);
   const [selectedExpiry, setSelectedExpiry] = useState<string | null>(null);
   const [showAllStrikes, setShowAllStrikes] = useState(false);
+  const [expandedChartId, setExpandedChartId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!expandedChartId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setExpandedChartId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expandedChartId]);
 
   useEffect(() => {
     if (!cleanTicker) {
@@ -279,8 +711,17 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
     () => findAtmStrike(expiryContracts, data?.underlying_spot ?? null),
     [expiryContracts, data?.underlying_spot],
   );
+  const oiSkewAnimKey = data && selectedExpiry ? `${cleanTicker}:${selectedExpiry}` : '';
+  const termAnimKey = data ? cleanTicker : '';
+  const oiSkewProgress = useChartLoadAnimation(oiSkewAnimKey, 850);
+  const termProgress = useChartLoadAnimation(termAnimKey, 850);
+
   const oiSeries = useMemo(() => buildOiByStrikeSeries(visibleContracts), [visibleContracts]);
-  const skewSeries = useMemo(() => buildIvSkewSeries(visibleContracts), [visibleContracts]);
+  const nearExpiryContracts = useMemo(
+    () => filterContractsByStrikeRange(expiryContracts, data?.underlying_spot ?? null, 0.1),
+    [expiryContracts, data?.underlying_spot],
+  );
+  const skewSeries = useMemo(() => buildIvSkewSeries(nearExpiryContracts), [nearExpiryContracts]);
   const termSeries = useMemo(
     () => (data ? buildIvTermStructureSeries(data.contracts, data.underlying_spot) : []),
     [data],
@@ -315,18 +756,16 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
         <span className="text-zinc-200 tabular-nums font-bold">
           Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
         </span>
-        <span className="text-zinc-400 text-[11px] uppercase tracking-wider">
+        <span className="text-zinc-400 text-xs uppercase tracking-wider">
           {data?.underlying_spot_as_of ? formatUpdatedStamp(data.underlying_spot_as_of) : 'UPDATED: —'}
         </span>
       </div>
 
-      {/* Row B: single combined badge + Open interest as of <date> */}
-      <div className="px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-        <span className="px-2 py-0.5 rounded border border-amber-600/60 bg-amber-950/40 text-amber-300 text-[10px] font-bold uppercase tracking-wider">
-          Indicative · Spot live · Options delayed 15 min
-        </span>
-        <span className="text-zinc-400">
-          Open interest as of <span className="text-zinc-200">{formatHiloSessionDate(data?.open_interest_date)}</span>
+      {/* Row B: muted data status + OI date */}
+      <div className="px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+        <span>Indicative · delayed 15 min</span>
+        <span>
+          OI as of <span className="text-zinc-200">{formatHiloSessionDate(data?.open_interest_date)}</span>
         </span>
       </div>
     </div>
@@ -384,10 +823,10 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
       {/* Header */}
       {headerBlock}
 
-      {/* Controls + Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-        <div className="lg:col-span-4 border border-[#2a2a2a] bg-[#080808] rounded p-2.5 flex flex-wrap items-center gap-2">
-          <label htmlFor="options-expiry-select" className="text-[11px] text-zinc-400 uppercase tracking-wider">
+      {/* Compact single-row subheader: Expiry left; metrics right */}
+      <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <div className="flex items-center gap-2">
+          <label htmlFor="options-expiry-select" className="text-xs text-zinc-400 uppercase tracking-wider">
             Expiry
           </label>
           <select
@@ -402,94 +841,190 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
               </option>
             ))}
           </select>
-          <button
-            type="button"
-            onClick={() => setShowAllStrikes((v) => !v)}
-            className="ml-auto px-2 py-1 rounded border border-[#3a3a3a] bg-black hover:border-[#ff9900] text-[11px] text-zinc-200"
-          >
-            {showAllStrikes ? 'Within ±10%' : 'Show all strikes'}
-          </button>
         </div>
 
-        <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2">
-            <div className="text-[10px] text-zinc-400 uppercase tracking-wider">Expected Move (Est.)</div>
-            <div className="text-sm font-bold text-[#ff9900] tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expected Move (Est.)</span>
+            <span className="font-bold text-[#ff9900] tabular-nums">
               {em?.value !== null && em?.value !== undefined
                 ? `±$${formatDash(em.value, 2)} (${formatDash(em.percent_of_spot, 2)}%)`
                 : '—'}
-            </div>
-            <div className="text-[10px] text-zinc-500">ATM straddle × 0.85</div>
+            </span>
+            <InfoTooltipIcon
+              label="Expected Move info"
+              title="Expected Move (Est.)"
+              content={
+                <div className="space-y-1">
+                  <p>Market-implied ± move through expiry using <span className="text-zinc-100 font-bold">(call_mid + put_mid) × 0.85</span> at the ATM strike.</p>
+                  {em?.value === null && (
+                    <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
+                  )}
+                </div>
+              }
+            />
           </div>
 
-          <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2">
-            <div className="text-[10px] text-zinc-400 uppercase tracking-wider">P/C Volume Ratio</div>
-            <div className="text-sm font-bold text-zinc-100 tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C Volume</span>
+            <span className="font-bold text-zinc-100 tabular-nums">
               {pcv?.value !== null && pcv?.value !== undefined ? formatDash(pcv.value, 2) : '—'}
-            </div>
-            <div className="text-[10px] text-zinc-500">
-              {pcv ? `incl ${pcv.included_contracts} · excl ${pcv.excluded_contracts}` : '—'}
-            </div>
+            </span>
+            {isLowDataRatio(pcv) && (
+              <span className="text-xs text-amber-400 uppercase tracking-wider">Low data</span>
+            )}
+            <InfoTooltipIcon
+              label="P/C Volume info"
+              title="P/C Volume Ratio"
+              content={
+                pcv ? (
+                  <div className="space-y-1">
+                    <p><span className="text-zinc-100 font-bold">Put volume ÷ Call volume</span> using today’s non-stale volume bars.</p>
+                    <p>Included: <span className="text-zinc-100 font-bold">{pcv.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pcv.excluded_contracts}</span></p>
+                    {pcv.value === null && (
+                      <p className="text-amber-400">Shown as — because there is no non-stale call volume reported today.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p>No volume ratio data available.</p>
+                )
+              }
+            />
           </div>
 
-          <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2">
-            <div className="text-[10px] text-zinc-400 uppercase tracking-wider">P/C OI Ratio</div>
-            <div className="text-sm font-bold text-zinc-100 tabular-nums">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C OI</span>
+            <span className="font-bold text-zinc-100 tabular-nums">
               {pco?.value !== null && pco?.value !== undefined ? formatDash(pco.value, 2) : '—'}
-            </div>
-            <div className="text-[10px] text-zinc-500">
-              {pco ? `incl ${pco.included_contracts} · excl ${pco.excluded_contracts}` : '—'}
-            </div>
+            </span>
+            {isLowDataRatio(pco) && (
+              <span className="text-xs text-amber-400 uppercase tracking-wider">Low data</span>
+            )}
+            <InfoTooltipIcon
+              label="P/C OI info"
+              title="P/C OI Ratio"
+              content={
+                pco ? (
+                  <div className="space-y-1">
+                    <p><span className="text-zinc-100 font-bold">Put OI ÷ Call OI</span> across contracts with reported open interest.</p>
+                    <p>Included: <span className="text-zinc-100 font-bold">{pco.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pco.excluded_contracts}</span></p>
+                    {pco.value === null && (
+                      <p className="text-amber-400">Shown as — because there is no valid call open interest reported.</p>
+                    )}
+                  </div>
+                ) : (
+                  <p>No OI ratio data available.</p>
+                )
+              }
+            />
           </div>
         </div>
       </div>
 
       {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="border border-[#2a2a2a] bg-[#080808] rounded p-2">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
-            <span>OI by Strike</span>
-            <span className="text-zinc-500">
-              <span className="text-green-400">Call</span> / <span className="text-red-400">Put</span>
-            </span>
-          </div>
-          <OiBarChart data={oiSeries} />
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {(!expandedChartId || expandedChartId === 'options-chart-oi') && (
+          <ExpandableChartCard
+            id="options-chart-oi"
+            title="OI by Strike"
+            isExpanded={expandedChartId === 'options-chart-oi'}
+            onToggleExpand={() =>
+              setExpandedChartId((prev) => (prev === 'options-chart-oi' ? null : 'options-chart-oi'))
+            }
+            legend={
+              <div className="flex items-center gap-3 text-xs text-zinc-400">
+                <span><span className="text-green-400">●</span> Call OI</span>
+                <span><span className="text-red-400">●</span> Put OI</span>
+              </div>
+            }
+          >
+            <div className={expandedChartId === 'options-chart-oi' ? 'p-1' : 'p-3'}>
+              <OiBarChart
+                data={oiSeries}
+                progress={oiSkewProgress}
+                expanded={expandedChartId === 'options-chart-oi'}
+                spot={data.underlying_spot}
+              />
+            </div>
+          </ExpandableChartCard>
+        )}
 
-        <div className="border border-[#2a2a2a] bg-[#080808] rounded p-2">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
-            <span>IV Skew</span>
-            <span className="text-zinc-500">
-              <span className="text-green-400">Call</span> / <span className="text-[#ff9900]">Put</span>
-            </span>
-          </div>
-          <IvSkewChart data={skewSeries} />
-        </div>
+        {(!expandedChartId || expandedChartId === 'options-chart-iv-skew') && (
+          <ExpandableChartCard
+            id="options-chart-iv-skew"
+            title="IV Skew (±10% of spot)"
+            isExpanded={expandedChartId === 'options-chart-iv-skew'}
+            onToggleExpand={() =>
+              setExpandedChartId((prev) => (prev === 'options-chart-iv-skew' ? null : 'options-chart-iv-skew'))
+            }
+            legend={
+              <div className="flex items-center gap-3 text-xs text-zinc-400">
+                <span><span className="text-green-400">●</span> Call IV</span>
+                <span><span className="text-[#ff9900]">●</span> Put IV</span>
+              </div>
+            }
+          >
+            <div className={expandedChartId === 'options-chart-iv-skew' ? 'p-1' : 'p-3'}>
+              <IvSkewChart
+                data={skewSeries}
+                progress={oiSkewProgress}
+                expanded={expandedChartId === 'options-chart-iv-skew'}
+                spot={data.underlying_spot}
+              />
+            </div>
+          </ExpandableChartCard>
+        )}
 
-        <div className="border border-[#2a2a2a] bg-[#080808] rounded p-2">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-zinc-400 mb-1">
-            <span>IV Term Structure</span>
-            <span className="text-zinc-500">ATM usable</span>
-          </div>
-          <IvTermChart data={termSeries} />
-        </div>
+        {(!expandedChartId || expandedChartId === 'options-chart-iv-term') && (
+          <ExpandableChartCard
+            id="options-chart-iv-term"
+            title="IV Term Structure"
+            isExpanded={expandedChartId === 'options-chart-iv-term'}
+            onToggleExpand={() =>
+              setExpandedChartId((prev) => (prev === 'options-chart-iv-term' ? null : 'options-chart-iv-term'))
+            }
+            className={expandedChartId === 'options-chart-iv-term' ? '' : 'lg:col-span-2'}
+            legend={
+              <div className="flex items-center gap-3 text-xs text-zinc-400">
+                <span><span className="text-sky-400">●</span> ATM IV (provider)</span>
+                <span><span className="text-[#ff9900]">●</span> ATM IV (computed)</span>
+              </div>
+            }
+          >
+            <div className={expandedChartId === 'options-chart-iv-term' ? 'p-1' : 'p-3'}>
+              <IvTermChart
+                data={termSeries}
+                progress={termProgress}
+                expanded={expandedChartId === 'options-chart-iv-term'}
+              />
+            </div>
+          </ExpandableChartCard>
+        )}
       </div>
 
       {/* Chain Table */}
       <div className="border border-[#2a2a2a] bg-[#080808] rounded overflow-hidden">
-        <div className="px-3 py-1.5 border-b border-[#222] flex items-center justify-between text-[10px] text-zinc-400">
-          <span className="uppercase tracking-wider">
-            Chain · {rows.length} {rows.length === 1 ? 'strike' : 'strikes'} {!showAllStrikes ? '(within ±10% of spot)' : '(all strikes)'}
-          </span>
+        <div className="px-3 py-1.5 border-b border-[#222] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+          <div className="flex items-center gap-2.5">
+            <span className="uppercase tracking-wider">
+              Chain · {rows.length} {rows.length === 1 ? 'strike' : 'strikes'} {!showAllStrikes ? '(within ±10% of spot)' : '(all strikes)'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllStrikes((v) => !v)}
+              className="px-2 py-0.5 rounded border border-[#3a3a3a] bg-black hover:border-[#ff9900] text-xs text-zinc-200 cursor-pointer"
+            >
+              {showAllStrikes ? 'Within ±10%' : 'Show all strikes'}
+            </button>
+          </div>
           <span>
-            <span className="text-sky-300">value</span>
-            <sup className="text-[#ff9900] ml-0.5">c</sup> = computed BSM · <span className="text-zinc-600">—</span> = missing/stale
+            <sup className="text-[10px] text-[#ff9900] mr-0.5">c</sup>= computed by QUORIX · <span className="text-zinc-400">—</span> = missing or stale
           </span>
         </div>
         <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-          <table className="w-full text-[11px] tabular-nums border-collapse">
+          <table className="w-full min-w-[820px] text-xs tabular-nums border-collapse">
             <thead className="sticky top-0 z-10 bg-[#0d0d0d]">
-              <tr className="border-b border-[#222] text-[10px] uppercase text-zinc-400 bg-[#0d0d0d]">
+              <tr className="border-b border-[#222] text-xs uppercase text-zinc-400 bg-[#0d0d0d]">
                 <th colSpan={7} className="py-1 text-center text-green-400 border-r border-[#2a2a2a]">
                   Calls
                 </th>
@@ -498,7 +1033,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
                   Puts
                 </th>
               </tr>
-              <tr className="border-b border-[#2a2a2a] text-[10px] text-zinc-500 bg-[#0a0a0a]">
+              <tr className="border-b border-[#2a2a2a] text-xs text-zinc-400 bg-[#0a0a0a]">
                 <th className="py-1 px-1.5 text-right">Bid</th>
                 <th className="py-1 px-1.5 text-right">Ask</th>
                 <th className="py-1 px-1.5 text-right">Last</th>
@@ -519,7 +1054,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td colSpan={15} className="py-6 text-center text-zinc-500">
+                  <td colSpan={15} className="py-6 text-center text-zinc-400">
                     No strikes within ±10% of spot. Click &ldquo;Show all strikes&rdquo;.
                   </td>
                 </tr>
@@ -535,10 +1070,10 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
                         isAtm ? 'bg-amber-950/25 border-amber-700/40' : ''
                       }`}
                     >
-                      <td className={`py-1 px-1.5 text-right ${c && !c.quote_usable ? 'text-zinc-600' : 'text-zinc-200'}`}>
+                      <td className={`py-1 px-1.5 text-right ${c && !c.quote_usable ? 'text-zinc-400' : 'text-zinc-200'}`}>
                         {formatDash(c?.bid)}
                       </td>
-                      <td className={`py-1 px-1.5 text-right ${c && !c.quote_usable ? 'text-zinc-600' : 'text-zinc-200'}`}>
+                      <td className={`py-1 px-1.5 text-right ${c && !c.quote_usable ? 'text-zinc-400' : 'text-zinc-200'}`}>
                         {formatDash(c?.ask)}
                       </td>
                       <td className="py-1 px-1.5 text-right text-zinc-300">{formatDash(c?.last)}</td>
@@ -555,10 +1090,10 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
                         {formatDash(r.strike, r.strike % 1 === 0 ? 0 : 2)}
                       </td>
 
-                      <td className={`py-1 px-1.5 text-right ${p && !p.quote_usable ? 'text-zinc-600' : 'text-zinc-200'}`}>
+                      <td className={`py-1 px-1.5 text-right ${p && !p.quote_usable ? 'text-zinc-400' : 'text-zinc-200'}`}>
                         {formatDash(p?.bid)}
                       </td>
-                      <td className={`py-1 px-1.5 text-right ${p && !p.quote_usable ? 'text-zinc-600' : 'text-zinc-200'}`}>
+                      <td className={`py-1 px-1.5 text-right ${p && !p.quote_usable ? 'text-zinc-400' : 'text-zinc-200'}`}>
                         {formatDash(p?.ask)}
                       </td>
                       <td className="py-1 px-1.5 text-right text-zinc-300">{formatDash(p?.last)}</td>

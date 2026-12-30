@@ -112,9 +112,11 @@ export function formatPctDash(v: number | null | undefined, digits = 1): string 
   return `${(v * 100).toFixed(digits)}%`;
 }
 
-/** Pick the nearest expiration that has not passed (dte >= 0). */
+/** Pick the nearest expiration at least 1 day out (dte >= 1), falling back to dte >= 0. */
 export function selectDefaultExpiry(expirations: ExpirationSummary[]): string | null {
   if (!expirations.length) return null;
+  const future = expirations.filter((e) => e.dte >= 1).sort((a, b) => a.dte - b.dte);
+  if (future.length > 0) return future[0].expiration_date;
   const upcoming = expirations.filter((e) => e.dte >= 0).sort((a, b) => a.dte - b.dte);
   if (upcoming.length > 0) return upcoming[0].expiration_date;
   return expirations[0].expiration_date;
