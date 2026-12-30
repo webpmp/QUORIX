@@ -283,11 +283,207 @@ const STRUCTURAL_RENDERERS: Record<string, () => React.ReactNode> = {
   ),
 };
 
+const AMBER = '#ff9900';
+const SKY = '#38bdf8';
+const AXIS = '#52525b';
+const TEXT_MUTED = '#a1a1aa';
+const TEXT_LIGHT = '#e4e4e7';
+
+const OPTIONS_RENDERERS: Record<string, () => React.ReactNode> = {
+  'opt-call': () => (
+    <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9">
+      {/* Axes */}
+      <line x1="42" y1="68" x2="340" y2="68" stroke={AXIS} strokeWidth="1" />
+      <line x1="42" y1="14" x2="42" y2="104" stroke={AXIS} strokeWidth="1" />
+      <text x="38" y="18" fill={TEXT_MUTED} textAnchor="end">+P/L</text>
+      <text x="38" y="71" fill={TEXT_MUTED} textAnchor="end">$0</text>
+      <text x="38" y="102" fill={TEXT_MUTED} textAnchor="end">-Loss</text>
+      <text x="340" y="114" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
+
+      {/* Strike reference line */}
+      <line x1="160" y1="18" x2="160" y2="98" stroke={MUTED} strokeWidth="1" strokeDasharray="3 3" />
+      <text x="160" y="106" fill={AMBER} textAnchor="middle">Strike</text>
+
+      {/* Payoff curve: flat max loss (-premium) then rising */}
+      <polyline
+        points="42,88 160,88 290,18"
+        fill="none"
+        stroke={AMBER}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Breakeven marker */}
+      <circle cx="197" cy="68" r="3" fill={SKY} />
+      <text x="203" y="80" fill={SKY} textAnchor="start">Breakeven = Strike + Prem.</text>
+
+      {/* Max loss label */}
+      <text x="52" y="83" fill={TEXT_LIGHT}>Max loss = premium</text>
+      {/* Profit label */}
+      <text x="292" y="21" fill={BULL}>Profit ↑</text>
+    </g>
+  ),
+
+  'opt-put': () => (
+    <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9">
+      {/* Axes */}
+      <line x1="42" y1="68" x2="340" y2="68" stroke={AXIS} strokeWidth="1" />
+      <line x1="42" y1="14" x2="42" y2="104" stroke={AXIS} strokeWidth="1" />
+      <text x="38" y="18" fill={TEXT_MUTED} textAnchor="end">+P/L</text>
+      <text x="38" y="71" fill={TEXT_MUTED} textAnchor="end">$0</text>
+      <text x="38" y="102" fill={TEXT_MUTED} textAnchor="end">-Loss</text>
+      <text x="44" y="114" fill={TEXT_MUTED} textAnchor="start">$0 floor</text>
+      <text x="340" y="114" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
+
+      {/* Strike reference line */}
+      <line x1="210" y1="18" x2="210" y2="98" stroke={MUTED} strokeWidth="1" strokeDasharray="3 3" />
+      <text x="210" y="106" fill={AMBER} textAnchor="middle">Strike</text>
+
+      {/* Payoff curve: capped at $0 price boundary on left, flat max loss on right */}
+      <polyline
+        points="42,18 210,88 336,88"
+        fill="none"
+        stroke={AMBER}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Breakeven marker */}
+      <circle cx="162" cy="68" r="3" fill={SKY} />
+      <text x="156" y="80" fill={SKY} textAnchor="end">Breakeven = Strike − Prem.</text>
+
+      {/* Profit & max loss labels */}
+      <text x="48" y="19" fill={BULL}>Profit (to $0)</text>
+      <text x="218" y="83" fill={TEXT_LIGHT}>Max loss = premium</text>
+    </g>
+  ),
+
+  'opt-moneyness': () => (
+    <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9">
+      {/* Vertical spot line (rendered behind ATM boxes so it never crosses ATM text) */}
+      <line x1="198" y1="16" x2="198" y2="102" stroke={AMBER} strokeWidth="1.25" strokeDasharray="3 2" />
+      <text x="198" y="12" fill={AMBER} textAnchor="middle" fontWeight="bold">Spot (S)</text>
+
+      {/* Row labels */}
+      <text x="12" y="42" fill={AMBER} fontWeight="bold">CALLS</text>
+      <text x="12" y="86" fill={SKY} fontWeight="bold">PUTS</text>
+
+      {/* Calls bar */}
+      <rect x="64" y="28" width="102" height="22" rx="2" fill="#14532d" opacity="0.7" stroke={BULL} strokeWidth="1" />
+      <text x="115" y="42" fill={TEXT_LIGHT} textAnchor="middle">ITM (K &lt; S)</text>
+
+      <rect x="170" y="28" width="56" height="22" rx="2" fill="#451a03" stroke={AMBER} strokeWidth="1" />
+      <text x="198" y="42" fill={AMBER} textAnchor="middle">ATM</text>
+
+      <rect x="230" y="28" width="110" height="22" rx="2" fill="#18181b" stroke={AXIS} strokeWidth="1" />
+      <text x="285" y="42" fill={TEXT_MUTED} textAnchor="middle">OTM (K &gt; S)</text>
+
+      {/* Puts bar */}
+      <rect x="64" y="72" width="102" height="22" rx="2" fill="#18181b" stroke={AXIS} strokeWidth="1" />
+      <text x="115" y="86" fill={TEXT_MUTED} textAnchor="middle">OTM (K &lt; S)</text>
+
+      <rect x="170" y="72" width="56" height="22" rx="2" fill="#451a03" stroke={AMBER} strokeWidth="1" />
+      <text x="198" y="86" fill={AMBER} textAnchor="middle">ATM</text>
+
+      <rect x="230" y="72" width="110" height="22" rx="2" fill="#14532d" opacity="0.7" stroke={BULL} strokeWidth="1" />
+      <text x="285" y="86" fill={TEXT_LIGHT} textAnchor="middle">ITM (K &gt; S)</text>
+
+      {/* Strike scale */}
+      <text x="115" y="112" fill={TEXT_MUTED} textAnchor="middle">Lower Strikes (K)</text>
+      <text x="198" y="112" fill={TEXT_LIGHT} textAnchor="middle">Closest</text>
+      <text x="285" y="112" fill={TEXT_MUTED} textAnchor="middle">Higher Strikes (K)</text>
+    </g>
+  ),
+
+  'opt-mid': () => (
+    <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9.5">
+      {/* Horizontal price line */}
+      <line x1="40" y1="56" x2="320" y2="56" stroke={AXIS} strokeWidth="1.5" />
+
+      {/* Spread highlight bar */}
+      <line x1="90" y1="56" x2="270" y2="56" stroke={SKY} strokeWidth="4" opacity="0.45" />
+      <line x1="90" y1="26" x2="270" y2="26" stroke={SKY} strokeWidth="1" />
+      <line x1="90" y1="22" x2="90" y2="56" stroke={SKY} strokeWidth="1" strokeDasharray="2 2" />
+      <line x1="270" y1="22" x2="270" y2="56" stroke={SKY} strokeWidth="1" strokeDasharray="2 2" />
+      <text x="180" y="20" fill={SKY} textAnchor="middle" fontWeight="bold">Spread: $0.30</text>
+
+      {/* Bid marker */}
+      <circle cx="90" cy="56" r="5" fill={BULL} />
+      <text x="90" y="76" fill={BULL} textAnchor="middle" fontWeight="bold">Bid</text>
+      <text x="90" y="90" fill={TEXT_LIGHT} textAnchor="middle">$1.00</text>
+
+      {/* Mid marker */}
+      <circle cx="180" cy="56" r="5" fill={AMBER} />
+      <text x="180" y="76" fill={AMBER} textAnchor="middle" fontWeight="bold">Mid</text>
+      <text x="180" y="90" fill={TEXT_LIGHT} textAnchor="middle">$1.15</text>
+
+      {/* Ask marker */}
+      <circle cx="270" cy="56" r="5" fill={BEAR} />
+      <text x="270" y="76" fill={BEAR} textAnchor="middle" fontWeight="bold">Ask</text>
+      <text x="270" y="90" fill={TEXT_LIGHT} textAnchor="middle">$1.30</text>
+
+      {/* Formula footer */}
+      <text x="180" y="110" fill={TEXT_MUTED} textAnchor="middle">Mid = (Bid + Ask) / 2</text>
+    </g>
+  ),
+
+  'opt-expected-move': () => (
+    <g fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" fontSize="9">
+      {/* Range highlight */}
+      <rect x="76" y="42" width="208" height="24" rx="2" fill="#38bdf8" opacity="0.12" stroke={SKY} strokeWidth="1" strokeDasharray="3 2" />
+
+      {/* Center line */}
+      <line x1="28" y1="54" x2="332" y2="54" stroke={AXIS} strokeWidth="1" />
+
+      {/* Lower boundary */}
+      <line x1="76" y1="30" x2="76" y2="74" stroke={SKY} strokeWidth="1.5" />
+      <text x="76" y="24" fill={SKY} textAnchor="middle">Lower Bound</text>
+      <text x="76" y="86" fill={TEXT_LIGHT} textAnchor="middle">S − EM ($)</text>
+
+      {/* Spot center */}
+      <line x1="180" y1="26" x2="180" y2="74" stroke={AMBER} strokeWidth="1.75" />
+      <circle cx="180" cy="54" r="4" fill={AMBER} />
+      <text x="180" y="20" fill={AMBER} textAnchor="middle" fontWeight="bold">Spot (S)</text>
+
+      {/* Upper boundary */}
+      <line x1="284" y1="30" x2="284" y2="74" stroke={SKY} strokeWidth="1.5" />
+      <text x="284" y="24" fill={SKY} textAnchor="middle">Upper Bound</text>
+      <text x="284" y="86" fill={TEXT_LIGHT} textAnchor="middle">S + EM ($)</text>
+
+      {/* Symmetrical move labels */}
+      <text x="128" y="57" fill={TEXT_LIGHT} textAnchor="middle">− EM ($)</text>
+      <text x="232" y="57" fill={TEXT_LIGHT} textAnchor="middle">+ EM ($)</text>
+
+      {/* Formula + disclaimer */}
+      <text x="180" y="102" fill={AMBER} textAnchor="middle">(ATM call midpoint + ATM put midpoint) × 0.85</text>
+      <text x="180" y="114" fill={TEXT_MUTED} textAnchor="middle">Estimate only — not a guaranteed range or probability interval</text>
+    </g>
+  ),
+};
+
 interface GlossaryPatternIllustrationProps {
   entryId: string;
 }
 
 export const GlossaryPatternIllustration: React.FC<GlossaryPatternIllustrationProps> = ({ entryId }) => {
+  const optionsRender = OPTIONS_RENDERERS[entryId];
+  if (optionsRender) {
+    return (
+      <div className="mt-2 mb-1.5 rounded border border-[#1f1f1f] bg-[#060606] px-2 py-1.5 flex items-center justify-center overflow-hidden">
+        <svg
+          viewBox="0 0 360 120"
+          className="w-full max-w-[420px] h-auto"
+          aria-hidden="true"
+          role="img"
+        >
+          {optionsRender()}
+        </svg>
+      </div>
+    );
+  }
+
   const render = CANDLESTICK_RENDERERS[entryId] ?? STRUCTURAL_RENDERERS[entryId];
   if (!render) {
     return null;

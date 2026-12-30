@@ -1482,7 +1482,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                         </span>
                       )}
                     </dt>
-                    {(entry.category === 'CANDLESTICK' || entry.category === 'STRUCTURAL') && (
+                    {(entry.category === 'CANDLESTICK' || entry.category === 'STRUCTURAL' || entry.category === 'OPTIONS') && (
                       <GlossaryPatternIllustration entryId={entry.id} />
                     )}
                     <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">
