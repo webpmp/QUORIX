@@ -4,7 +4,7 @@ import { chromium, type Page } from 'playwright';
 
 const BASE_URL = 'http://localhost:3000';
 const OUTPUT_DIR = path.resolve(process.cwd(), 'docs/screenshots');
-const VIEWPORT = { width: 1920, height: 1080 };
+const VIEWPORT = { width: 1200, height: 1600 };
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 interface ScreenSpec {
@@ -200,6 +200,60 @@ const SCREENS: ScreenSpec[] = [
           `NEWS HUB featured article did not render within timeout (outlookLabel visible: ${hasLabel}). ${err instanceof Error ? err.message : String(err)}`
         );
       }
+      // Wait for all three independent NEWS HUB stages (Hero brief, left detailed column,
+      // right compact column) to finish loading with zero remaining skeletons.
+      await page.waitForFunction(
+        () => {
+          const hasHeroLink = (() => {
+            const el = document.querySelector('a[aria-label^="Read original article:"]');
+            return Boolean(el && el.textContent && el.textContent.trim().length > 10);
+          })();
+          if (!hasHeroLink) return false;
+
+          const skeletonSelectors = [
+            '[aria-label="Loading featured market news"]',
+            '[aria-label="Loading compact market news"]',
+            '[aria-label="Loading market news"]',
+            '[aria-label="Loading filtered market news"]',
+          ];
+          if (skeletonSelectors.some((sel) => document.querySelector(sel) !== null)) {
+            return false;
+          }
+
+          const list = document.querySelector('[role="list"][aria-label="Latest market news"]');
+          if (!list) return false;
+          if (list.querySelector('[aria-busy="true"], .animate-pulse, .animate-spin')) {
+            return false;
+          }
+
+          const cols = Array.from(list.children);
+          if (cols.length < 2) return false;
+
+          const leftLinks = Array.from(cols[0].querySelectorAll('a[href]')).filter(
+            (a) => (a.textContent || '').trim().length > 10
+          );
+          const rightLinks = Array.from(cols[1].querySelectorAll('a[href]')).filter(
+            (a) => (a.textContent || '').trim().length > 10
+          );
+          return leftLinks.length >= 1 && rightLinks.length >= 1;
+        },
+        undefined,
+        { timeout: 30000 }
+      ).catch(async (err) => {
+        const diag = await page.evaluate(() => ({
+          hasHeroLink: Boolean(document.querySelector('a[aria-label^="Read original article:"]')),
+          leftSkeleton: Boolean(document.querySelector('[aria-label="Loading featured market news"]')),
+          rightSkeleton: Boolean(document.querySelector('[aria-label="Loading compact market news"]')),
+          generalSkeleton: Boolean(document.querySelector('[aria-label="Loading market news"]')),
+          hasList: Boolean(document.querySelector('[role="list"][aria-label="Latest market news"]')),
+          busyCount: document.querySelectorAll('[aria-busy="true"]').length,
+          pulseCount: document.querySelectorAll('.animate-pulse').length,
+        })).catch(() => null);
+        throw new Error(
+          `NEWS HUB did not reach full staged readiness within 30s (diag: ${JSON.stringify(diag)}). ${err instanceof Error ? err.message : String(err)}`
+        );
+      });
+
       await waitForFontsAndImages(page, 20000);
       await page.getByText('LATEST MARKET NEWS').first().scrollIntoViewIfNeeded();
       // Wait for CSS keyframe animation `quorixArticleReveal` (1.2s) on the featured article container to finish
@@ -229,7 +283,21 @@ const SCREENS: ScreenSpec[] = [
         undefined,
         { timeout: 15000 }
       );
-      await page.waitForTimeout(2000);
+      // Confirm headline DOM has settled across two checks
+      const snapshotHeadlines = () =>
+        page.evaluate(() => {
+          const list = document.querySelector('[role="list"][aria-label="Latest market news"]');
+          if (!list) return '';
+          return Array.from(list.querySelectorAll('a[href]'))
+            .map((a) => (a.textContent || '').trim())
+            .join('|');
+        });
+      const firstSnap = await snapshotHeadlines();
+      await page.waitForTimeout(300);
+      const secondSnap = await snapshotHeadlines();
+      if (!firstSnap || firstSnap !== secondSnap) {
+        await page.waitForTimeout(500);
+      }
     },
   },
   {
@@ -702,7 +770,7 @@ Options:
   --screen=<NAME>                 Capture only the specified screen
                                   Valid screens: ${validScreens}
   --orientation=<landscape|portrait>
-                                  Viewport orientation (default: landscape 1440x900; portrait 1200x1600)`);
+                                  Viewport orientation (default: portrait 1200x1600; landscape 1440x900)`);
 }
 
 export function parseArgs(argv: string[]): {
@@ -712,7 +780,7 @@ export function parseArgs(argv: string[]): {
 } {
   let help = false;
   let screenId: string | undefined;
-  let orientation: ScreenshotOrientation = 'landscape';
+  let orientation: ScreenshotOrientation = 'portrait';
 
   for (const arg of argv) {
     if (arg === '--help' || arg === '-h') {
