@@ -2018,19 +2018,88 @@ export default function Workspace({
         return JSON.parse(rawText);
       };
 
-      // Bounded single-commit provider loading for general News Hub (no specific targetTicker):
-      // Start all providers in parallel, wait until all settle or the 5s deadline expires,
-      // then deduplicate, globally sort, resolve tickers, and publish exactly once.
-      // Any provider responding after publication is ignored for this cycle.
+      // Independent staged loading for general News Hub (no specific targetTicker):
+      // Start all four providers concurrently. Publish each section independently
+      // as soon as its required data is ready:
+      //   1. Hero (Daily Market Sentiment & Brief) renders without waiting for all 4 providers.
+      //   2. Left detailed column publishes once (3 articles) and never reorders on late responses.
+      //   3. Right compact column publishes once (remaining deduplicated articles) independently.
+      // Any provider responding after a section is published cannot reorder or replace it.
       if (!targetTicker) {
         const shouldShowLoading = !headlinesReady || lastNewsTickerRef.current !== '';
         if (shouldShowLoading) {
           setNewsLoading(true);
         }
+        if (force || (!leftHeadlinesReady && !rightHeadlinesReady)) {
+          setHeroBriefReady(false);
+          setLeftHeadlinesReady(false);
+          setRightHeadlinesReady(false);
+          setLeftHeadlineArticles([]);
+          setRightHeadlineArticles([]);
+        }
         const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];
         const INITIAL_NEWS_DEADLINE_MS = 5000;
         let finalized = false;
+        let heroPublished = false;
+        let leftPublished = false;
+        let rightPublished = false;
+        const leftKeys = new Set<string>();
         const collected: any[][] = [];
+
+        const tryPublishStages = (isFinal = false) => {
+          if (currentRequestId !== newsRequestIdRef.current) return;
+          const merged = collected.reduce<any[]>(
+            (acc, incoming) => mergeNewsArticles(acc, incoming),
+            []
+          );
+          if (merged.length === 0) return;
+
+          const eligible = merged.filter(isEligibleNewsArticle);
+          const nextResolved = resolveArticlesTickersMap(
+            merged,
+            stocks,
+            resolvedTickerMapRef.current
+          );
+          resolvedTickerMapRef.current = nextResolved;
+          setResolvedTickerMap(nextResolved);
+
+          // Stage 1: Hero brief renders as soon as eligible article data arrives
+          if (!heroPublished && (eligible.length >= 2 || (isFinal && eligible.length > 0))) {
+            heroPublished = true;
+            setGeneralNewsArticles(merged);
+            setHeroBriefReady(true);
+          }
+
+          // Stage 2: Left detailed column locks its first 3 eligible articles once
+          if (!leftPublished && (eligible.length >= 3 || (isFinal && eligible.length > 0))) {
+            leftPublished = true;
+            const initialLeft = eligible.slice(0, 3);
+            for (const item of initialLeft) {
+              const k = getNewsArticleKey(item);
+              if (k) leftKeys.add(k);
+            }
+            setLeftHeadlineArticles(initialLeft);
+            setLeftHeadlinesReady(true);
+          }
+
+          // Stage 3: Right compact column locks non-duplicate articles independently
+          if (!rightPublished) {
+            const candidates = eligible.filter((item) => !leftKeys.has(getNewsArticleKey(item)));
+            if ((leftPublished && candidates.length >= 3) || (isFinal && candidates.length > 0)) {
+              rightPublished = true;
+              setRightHeadlineArticles(candidates);
+              setRightHeadlinesReady(true);
+            } else if (!leftPublished && eligible.length >= 6) {
+              const reservedLeftKeys = new Set(eligible.slice(0, 3).map((item) => getNewsArticleKey(item)));
+              const rightOnly = eligible.filter((item) => !reservedLeftKeys.has(getNewsArticleKey(item)));
+              if (rightOnly.length > 0) {
+                rightPublished = true;
+                setRightHeadlineArticles(rightOnly);
+                setRightHeadlinesReady(true);
+              }
+            }
+          }
+        };
 
         let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
         const deadlinePromise = new Promise<void>((resolve) => {
@@ -2044,6 +2113,7 @@ export default function Workspace({
               if (finalized || currentRequestId !== newsRequestIdRef.current) return;
               if (pData?.success && Array.isArray(pData.data) && pData.data.length > 0) {
                 collected.push(pData.data as any[]);
+                tryPublishStages(false);
               }
             } catch {
               // Individual provider failure must not block other providers
@@ -2061,6 +2131,8 @@ export default function Workspace({
           return;
         }
 
+        tryPublishStages(true);
+
         const cycleArticles = collected.reduce<any[]>(
           (acc, incoming) => mergeNewsArticles(acc, incoming),
           []
@@ -2075,7 +2147,9 @@ export default function Workspace({
           resolvedTickerMapRef.current = nextResolved;
           setResolvedTickerMap(nextResolved);
           setNewsArticles(cycleArticles);
-          setGeneralNewsArticles(cycleArticles);
+          if (!heroPublished) {
+            setGeneralNewsArticles(cycleArticles);
+          }
           setLastRefreshed(Date.now());
           const urlsToEnrich = cycleArticles
             .filter((a) => a?.url && !a.content && !a.summary && !a.description && !a.snippet)
@@ -2100,11 +2174,16 @@ export default function Workspace({
                   );
                 setGeneralNewsArticles(applyMap);
                 setNewsArticles(applyMap);
+                setLeftHeadlineArticles(applyMap);
+                setRightHeadlineArticles(applyMap);
               })
               .catch(() => {});
           }
         }
         setNewsLoading(false);
+        setHeroBriefReady(true);
+        setLeftHeadlinesReady(true);
+        setRightHeadlinesReady(true);
         setHeadlinesReady(true);
         return;
       }
@@ -2683,6 +2762,11 @@ export default function Workspace({
     return () => observer.disconnect();
   }, [activeScreen, newsHubTab]);
   const [headlinesReady, setHeadlinesReady] = useState<boolean>(false);
+  const [heroBriefReady, setHeroBriefReady] = useState<boolean>(false);
+  const [leftHeadlinesReady, setLeftHeadlinesReady] = useState<boolean>(false);
+  const [rightHeadlinesReady, setRightHeadlinesReady] = useState<boolean>(false);
+  const [leftHeadlineArticles, setLeftHeadlineArticles] = useState<any[]>([]);
+  const [rightHeadlineArticles, setRightHeadlineArticles] = useState<any[]>([]);
   const [resolvedTickerMap, setResolvedTickerMap] = useState<Record<string, string[]>>({});
   const resolvedTickerMapRef = useRef<Record<string, string[]>>({});
   useEffect(() => {
@@ -3806,8 +3890,8 @@ export default function Workspace({
                           etfSignals={newsEtfSignals}
                           etfLoading={newsEtfLoading}
                           etfError={newsEtfError}
-                          isLoading={!headlinesReady || (newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfError)}
-                          headlinesReady={headlinesReady}
+                          isLoading={(newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfSignals && !newsEtfError)}
+                          headlinesReady={heroBriefReady || headlinesReady}
                           lastRefreshed={lastRefreshed}
                           tickerScreens={tickerSentimentScreens}
                           onNavigateGp={(sym) => {
@@ -4270,8 +4354,8 @@ export default function Workspace({
                 etfSignals={newsEtfSignals}
                 etfLoading={newsEtfLoading}
                 etfError={newsEtfError}
-                isLoading={!headlinesReady || (newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfError)}
-                headlinesReady={headlinesReady}
+                isLoading={(newsEtfLoading && !newsEtfSignals) || (dailyMarketSentiment.sectors.length === 0 && !newsEtfSignals && !newsEtfError)}
+                headlinesReady={heroBriefReady || headlinesReady}
                 lastRefreshed={lastRefreshed}
                 tickerScreens={tickerSentimentScreens}
                 onActiveStoryIdChange={setActiveHeroArticleId}
@@ -4407,8 +4491,10 @@ export default function Workspace({
                   ))}
                 </div>
               </div>
-            ) : newsLoading || (
+            ) : (activeNewsHubFilterTickers.length > 0 && newsLoading) || (
                 activeNewsHubFilterTickers.length === 0 &&
+                !leftHeadlinesReady &&
+                !rightHeadlinesReady &&
                 displayedNewsArticles.some((item) => !Object.prototype.hasOwnProperty.call(resolvedTickerMap, getNewsArticleKey(item)))
               ) ? (
               <div className="bg-[#050505] rounded-xl px-3.5 py-2 flex flex-col" aria-busy="true" aria-label="Loading market news">
@@ -4574,7 +4660,15 @@ export default function Workspace({
                           </div>
                         );
                       })() : (() => {
-                        const pageArticlesWithTickers = pagedArticles.map((item) => {
+                        const leftSource = leftHeadlineArticles.length > 0 ? leftHeadlineArticles : pagedArticles.slice(0, 3);
+                        const rightSource = rightHeadlineArticles.length > 0
+                          ? rightHeadlineArticles
+                          : pagedArticles.slice(3);
+                        const hasIndependentColumns = activeNewsHubFilterTickers.length === 0 && (leftHeadlinesReady || rightHeadlinesReady);
+                        const combinedForLeads = hasIndependentColumns
+                          ? [...leftSource, ...rightSource]
+                          : pagedArticles;
+                        const pageArticlesWithTickers = combinedForLeads.map((item) => {
                           const key = getNewsArticleKey(item);
                           const relatedTickers =
                             key && Object.prototype.hasOwnProperty.call(resolvedTickerMap, key)
@@ -4589,8 +4683,12 @@ export default function Workspace({
                           })),
                           stocks
                         );
-                        const topStories = pageArticlesWithTickers.slice(0, 3);
-                        const wireStories = pageArticlesWithTickers.slice(3);
+                        const topStories = hasIndependentColumns
+                          ? pageArticlesWithTickers.slice(0, leftSource.length)
+                          : pageArticlesWithTickers.slice(0, 3);
+                        const wireStories = hasIndependentColumns
+                          ? pageArticlesWithTickers.slice(leftSource.length)
+                          : pageArticlesWithTickers.slice(3);
 
                         return (
                       <div className="bg-[#050505] rounded-xl px-3.5 py-2 @container">
@@ -4632,7 +4730,18 @@ export default function Workspace({
                         ) : (
                           <div className="grid grid-cols-1 @3xl:grid-cols-[2fr_3fr] items-start gap-x-6 gap-y-4" role="list" aria-label="Latest market news">
                             <div className="min-w-0">
-                              {topStories.map(({ item, relatedTickers }, idx) => {
+                              {!leftHeadlinesReady && activeNewsHubFilterTickers.length === 0 ? (
+                                <div className="flex flex-col space-y-3" aria-busy="true" aria-label="Loading featured market news">
+                                  {['w-11/12', 'w-5/6', 'w-full'].map((titleWidth, idx) => (
+                                    <div key={idx} className="border-b border-[#1f2329] pb-3 space-y-1.5 animate-pulse" aria-hidden="true">
+                                      <div className="h-2.5 w-20 bg-zinc-800/70 rounded" />
+                                      <div className={`h-4 ${titleWidth} bg-zinc-800/60 rounded`} />
+                                      <div className="h-3 w-full bg-zinc-800/50 rounded" />
+                                      <div className="h-3 w-3/4 bg-zinc-800/50 rounded" />
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : topStories.map(({ item, relatedTickers }, idx) => {
                                 const primaryTicker = assignedLeads[idx] ?? 'MARKET';
                                 const itemKey = String(item.id || item.url || item.title || idx);
                                 const isNew = !seenNewsKeysRef.current.has(itemKey);
@@ -4666,7 +4775,21 @@ export default function Workspace({
                               })}
                             </div>
                             <div className="min-w-0">
-                              {wireStories.map(({ item }, idx) => {
+                              {!rightHeadlinesReady && activeNewsHubFilterTickers.length === 0 ? (
+                                <div className="flex flex-col" aria-busy="true" aria-label="Loading compact market news">
+                                  {['w-11/12', 'w-4/5', 'w-5/6', 'w-3/4', 'w-10/12', 'w-2/3'].map((titleWidth, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="border-b border-[#1f2329] py-2 flex items-center gap-2 font-mono text-xs min-w-0 animate-pulse"
+                                      aria-hidden="true"
+                                    >
+                                      <div className="w-16 h-3 bg-zinc-800/70 rounded shrink-0" />
+                                      <div className="w-14 h-3 bg-zinc-800/60 rounded shrink-0" />
+                                      <div className={`h-4 bg-zinc-800/60 rounded ${titleWidth} min-w-0`} />
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : wireStories.map(({ item }, idx) => {
                                 const primaryTicker = assignedLeads[idx + 3] ?? 'MARKET';
                                 const itemKey = String(item.id || item.url || item.title || idx + 3);
                                 const isNew = !seenNewsKeysRef.current.has(itemKey);
