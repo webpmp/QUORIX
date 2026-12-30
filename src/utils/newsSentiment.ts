@@ -467,16 +467,27 @@ export function resolveArticleRelatedTickers(
   },
   stocks: Parameters<typeof getRelatedTickers>[2]
 ): string[] {
+  const title = item?.title || '';
+  const body = item?.content || item?.summary || item?.description || item?.snippet || '';
   const apiTickers: string[] = Array.isArray(item?.relatedTickers)
     ? item.relatedTickers.filter(
         (t): t is string => typeof t === 'string' && /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.')
       )
     : [];
+
+  // Priority 1 & 2: explicit headline tickers and unambiguous headline company aliases
+  const headlineMatches = getRelatedTickers(title, '', stocks);
+  if (headlineMatches.length > 0) {
+    return Array.from(new Set(headlineMatches));
+  }
+
+  // Priority 3: reliable provider-supplied ticker metadata
   if (apiTickers.length > 0) {
     return Array.from(new Set(apiTickers));
   }
-  const body = item?.content || item?.summary || item?.description || item?.snippet || '';
-  return getRelatedTickers(item?.title || '', body, stocks);
+
+  // Priority 4 & 5: body company aliases and broad category/index fallback
+  return getRelatedTickers(title, body, stocks);
 }
 
 /**
@@ -1007,6 +1018,42 @@ function hasStrongShortTickerEvidence(
   return false;
 }
 
+export const COMPANY_ALIAS_MAP: Record<string, string[]> = {
+  AAPL: ['APPLE', 'IPHONE', 'IPAD', 'MACBOOK', 'IOS'],
+  NVDA: ['NVIDIA', 'GEFORCE', 'AI CHIP', 'CUDA', 'BLACKWELL', 'H100', 'JEN-HSUN'],
+  TSLA: ['TESLA', 'ELON MUSK', 'MODEL S', 'MODEL 3', 'MODEL Y', 'MODEL X', 'CYBERTRUCK'],
+  MSFT: ['MICROSOFT', 'WINDOWS', 'AZURE', 'COPILOT', 'SATYA'],
+  GOOG: ['GOOGLE', 'ALPHABET', 'ANDROID', 'GEMINI', 'PICHAI'],
+  AMZN: ['AMAZON', 'AWS', 'BEZOS', 'KINDLE'],
+  META: ['META', 'FACEBOOK', 'INSTAGRAM', 'WHATSAPP', 'ZUCKERBERG'],
+  IONQ: ['IONQ', 'IONQ INC'],
+  HD: ['HOME DEPOT'],
+  LOW: ["LOWE'S", 'LOWES'],
+  BCO: ["BRINK'S", 'BRINKS'],
+  NDSN: ['NORDSON'],
+  BA: ['BOEING'],
+  PANW: ['PALO ALTO NETWORKS'],
+  MU: ['MICRON', 'MICRON TECHNOLOGY'],
+  BTC: ['BITCOIN', 'BTC-USD', 'IBIT'],
+  ETH: ['ETHEREUM', 'ETH-USD'],
+  SOL: ['SOLANA', 'SOL-USD'],
+  GC: ['GOLD FUTURES', 'GOLD PRICE', 'BULLION'],
+  CL: ['CRUDE OIL', 'WTI CRUDE', 'BRENT CRUDE'],
+};
+
+export const INDEX_ALIAS_MAP: Record<string, string[]> = {
+  SPX: ['S&P 500', 'S&P500'],
+  DJI: ['DOW JONES'],
+  IXIC: ['NASDAQ'],
+};
+
+function matchesAliasWordBoundary(upperText: string, alias: string): boolean {
+  const escaped = escapeRegExp(alias.toUpperCase());
+  // Handle leading/trailing apostrophes/possessives cleanly without matching partial words
+  const re = new RegExp(`(?<![A-Z0-9])${escaped}(?:'S|S'|')?(?![A-Z0-9])`);
+  return re.test(upperText);
+}
+
 /**
  * Extracts related ticker symbols from article title and content while preventing
  * ordinary English words from matching short (1-2 char) or lowercase ticker symbols.
@@ -1016,26 +1063,14 @@ export function getRelatedTickers(
   content: string,
   stocks: Record<string, { name?: string }>
 ): string[] {
-  const rawText = `${title || ''} ${content || ''}`;
+  const titleText = title || '';
+  const bodyText = content || '';
+  const rawText = `${titleText} ${bodyText}`;
+  const upperTitle = titleText.toUpperCase();
   const upperText = rawText.toUpperCase();
   const found = new Set<string>();
 
-  const tickerList = Object.keys(stocks);
-  for (const ticker of tickerList) {
-    if (!ticker) continue;
-    if (ticker.length <= 2) {
-      if (hasStrongShortTickerEvidence(ticker, rawText, upperText, stocks[ticker]?.name)) {
-        found.add(ticker);
-      }
-    } else {
-      const caseSensitiveRegex = new RegExp(`\\b${escapeRegExp(ticker)}\\b`);
-      if (caseSensitiveRegex.test(rawText)) {
-        found.add(ticker);
-      }
-    }
-  }
-
-  // Extract explicit parenthetical ticker notation such as "(UFO)" or "(NASDAQ: AAPL)"
+  // 1. Explicit ticker symbols in the headline (parenthetical / exchange-qualified / exact stocks)
   const NON_TICKER_PAREN_TOKENS = new Set([
     'AI', 'AM', 'AP', 'AR', 'AS', 'AT', 'BY', 'CA', 'CC', 'CD', 'CEO', 'CFO', 'CMO', 'COO', 'CPA',
     'CPI', 'CTO', 'DC', 'DJ', 'DO', 'DR', 'EC', 'EL', 'EM', 'EN', 'EP', 'EPS', 'ES', 'ET', 'ETA',
@@ -1050,42 +1085,77 @@ export function getRelatedTickers(
   ]);
   const parenTickerRe = /\((?:(?:NASDAQ|NYSE|AMEX|ARCA|BATS|OTC|TSX):\s*)?([A-Z]{2,5})\)/g;
   let parenMatch: RegExpExecArray | null;
-  while ((parenMatch = parenTickerRe.exec(title || '')) !== null) {
+  while ((parenMatch = parenTickerRe.exec(titleText)) !== null) {
     const sym = parenMatch[1];
     if (sym && !NON_TICKER_PAREN_TOKENS.has(sym)) {
       found.add(sym);
     }
   }
 
-  const companyKeywords: Record<string, string[]> = {
-    AAPL: ['APPLE', 'IPHONE', 'IPAD', 'MACBOOK', 'IOS'],
-    NVDA: ['NVIDIA', 'GEFORCE', 'AI CHIP', 'CUDA', 'BLACKWELL', 'H100', 'JEN-HSUN'],
-    TSLA: ['TESLA', 'ELON MUSK', 'MODEL S', 'MODEL 3', 'MODEL Y', 'MODEL X', 'CYBERTRUCK'],
-    MSFT: ['MICROSOFT', 'WINDOWS', 'AZURE', 'COPILOT', 'SATYA'],
-    GOOG: ['GOOGLE', 'ALPHABET', 'ANDROID', 'GEMINI', 'PICHAI'],
-    AMZN: ['AMAZON', 'AWS', 'BEZOS', 'KINDLE'],
-    META: ['META', 'FACEBOOK', 'INSTAGRAM', 'WHATSAPP', 'ZUCKERBERG'],
-    IONQ: ['IONQ', 'IONQ INC'],
-    HD: ['HOME DEPOT'],
-    LOW: ["LOWE'S", 'LOWES'],
-    BTC: ['BITCOIN', 'BTC-USD', 'IBIT'],
-    ETH: ['ETHEREUM', 'ETH-USD'],
-    SOL: ['SOLANA', 'SOL-USD'],
-    GC: ['GOLD FUTURES', 'GOLD PRICE', 'BULLION'],
-    CL: ['CRUDE OIL', 'WTI CRUDE', 'BRENT CRUDE'],
-    SPX: ['S&P 500', 'S&P500'],
-    DJI: ['DOW JONES'],
-    IXIC: ['NASDAQ'],
-  };
+  const tickerList = Object.keys(stocks);
+  for (const ticker of tickerList) {
+    if (!ticker) continue;
+    if (ticker.length <= 2) {
+      if (hasStrongShortTickerEvidence(ticker, titleText, upperTitle, stocks[ticker]?.name)) {
+        found.add(ticker);
+      }
+    } else {
+      const caseSensitiveRegex = new RegExp(`\\b${escapeRegExp(ticker)}\\b`);
+      if (caseSensitiveRegex.test(titleText)) {
+        found.add(ticker);
+      }
+    }
+  }
 
-  Object.entries(companyKeywords).forEach(([ticker, keywords]) => {
-    keywords.forEach((keyword) => {
-      if (upperText.includes(keyword)) {
+  // 2. Unambiguous company-name aliases in the headline (word-boundary, possessive-safe)
+  Object.entries(COMPANY_ALIAS_MAP).forEach(([ticker, keywords]) => {
+    if (keywords.some((keyword) => matchesAliasWordBoundary(upperTitle, keyword))) {
+      found.add(ticker);
+    }
+  });
+
+  // If called for headline-only matching (empty body), stop here so caller can prioritize
+  // explicit tickers & unambiguous headline company aliases over metadata/body/category baskets.
+  if (found.size > 0 && !bodyText.trim()) {
+    return Array.from(found);
+  }
+
+  // 3. Body ticker & company-name aliases when headline had no specific match
+  for (const ticker of tickerList) {
+    if (!ticker) continue;
+    if (ticker.length <= 2) {
+      if (hasStrongShortTickerEvidence(ticker, rawText, upperText, stocks[ticker]?.name)) {
+        found.add(ticker);
+      }
+    } else {
+      const caseSensitiveRegex = new RegExp(`\\b${escapeRegExp(ticker)}\\b`);
+      if (caseSensitiveRegex.test(rawText)) {
+        found.add(ticker);
+      }
+    }
+  }
+
+  Object.entries(COMPANY_ALIAS_MAP).forEach(([ticker, keywords]) => {
+    if (keywords.some((keyword) => matchesAliasWordBoundary(upperText, keyword))) {
+      found.add(ticker);
+    }
+  });
+
+  // Keep headline-only calls strict; allow category baskets when full article text is supplied
+  if (found.size > 0 && !bodyText.trim()) {
+    return Array.from(found);
+  }
+
+  // 4. Broad index aliases (fallback only)
+  if (found.size === 0) {
+    Object.entries(INDEX_ALIAS_MAP).forEach(([ticker, keywords]) => {
+      if (keywords.some((keyword) => matchesAliasWordBoundary(upperText, keyword))) {
         found.add(ticker);
       }
     });
-  });
+  }
 
+  // 5. Broad sector/category keyword baskets (fallback only)
   const categoryKeywords: Array<{ keywords: string[]; tickers: string[] }> = [
     {
       keywords: ['OIL', 'BRENT', 'CRUDE', 'ENERGY', 'GAS', 'OPEC', 'PETROLEUM', 'STRAIT OF HORMUZ', 'SAUDI', 'DRILLING', 'MIDDLE EAST', 'IRAN', 'ATTACKS', 'STRAIT'],

@@ -160,10 +160,11 @@ export function assignLeadTickers(
       seen.add(t);
       candidates.push(t);
     };
-    addCandidate(article.symbol);
+    // Prefer validated relatedTickers (headline-level matches) over a conflicting article.symbol
     for (const t of article.relatedTickers) {
       addCandidate(t);
     }
+    addCandidate(article.symbol);
     if (candidates.length === 0) return undefined;
 
     const hasSpark = (t: string) => Boolean(extractSparklineCloses(stocks[t]));

@@ -141,19 +141,126 @@ test('GP ticker Headlines skeleton uses a single-column layout instead of two-co
   assert.match(snippet, /animate-pulse/);
 });
 
-test('General News Hub uses a bounded 5s deadline with single-commit publication and ignores late responses', () => {
+test('General News Hub uses independent staged publication with a bounded 5s deadline and ignores late responses', () => {
   const workspacePath = path.resolve(process.cwd(), 'src/components/Workspace.tsx');
   const source = fs.readFileSync(workspacePath, 'utf8');
   const start = source.indexOf("const providers = ['alpaca', 'newsapi', 'newsdata', 'yahoo'];");
   assert.notEqual(start, -1, 'Expected general News Hub providers array');
-  const snippet = source.slice(start, start + 1800);
+  const snippet = source.slice(start, start + 4200);
   assert.match(snippet, /INITIAL_NEWS_DEADLINE_MS = 5000/);
   assert.match(snippet, /Promise\.race\(\[allProvidersPromise, deadlinePromise\]\)/);
   assert.match(snippet, /if \(finalized \|\| currentRequestId !== newsRequestIdRef\.current\) return;/);
   assert.match(snippet, /finalized = true;/);
+  assert.match(snippet, /let heroPublished = false;/);
+  assert.match(snippet, /let leftPublished = false;/);
+  assert.match(snippet, /let rightPublished = false;/);
+  assert.match(snippet, /setHeroBriefReady\(true\)/);
+  assert.match(snippet, /setLeftHeadlinesReady\(true\)/);
+  assert.match(snippet, /setRightHeadlinesReady\(true\)/);
   assert.match(snippet, /mergeNewsArticles/);
   assert.match(snippet, /resolveArticlesTickersMap/);
   assert.doesNotMatch(snippet, /publishedFirstBatch/);
+});
+
+test('NewsSentimentHero does not wait for all news providers before rendering sentiment', () => {
+  const workspacePath = path.resolve(process.cwd(), 'src/components/Workspace.tsx');
+  const source = fs.readFileSync(workspacePath, 'utf8');
+  assert.match(
+    source,
+    /isLoading=\{\(newsEtfLoading && !newsEtfSignals\) \|\| \(dailyMarketSentiment\.sectors\.length === 0 && !newsEtfSignals && !newsEtfError\)\}/
+  );
+  assert.match(source, /headlinesReady=\{heroBriefReady \|\| headlinesReady\}/);
+});
+
+test('Staged publication locks left and right columns independently using deferred promises', async () => {
+  const createDeferred = <T,>() => {
+    let resolve!: (val: T) => void;
+    const promise = new Promise<T>((res) => {
+      resolve = res;
+    });
+    return { promise, resolve };
+  };
+
+  const p1 = createDeferred<Array<{ id: string; title: string; publishedAt: string }>>();
+  const p2 = createDeferred<Array<{ id: string; title: string; publishedAt: string }>>();
+  const p3 = createDeferred<Array<{ id: string; title: string; publishedAt: string }>>();
+  const p4 = createDeferred<Array<{ id: string; title: string; publishedAt: string }>>();
+
+  let currentRequestId = 1;
+  let heroPublished = false;
+  let leftPublished = false;
+  let rightPublished = false;
+  let left: Array<{ id: string; title: string }> = [];
+  let right: Array<{ id: string; title: string }> = [];
+  const leftKeys = new Set<string>();
+  const collected: Array<Array<{ id: string; title: string; publishedAt: string }>> = [];
+
+  const publish = (reqId: number) => {
+    if (reqId !== currentRequestId) return;
+    const merged = collected.reduce((acc, inc) => mergeNewsArticles(acc, inc), [] as Array<{ id: string; title: string; publishedAt: string }>);
+    if (!heroPublished && merged.length >= 2) {
+      heroPublished = true;
+    }
+    if (!leftPublished && merged.length >= 3) {
+      leftPublished = true;
+      left = merged.slice(0, 3);
+      left.forEach((it) => leftKeys.add(it.id));
+    }
+    if (!rightPublished && leftPublished) {
+      const candidates = merged.filter((it) => !leftKeys.has(it.id));
+      if (candidates.length >= 3) {
+        rightPublished = true;
+        right = candidates;
+      }
+    }
+  };
+
+  const runProvider = async (reqId: number, d: Promise<Array<{ id: string; title: string; publishedAt: string }>>) => {
+    const data = await d;
+    if (reqId !== currentRequestId) return;
+    collected.push(data);
+    publish(reqId);
+  };
+
+  const tasks = [p1, p2, p3, p4].map((d) => runProvider(1, d.promise));
+
+  // Fast provider 1 delivers 3 articles -> hero and left publish immediately
+  p1.resolve([
+    { id: 'a1', title: 'Alpha 1', publishedAt: '2026-12-29T16:00:00Z' },
+    { id: 'a2', title: 'Alpha 2', publishedAt: '2026-12-29T15:59:00Z' },
+    { id: 'a3', title: 'Alpha 3', publishedAt: '2026-12-29T15:58:00Z' },
+  ]);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(heroPublished, true);
+  assert.equal(leftPublished, true);
+  assert.equal(rightPublished, false);
+  assert.deepEqual(left.map((x) => x.id), ['a1', 'a2', 'a3']);
+
+  // Provider 2 delivers 3 more -> right publishes independently without touching left
+  p2.resolve([
+    { id: 'b1', title: 'Beta 1 (newer)', publishedAt: '2026-12-29T16:05:00Z' },
+    { id: 'b2', title: 'Beta 2', publishedAt: '2026-12-29T15:50:00Z' },
+    { id: 'b3', title: 'Beta 3', publishedAt: '2026-12-29T15:49:00Z' },
+  ]);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(rightPublished, true);
+  assert.deepEqual(left.map((x) => x.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(right.map((x) => x.id), ['b1', 'b2', 'b3']);
+
+  // Late provider 3 arrives -> neither left nor right changes or reorders
+  p3.resolve([{ id: 'c1', title: 'Late 1', publishedAt: '2026-12-29T16:10:00Z' }]);
+  await Promise.resolve();
+  assert.deepEqual(left.map((x) => x.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(right.map((x) => x.id), ['b1', 'b2', 'b3']);
+
+  // Superseded request guard: increment requestId before p4 resolves
+  currentRequestId = 2;
+  p4.resolve([{ id: 'stale', title: 'Stale', publishedAt: '2026-12-29T16:20:00Z' }]);
+  await Promise.all(tasks);
+  assert.deepEqual(left.map((x) => x.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(right.map((x) => x.id), ['b1', 'b2', 'b3']);
 });
 
 test('Carousel activeHeroArticleId does not filter or reshuffle LATEST MARKET NEWS headlines', () => {
@@ -254,4 +361,105 @@ test('LATEST MARKET NEWS loading skeletons use a single-column compact row layou
     assert.doesNotMatch(snippet, /grid-cols-\[repeat\(auto-fit/);
     assert.doesNotMatch(snippet, /md:grid-cols-2/);
   }
+});
+
+test('Company name recognition maps Brink\'s, Nordson, Boeing, Palo Alto Networks, Micron, and IonQ correctly', () => {
+  // Brink's -> BCO, not BAC (even with noisy provider metadata)
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: "Why Brink's Stock Topped the Market",
+        content: 'Shares outperformed Wall Street banking stocks today.',
+        relatedTickers: ['BAC'],
+      },
+      {}
+    ),
+    ['BCO']
+  );
+
+  // Nordson -> NDSN, not SPX (even when body references S&P 500 or provider tags SPX)
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: 'Nordson Stock Has One Thing Left to Prove',
+        content: 'The company trailed the S&P 500 over the last quarter.',
+        relatedTickers: ['SPX'],
+      },
+      {}
+    ),
+    ['NDSN']
+  );
+
+  // Boeing -> BA (not MARKET)
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: 'Should You Buy Boeing Stock Now or Wait?',
+        content: '',
+      },
+      {}
+    ),
+    ['BA']
+  );
+
+  // Palo Alto Networks -> PANW, not SPX
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: "After 167%, Palo Alto Networks' Upside Starts Small",
+        content: 'Performance relative to the S&P 500 remains strong.',
+        relatedTickers: ['SPX'],
+      },
+      {}
+    ),
+    ['PANW']
+  );
+
+  // Micron -> MU
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: 'Nasdaq Slides as Micron Leads Tech Sell-Off',
+        content: '',
+      },
+      {}
+    ),
+    ['MU']
+  );
+
+  // IonQ -> IONQ
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: 'IonQ Jumps on S&P MidCap 400 Inclusion',
+        content: '',
+      },
+      {}
+    ),
+    ['IONQ']
+  );
+
+  // Word-boundary safeguard prevents partial-word matches (e.g. pineapple != AAPL)
+  assert.deepEqual(
+    getRelatedTickers('Pineapple demand grows in tropical markets', '', {}),
+    []
+  );
+
+  // Ambiguous names do not generate false positives
+  assert.deepEqual(
+    getRelatedTickers('Open road travel hits record as next season begins', '', {}),
+    []
+  );
+
+  // Legitimate MARKET headlines with no identifiable company remain empty
+  assert.deepEqual(
+    resolveArticleRelatedTickers(
+      {
+        title: 'Global shipping lanes remain steady overnight',
+        content: 'Freight volumes held flat across major ports.',
+      },
+      {}
+    ),
+    []
+  );
 });
