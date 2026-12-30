@@ -144,6 +144,24 @@ export function isSyndicatedMarketReport(title: string, source: string): boolean
   return hasSpamKeyword;
 }
 
+const APPLE_CORPORATE_CONTEXT_RE =
+  /\b(apple\s+inc\.?|tim\s+cook|iphone|ipad|macbook|macos|ios|watchos|airpods|vision\s+pro|app\s+store|itunes|icloud|siri|apple\s+pay|apple\s+tv|apple\s+music|apple\s+intelligence|cupertino|foxconn|earnings|revenue|stock|shares?|nasdaq|analyst|outperform|downgrade|upgrade|price\s+target|dividend|market\s+cap|quarterly|fiscal|q[1-4]\b|guidance|supply\s+chain|supplier)\b/i;
+
+const APPLE_FRUIT_CONTEXT_RE =
+  /\b(eat|eating|eaten|blood\s+sugar|nutrition|nutrient|diet|dietary|recipe|recipes|baking|bake|baked|pie|pies|cider|juice|orchard|orchards|harvest|fruit|fruits|snack|snacks|calorie|calories|fiber|vitamin|digestion|gut\s+health|weight\s+loss|salad|smoothie|honeycrisp|granny\s+smith|pink\s+lady|red\s+delicious|golden\s+delicious|apple\s+tree|apple\s+trees|applesauce)\b/i;
+
+/**
+ * Returns true when an article matched on the word "Apple" appears to be about
+ * the fruit / nutrition / recipes / gardening rather than Apple Inc.
+ */
+export function isNonCorporateAppleArticle(title: string, content: string): boolean {
+  const combined = `${title || ""} ${content || ""}`;
+  if (!/\bapple\b/i.test(combined)) return false;
+  if (/\bAAPL\b/.test(combined)) return false;
+  if (APPLE_CORPORATE_CONTEXT_RE.test(combined)) return false;
+  return APPLE_FRUIT_CONTEXT_RE.test(combined);
+}
+
 export function scoreArticleForTicker(
   item: NewsItemLike,
   targetTicker: string,
@@ -159,6 +177,11 @@ export function scoreArticleForTicker(
   }
 
   const group = getActiveTickerGroup(targetTicker);
+
+  // Reject food/nutrition/recipe/gardening "apple" false positives for AAPL
+  if (group.includes("AAPL") && isNonCorporateAppleArticle(title, content)) {
+    return 0;
+  }
 
   // Strong aliases: ticker itself, company name, CEO, or curated strong aliases
   const strongTokens: string[] = [];

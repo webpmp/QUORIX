@@ -380,6 +380,134 @@ export function isEligibleNewsArticle(item: Pick<NewsItem, 'title' | 'content'>)
   return true;
 }
 
+/**
+ * Safely parse a news article's publication timestamp into epoch milliseconds.
+ * Returns null for missing, empty, or invalid timestamps so callers can sort
+ * valid dates strictly ahead of undated items without throwing or producing NaN.
+ */
+export function parsePublishedTimestamp(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const ms = new Date(trimmed).getTime();
+    return Number.isFinite(ms) ? ms : null;
+  }
+  return null;
+}
+
+/**
+ * Return a new array of news articles sorted descending by publication timestamp
+ * (newest first, oldest last). Missing or invalid timestamps are placed after
+ * valid timestamps. Ties are broken deterministically by title, then url/id.
+ */
+export function sortArticlesByPublishedAtDesc<
+  T extends { publishedAt?: unknown; title?: string; url?: string; id?: string }
+>(articles: readonly T[]): T[] {
+  return [...articles].sort((a, b) => {
+    const ta = parsePublishedTimestamp(a?.publishedAt);
+    const tb = parsePublishedTimestamp(b?.publishedAt);
+    if (ta !== null && tb !== null && ta !== tb) {
+      return tb - ta;
+    }
+    if (ta !== null && tb === null) return -1;
+    if (ta === null && tb !== null) return 1;
+    const titleCmp = String(a?.title || '').localeCompare(String(b?.title || ''));
+    if (titleCmp !== 0) return titleCmp;
+    return String(a?.url || a?.id || '').localeCompare(String(b?.url || b?.id || ''));
+  });
+}
+
+/**
+ * Deduplicate and merge news articles from multiple sources, returning a single
+ * array sorted descending by publication timestamp (newest first).
+ */
+export function mergeNewsArticles<
+  T extends { publishedAt?: unknown; title?: string; url?: string; id?: string }
+>(existing: readonly T[], incoming: readonly T[]): T[] {
+  const seen = new Set<string>();
+  const combined: T[] = [];
+  for (const item of [...existing, ...incoming]) {
+    if (!item?.title) continue;
+    const key = (item.url || item.title).toLowerCase().trim();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(item);
+  }
+  return sortArticlesByPublishedAtDesc(combined);
+}
+
+/**
+ * Stable identifier used to cache resolved ticker classifications per article.
+ */
+export function getNewsArticleKey(item: { id?: string; url?: string; title?: string }): string {
+  return String(item?.id || item?.url || item?.title || '').trim();
+}
+
+/**
+ * Extract normalized related tickers for an article using provider-supplied
+ * relatedTickers when present, otherwise falling back to getRelatedTickers
+ * across title and available summary/body text.
+ */
+export function resolveArticleRelatedTickers(
+  item: {
+    title?: string;
+    content?: string;
+    summary?: string;
+    description?: string;
+    snippet?: string;
+    relatedTickers?: unknown;
+  },
+  stocks: Parameters<typeof getRelatedTickers>[2]
+): string[] {
+  const apiTickers: string[] = Array.isArray(item?.relatedTickers)
+    ? item.relatedTickers.filter(
+        (t): t is string => typeof t === 'string' && /^[A-Z0-9-]{1,6}$/.test(t) && !t.includes('.')
+      )
+    : [];
+  if (apiTickers.length > 0) {
+    return Array.from(new Set(apiTickers));
+  }
+  const body = item?.content || item?.summary || item?.description || item?.snippet || '';
+  return getRelatedTickers(item?.title || '', body, stocks);
+}
+
+/**
+ * Resolve ticker arrays for any articles not yet present in `existing`,
+ * preserving previously resolved ticker lists so labels stay stable across
+ * subsequent provider merges.
+ */
+export function resolveArticlesTickersMap(
+  articles: ReadonlyArray<{
+    id?: string;
+    url?: string;
+    title?: string;
+    content?: string;
+    summary?: string;
+    description?: string;
+    snippet?: string;
+    relatedTickers?: unknown;
+  }>,
+  stocks: Parameters<typeof getRelatedTickers>[2],
+  existing?: Readonly<Record<string, string[]>>
+): Record<string, string[]> {
+  const next: Record<string, string[]> = existing ? { ...existing } : {};
+  for (const item of articles) {
+    const key = getNewsArticleKey(item);
+    if (!key) continue;
+    if (Object.prototype.hasOwnProperty.call(next, key)) continue;
+    next[key] = resolveArticleRelatedTickers(item, stocks);
+  }
+  return next;
+}
+
 export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSentimentResult {
   const validArticles = (articles || []).filter(
     (a) =>
@@ -904,6 +1032,28 @@ export function getRelatedTickers(
       if (caseSensitiveRegex.test(rawText)) {
         found.add(ticker);
       }
+    }
+  }
+
+  // Extract explicit parenthetical ticker notation such as "(UFO)" or "(NASDAQ: AAPL)"
+  const NON_TICKER_PAREN_TOKENS = new Set([
+    'AI', 'AM', 'AP', 'AR', 'AS', 'AT', 'BY', 'CA', 'CC', 'CD', 'CEO', 'CFO', 'CMO', 'COO', 'CPA',
+    'CPI', 'CTO', 'DC', 'DJ', 'DO', 'DR', 'EC', 'EL', 'EM', 'EN', 'EP', 'EPS', 'ES', 'ET', 'ETA',
+    'ETF', 'ETN', 'EU', 'EUR', 'EX', 'FA', 'FAQ', 'FBI', 'FDA', 'FED', 'FI', 'FO', 'FX', 'FY',
+    'GBP', 'GDP', 'GO', 'GP', 'HR', 'ID', 'IF', 'IN', 'IO', 'IP', 'IPO', 'IR', 'IRS', 'IS', 'IT',
+    'JP', 'JPY', 'LA', 'LLC', 'LP', 'MA', 'MD', 'ME', 'MI', 'ML', 'MM', 'MO', 'MP', 'MR', 'MS',
+    'MY', 'NA', 'NB', 'NC', 'ND', 'NE', 'NO', 'NR', 'NT', 'NY', 'NYC', 'OF', 'OH', 'OK', 'ON',
+    'OP', 'OR', 'OS', 'OTC', 'PA', 'PC', 'PD', 'PE', 'PM', 'PR', 'PT', 'QA', 'QE', 'QOQ', 'RE',
+    'RI', 'RO', 'RS', 'SA', 'SC', 'SD', 'SE', 'SEC', 'SF', 'SI', 'SO', 'SP', 'ST', 'TO', 'TV',
+    'TX', 'UK', 'UN', 'UP', 'US', 'USA', 'USD', 'UTC', 'VA', 'VC', 'VP', 'VS', 'WA', 'WI', 'WS',
+    'WSJ', 'WTI', 'WV', 'WY', 'YOY', 'YTD',
+  ]);
+  const parenTickerRe = /\((?:(?:NASDAQ|NYSE|AMEX|ARCA|BATS|OTC|TSX):\s*)?([A-Z]{2,5})\)/g;
+  let parenMatch: RegExpExecArray | null;
+  while ((parenMatch = parenTickerRe.exec(title || '')) !== null) {
+    const sym = parenMatch[1];
+    if (sym && !NON_TICKER_PAREN_TOKENS.has(sym)) {
+      found.add(sym);
     }
   }
 
