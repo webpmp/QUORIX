@@ -951,6 +951,7 @@ const COMPANY_NAME_TO_TICKER: Record<string, string> = {
   WALMART: "WMT",
   EXXON: "XOM",
   CHEVRON: "CVX",
+  FORD: "F",
   BITCOIN: "BTC",
   GOLD: "GC",
   CRUDE: "CL",
