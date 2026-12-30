@@ -872,9 +872,27 @@ export default function InstitutionalActivityScreen({
       </div>
 
       {/* 2. COMPANY/SECURITY & REPORTING CONTROLS */}
-      {(activeTab === 'SECTOR_ROTATION' && sectorData?.benchmark) ||
-      (holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip)) ||
-      (activeTab !== 'CONGRESS' && availablePeriods.length > 0) ? (
+      {(() => {
+        const normalizedSelectedTicker = (selectedTicker || '').trim().toUpperCase();
+        const activeHeaderTicker =
+          normalizedSelectedTicker && !EXCLUDED_QUICK_TICKERS.has(normalizedSelectedTicker)
+            ? normalizedSelectedTicker
+            : (holdingsResolved?.ticker || '').trim().toUpperCase();
+        const matchesResolvedTicker =
+          Boolean(holdingsResolved?.ticker) &&
+          (!activeHeaderTicker || holdingsResolved!.ticker!.trim().toUpperCase() === activeHeaderTicker);
+        const stockMeta = activeHeaderTicker ? stocks[activeHeaderTicker] : undefined;
+        const headerCompanyName =
+          (matchesResolvedTicker ? holdingsResolved?.companyName : null) ||
+          (stockMeta?.name && stockMeta.name.trim().toUpperCase() !== activeHeaderTicker
+            ? stockMeta.name.trim()
+            : null);
+        const headerCusip = matchesResolvedTicker ? holdingsResolved?.cusip || null : null;
+        const shouldShowTickerHeader = Boolean(activeHeaderTicker);
+
+        return (activeTab === 'SECTOR_ROTATION' && sectorData?.benchmark) ||
+          shouldShowTickerHeader ||
+          (activeTab !== 'CONGRESS' && availablePeriods.length > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#333] pb-2 mb-2 shrink-0 select-none text-xs">
           {activeTab === 'SECTOR_ROTATION' && sectorData?.benchmark ? (
             (() => {
@@ -962,43 +980,39 @@ export default function InstitutionalActivityScreen({
                 </div>
               );
             })()
-          ) : holdingsResolved && (holdingsResolved.companyName || holdingsResolved.cusip) ? (
+          ) : shouldShowTickerHeader ? (
             <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              {holdingsResolved.ticker && (
-                <CompanyLogo
-                  symbol={holdingsResolved.ticker}
-                  size={32}
-                  className="shrink-0"
-                />
-              )}
+              <CompanyLogo
+                symbol={activeHeaderTicker}
+                size={32}
+                className="shrink-0"
+              />
               <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight">
-                {holdingsResolved.ticker && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectTicker?.(holdingsResolved.ticker!)}
-                    className="text-[#ff9900] hover:underline font-extrabold uppercase cursor-pointer shrink-0"
-                    title={`Open ${holdingsResolved.ticker} chart`}
-                  >
-                    {holdingsResolved.ticker}
-                  </button>
-                )}
-                {holdingsResolved.ticker && (holdingsResolved.companyName || holdingsResolved.cusip) && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTicker?.(activeHeaderTicker)}
+                  className="text-[#ff9900] hover:underline font-extrabold uppercase cursor-pointer shrink-0"
+                  title={`Open ${activeHeaderTicker} chart`}
+                >
+                  {activeHeaderTicker}
+                </button>
+                {(headerCompanyName || headerCusip) && (
                   <span className="text-zinc-300 shrink-0">|</span>
                 )}
-                {holdingsResolved.companyName && (
+                {headerCompanyName && (
                   <span
                     className="text-white truncate max-w-[220px] sm:max-w-[320px] md:max-w-[420px]"
-                    title={holdingsResolved.companyName}
+                    title={headerCompanyName}
                   >
-                    {holdingsResolved.companyName}
+                    {headerCompanyName}
                   </span>
                 )}
-                {holdingsResolved.companyName && holdingsResolved.cusip && (
+                {headerCompanyName && headerCusip && (
                   <span className="text-zinc-300 shrink-0">|</span>
                 )}
-                {holdingsResolved.cusip && (
+                {headerCusip && (
                   <span className="text-zinc-300 text-xs font-bold shrink-0">
-                    CUSIP: {holdingsResolved.cusip}
+                    CUSIP: {headerCusip}
                   </span>
                 )}
               </div>
@@ -1032,7 +1046,8 @@ export default function InstitutionalActivityScreen({
             </div>
           )}
         </div>
-      ) : null}
+      ) : null;
+      })()}
 
       {/* 3. PRIMARY SECTION TABS */}
       <div className="flex items-center border-b border-[#3a3a3a] pb-2.5 mb-3 shrink-0 select-none">
