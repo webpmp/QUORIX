@@ -392,3 +392,34 @@ test('classifyMarketSessionQuery handles follow-ups, explicit dates, trailing pu
     { isMarketSession: false, isCausal: false }
   );
 });
+
+test('past-tense causal market queries classify as market_session with isCausal: true', async () => {
+  const { classifyQiQuery } = await import('../src/utils/qiQueryClassifier');
+  const positives = [
+    'why was the market down today?',
+    'why was the market up yesterday?',
+    'why were stocks down today?',
+    'why is the market down today?',
+    'why was the Nasdaq down today?',
+  ];
+  for (const q of positives) {
+    assert.equal(classifyQiQuery(q, 0, 0), 'market_session', `classifyQiQuery failed for: ${q}`);
+    const intent = classifyMarketSessionQuery(q);
+    assert.equal(intent.isMarketSession, true, `isMarketSession failed for: ${q}`);
+    assert.equal(intent.isCausal, true, `isCausal failed for: ${q}`);
+  }
+
+  const negatives = [
+    'what is the P/E ratio of Apple?',
+    'who was the CEO of Microsoft in 2010?',
+    'why was Apple revenue up in FY2024?',
+    'compare AAPL vs MSFT',
+  ];
+  for (const q of negatives) {
+    assert.equal(
+      classifyMarketSessionQuery(q).isMarketSession,
+      false,
+      `should not route to market_session: ${q}`
+    );
+  }
+});

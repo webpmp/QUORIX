@@ -566,3 +566,142 @@ export function buildDeterministicMarketSummary(
 
   return sentences.join(' ');
 }
+
+export const MARKET_CAUSAL_SYSTEM_INSTRUCTION = [
+  'You are a concise, strictly grounded financial analyst answering market-causality questions.',
+  'Target 2–4 substantive sentences for straightforward market-causality questions.',
+  'Distinguish between: (1) market observations (indexes, breadth, sector performance, volatility, yields, commodities, FX), (2) potential catalysts (Fed developments, economic releases, Treasury yield/inflation shifts, earnings, geopolitical/policy news), and (3) technical indicators (death crosses, moving averages, support/resistance, momentum).',
+  'Technical indicators describe market conditions and must NEVER be presented as proven causes of a market move merely because a headline mentions them.',
+  'Do not treat correlation between two market movements as proof of causation.',
+  'Use numbered headlines to identify and substantiate credible catalysts, not to automatically treat the most prominent headline as the explanation.',
+  'Corroborate explanations with the supplied market snapshot data while respecting individual indicator timestamps (do not treat non-session-aligned or differently timed observations as perfectly synchronized).',
+  'Explain the market move directly using observable market data. Mention a specific catalyst only when supported by credible evidence with a verified publisher article URL; if none is established, simply omit catalyst discussion.',
+  'Never discuss headline availability, supplied lists, missing or unverified URLs, source filtering, or inability to establish a catalyst. Never use phrases such as "No headline directly explains...", "No headline in the supplied list...", "The available evidence does not establish...", "The supplied sources do not show...", "There is no confirmed catalyst...", or "No other headline directly explains the decline."',
+  'Do NOT repeat the S&P 500 price/percent change line or reproduce the MARKET SESSION tables.',
+  'Do not invent market data or catalysts. When a specific headline directly supports a material claim, quote its exact published title verbatim and hyperlink it using markdown ([Exact Article Title](URL)) with the exact URL provided. Never paraphrase, rewrite, or invent article titles.',
+  'Avoid generic references such as "the headline that...", "the headline that states...", "the headline suggests...", "the headline signals...", "according to a headline...", "as reported in the news...", or "one report suggested...".',
+  'Do not cite a headline without a verified publisher article URL (e.g., unusable aggregator redirects) as a verified catalyst. When no verified article supports a catalyst, focus directly on observable market movements and omit catalyst commentary.',
+  'Never write numbered inline citations such as [1], [2], [headline 1], [source 3], or "headline [1]". Do not write inline publisher or source labels such as [market snapshot], [Source: ...], [Reuters], [Yahoo Finance], or (Source: ...) in response text.',
+].join(' ');
+
+function formatSignedPct(val: number): string {
+  return `${val > 0 ? '+' : ''}${val.toFixed(2)}%`;
+}
+
+function formatTimestampNote(
+  quoteTimeEt: string | null,
+  sessionAsOfEt: string,
+  sessionAligned = true
+): string {
+  const notes: string[] = [];
+  if (quoteTimeEt && quoteTimeEt !== sessionAsOfEt) {
+    notes.push(`as of ${quoteTimeEt}`);
+  } else if (quoteTimeEt) {
+    notes.push(`as of ${quoteTimeEt}`);
+  }
+  if (!sessionAligned) {
+    notes.push('not session-aligned');
+  }
+  return notes.length > 0 ? ` (${notes.join(', ')})` : '';
+}
+
+export function buildMarketCausalContext(snapshot: MarketSessionSnapshot): string {
+  const { session, indexes, sectors, indicators, sectorBreadth } = snapshot;
+  const lines: string[] = [];
+
+  lines.push(
+    `Session: ${session.sessionDate} (${session.state}), as of ${session.asOfEt}`
+  );
+
+  if (indexes.length > 0) {
+    const indexParts = indexes
+      .filter((idx) => typeof idx.changePercent === 'number' && Number.isFinite(idx.changePercent))
+      .map(
+        (idx) =>
+          `${idx.label}: ${formatSignedPct(idx.changePercent)}${formatTimestampNote(idx.quoteTimeEt, session.asOfEt, true)}`
+      );
+    if (indexParts.length > 0) {
+      lines.push(`Major indexes: ${indexParts.join('; ')}`);
+    }
+  }
+
+  const totalSectors = sectorBreadth.advancing + sectorBreadth.declining + sectorBreadth.unchanged;
+  if (totalSectors > 0) {
+    const breadthSummary = `Sector breadth: ${sectorBreadth.advancing} advancing, ${sectorBreadth.declining} declining, ${sectorBreadth.unchanged} unchanged (of ${totalSectors}).`;
+    lines.push(breadthSummary);
+  }
+
+  const availableSectors = sectors
+    .filter((s) => s.available && typeof s.changePercent === 'number' && Number.isFinite(s.changePercent))
+    .sort((a, b) => (a.changePercent ?? 0) - (b.changePercent ?? 0));
+  if (availableSectors.length > 0) {
+    const sectorParts = availableSectors.map(
+      (s) =>
+        `${s.label} (${s.symbol}): ${formatSignedPct(s.changePercent as number)}${formatTimestampNote(s.quoteTimeEt, session.asOfEt, true)}`
+    );
+    lines.push(`Sectors: ${sectorParts.join('; ')}`);
+  }
+
+  const indicatorParts: string[] = [];
+  for (const ind of indicators) {
+    if (!ind.available || ind.value === null || !Number.isFinite(ind.value)) continue;
+    const ts = formatTimestampNote(ind.quoteTimeEt, session.asOfEt, ind.sessionAligned);
+    if (ind.kind === 'vix') {
+      const pctPart =
+        ind.changePercent !== null && Number.isFinite(ind.changePercent)
+          ? ` (${formatSignedPct(ind.changePercent)})`
+          : '';
+      indicatorParts.push(`${ind.label}: ${ind.value.toFixed(2)}${pctPart}${ts}`);
+    } else if (ind.kind === 'yield') {
+      const bpsPart =
+        ind.changeBps !== null && Number.isFinite(ind.changeBps)
+          ? ` (${ind.changeBps > 0 ? '+' : ''}${ind.changeBps.toFixed(1)} bps)`
+          : ind.change !== null && Number.isFinite(ind.change)
+            ? ` (${ind.change > 0 ? '+' : ''}${ind.change.toFixed(3)} pts)`
+            : '';
+      indicatorParts.push(`${ind.label}: ${ind.value.toFixed(2)}%${bpsPart}${ts}`);
+    } else {
+      const pctPart =
+        ind.changePercent !== null && Number.isFinite(ind.changePercent)
+          ? ` (${formatSignedPct(ind.changePercent)})`
+          : '';
+      indicatorParts.push(`${ind.label}: ${ind.value.toFixed(2)}${pctPart}${ts}`);
+    }
+  }
+  if (indicatorParts.length > 0) {
+    lines.push(`Indicators: ${indicatorParts.join('; ')}`);
+  }
+
+  return lines.join('\n');
+}
+
+const MARKET_RELEVANT_HEADLINE_RE =
+  /\b(?:fed|federal\s+reserve|fomc|powell|rate\s+hike|rate\s+cut|interest\s+rate|monetary\s+policy|hawkish|dovish|treasury|yield|bond|cpi|pce|ppi|inflation|jobs?\s+report|payroll|unemployment|gdp|retail\s+sales|ism|pmi|economy|economic|recession|s&p\s*500|nasdaq|dow\s+jones|russell\s*2000|stock\s+market|wall\s+street|stocks?|equities|shares?|sell-?off|rally|closes?\s+(?:lower|higher|down|up)|opens?\s+(?:lower|higher|down|up)|falls?|drops?|slides?|surges?|tumbles?|vix|volatility|oil|crude|opec|gold|dollar|tariff|sanction|earnings|guidance|revenue|profit|sector|semiconductor|tech\s+stocks?|bank\s+stocks?|etf|market\s+crash|correction|bear\s+market|bull\s+market)\b/i;
+
+export function filterRelevantMarketHeadlines<T extends { title: string }>(
+  headlines: T[]
+): T[] {
+  if (!headlines || headlines.length === 0) return [];
+  const relevant = headlines.filter((h) => h?.title && MARKET_RELEVANT_HEADLINE_RE.test(h.title));
+  return relevant.length > 0 ? relevant : headlines;
+}
+
+export function buildMarketCausalPrompt(params: {
+  command: string;
+  snapshot: MarketSessionSnapshot;
+  premiseNote?: string | null;
+  headlineLines?: string;
+}): string {
+  const marketContext = buildMarketCausalContext(params.snapshot);
+  return [
+    `Answer "${params.command}" in 2–4 substantive sentences using ONLY the market data and numbered headlines below.`,
+    params.premiseNote ? `Premise check: ${params.premiseNote}` : '',
+    `Describe actual market behavior and highlight the most important supporting market evidence (breadth, sectors, volatility, yields, commodities/FX as relevant). Mention a specific catalyst only when supported by a credible headline with a verified URL; otherwise simply omit catalyst discussion.`,
+    `Do NOT claim technical indicators (such as a death cross) caused the move, do NOT summarize unrelated headlines, do NOT narrate your research process, and do NOT repeat the S&P 500 price/percent line or reproduce MARKET SESSION tables.`,
+    `When referencing a supplied article as evidence, reproduce its EXACT published title verbatim without any publisher prefix and link it using markdown ([Exact Article Title](URL)). Example: "as reported in [US closes lower as Fed favors more rate hikes](URL)." Never paraphrase titles or write "the headline that..." followed by a summary. Never write numbered citations like [1], [headline 1], or [source 3].`,
+    `Market snapshot:\n${marketContext}`,
+    params.headlineLines ? `Headlines:\n${params.headlineLines}` : `Headlines: none retrieved.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}

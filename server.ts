@@ -87,6 +87,9 @@ import {
 import {
   getMarketSessionSnapshot,
   buildDeterministicMarketSummary,
+  buildMarketCausalPrompt,
+  filterRelevantMarketHeadlines,
+  MARKET_CAUSAL_SYSTEM_INSTRUCTION,
   type RawYahooQuote,
 } from "./src/server/marketSessionSnapshot";
 import {
@@ -2237,20 +2240,16 @@ app.post("/api/terminal/analyze", async (req, res) => {
         focus: marketSessionIntent.focus,
         isCausal: false,
       });
-      const numberedHeadlines = newsResult.items.slice(0, 8);
+      const numberedHeadlines = filterRelevantMarketHeadlines(newsResult.items).slice(0, 8);
       const headlineLines = numberedHeadlines
-        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}`)
+        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}${h.url ? ` (${h.url})` : ""}`)
         .join("\n");
-      const marketPrompt = [
-        `Answer "${cmdStr}" concisely (2-3 sentences) using ONLY the data and numbered headlines below.`,
-        premiseNote ? `Premise check: ${premiseNote}` : "",
-        `Do NOT repeat the S&P 500 price or percent change line—that is already shown in the MARKET SESSION block below.`,
-        `Cite every cause with its [n] marker. If no headline explains the drop, state that plainly and briefly summarize what the top market headlines do report.`,
-        `Market data:\n${dataSummary}`,
-        headlineLines ? `Headlines:\n${headlineLines}` : `Headlines: none retrieved.`,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      const marketPrompt = buildMarketCausalPrompt({
+        command: cmdStr,
+        snapshot: snapshotResult.snapshot,
+        premiseNote,
+        headlineLines,
+      });
 
       let writtenAnswer: string | null = null;
       let usedProvider = "fallback";
@@ -2259,8 +2258,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
         const localSources = numberedHeadlines
           .filter((h) => h.url)
           .map((h) => ({ title: h.title, publisher: h.publisher, domain: h.publisher, url: h.url }));
-        const marketSystem =
-          "Be concise, factual, and strictly grounded. Attribute every stated cause to a numbered [n] headline. If no headline explains the move, say so plainly.";
+        const marketSystem = MARKET_CAUSAL_SYSTEM_INSTRUCTION;
         const marketChain = await runQiProviderChain({
           providers: {
             gemini: createGeminiProvider(ai),
@@ -2464,7 +2462,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
 
       const numberedHeadlines = tickerNews.items.slice(0, 8);
       const headlineLines = numberedHeadlines
-        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}`)
+        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}${h.url ? ` (${h.url})` : ""}`)
         .join("\n");
 
       const premiseNote = detectMarketPremiseCorrection(cmdStr, stockPct);

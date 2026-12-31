@@ -11,7 +11,12 @@ import {
   filterInvalidCitations,
   runQiProviderChain,
 } from '../src/server/qiProviders';
-import { MessageView, QIMessage } from '../src/components/MessageView';
+import {
+  MessageView,
+  QIMessage,
+  stripInlineCitations,
+  linkReferencedArticleTitles,
+} from '../src/components/MessageView';
 import { isStatusQuery } from '../src/utils/qiQueryClassifier';
 
 test('LOCAL_SYSTEM_INSTRUCTION includes no-web-access, no-sources-list, and 2% inflation goal rules', () => {
@@ -45,6 +50,134 @@ test('sanitizeLocalOutput strips closed, multiple, unclosed <think> blocks, and 
 test('filterInvalidCitations keeps valid [n] and strips out-of-range markers', () => {
   assert.equal(filterInvalidCitations('Fact [1] and [2] and [5].', 2), 'Fact [1] and [2] and .');
   assert.equal(filterInvalidCitations('Fact [1] with no sources.', 0), 'Fact  with no sources.');
+});
+
+test('stripInlineCitations removes bracketed numeric markers like [4], [1], and 【4】', () => {
+  assert.equal(
+    stripInlineCitations('The market fell [4]. Rising volatility weighed on sentiment [1][2].'),
+    'The market fell. Rising volatility weighed on sentiment.'
+  );
+  assert.equal(
+    stripInlineCitations('The Fed minutes turned hawkish【4】. VIX rose to 18.10【4】.'),
+    'The Fed minutes turned hawkish. VIX rose to 18.10.'
+  );
+  assert.equal(
+    stripInlineCitations(
+      'Broad selling hit 10 of 11 sectors [market snapshot]. Yields jumped 14.4 bps [Source: Reuters]. Tech fell 1.69% [Yahoo Finance] and volatility climbed [Bloomberg].'
+    ),
+    'Broad selling hit 10 of 11 sectors. Yields jumped 14.4 bps. Tech fell 1.69% and volatility climbed.'
+  );
+  assert.equal(
+    stripInlineCitations(
+      'NVDA rose 3.2% (Source: CNBC) on strong guidance (via Reuters) with revenue up 12% (Yahoo Finance).'
+    ),
+    'NVDA rose 3.2% on strong guidance with revenue up 12%.'
+  );
+  // Preserves legitimate financial data, tickers, dates, percentages, and prose
+  assert.equal(
+    stripInlineCitations('AAPL [Q1 2026] returned +4.2% (range -1.5% to +6.0%) with P/E at 28.4x.'),
+    'AAPL [Q1 2026] returned +4.2% (range -1.5% to +6.0%) with P/E at 28.4x.'
+  );
+  // Removes [headline 1] and [source 3] while preserving markdown article-title hyperlinks
+  assert.equal(
+    stripInlineCitations(
+      'As reported in [US closes lower as Fed favors more rate hikes](https://example.com/fed) [headline 1][source 3], yields jumped.'
+    ),
+    'As reported in [US closes lower as Fed favors more rate hikes](https://example.com/fed), yields jumped.'
+  );
+});
+
+test('linkReferencedArticleTitles deterministically links matching plain-text titles to exact URLs', () => {
+  const links = [
+    {
+      title: 'Reuters: US closes lower as Fed favors more rate hikes',
+      url: 'https://www.reuters.com/markets/us-closes-lower-fed',
+    },
+    {
+      title: 'Reuters: Treasury yields climb to multi-year highs',
+      url: 'https://www.reuters.com/markets/yields',
+    },
+    {
+      title: 'CNBC: Unreferenced corporate earnings roundup',
+      url: 'https://www.cnbc.com/earnings',
+    },
+    {
+      title: 'Yahoo: Ambiguous headline title for testing',
+      url: 'https://example.com/a',
+    },
+    {
+      title: 'Bloomberg: Ambiguous headline title for testing',
+      url: 'https://example.com/b',
+    },
+    {
+      title: 'Biztoc.com: Aggregator link that redirects to homepage',
+      url: 'https://biztoc.com/x/5eb531cb94576023',
+    },
+  ];
+
+  // Single match with quotes around title
+  assert.equal(
+    linkReferencedArticleTitles(
+      "The strongest credible catalyst is the Fed's stance on further rate hikes, as reported in 'US closes lower as Fed favors more rate hikes.'",
+      links
+    ),
+    "The strongest credible catalyst is the Fed's stance on further rate hikes, as reported in '[US closes lower as Fed favors more rate hikes](https://www.reuters.com/markets/us-closes-lower-fed).'"
+  );
+
+  // Multiple independent matches, skips unreferenced, ambiguous, and unusable aggregator URLs
+  assert.equal(
+    linkReferencedArticleTitles(
+      'Fed moves cited in US closes lower as Fed favors more rate hikes while Treasury yields climb to multi-year highs. Ambiguous headline title for testing stays plain. Aggregator link that redirects to homepage stays plain.',
+      links
+    ),
+    'Fed moves cited in [US closes lower as Fed favors more rate hikes](https://www.reuters.com/markets/us-closes-lower-fed) while [Treasury yields climb to multi-year highs](https://www.reuters.com/markets/yields). Ambiguous headline title for testing stays plain. Aggregator link that redirects to homepage stays plain.'
+  );
+
+  // Does not double-link already-linked markdown titles
+  const alreadyLinked =
+    'Reported in [US closes lower as Fed favors more rate hikes](https://www.reuters.com/markets/us-closes-lower-fed).';
+  assert.equal(linkReferencedArticleTitles(alreadyLinked, links), alreadyLinked);
+
+  // Unwraps malformed nested markdown links to a single clean link
+  assert.equal(
+    linkReferencedArticleTitles(
+      'Reported in [US closes lower as Fed favors more rate hikes]([https://www.reuters.com/markets/us-closes-lower-fed](https://www.reuters.com/markets/us-closes-lower-fed)).',
+      links
+    ),
+    'Reported in [US closes lower as Fed favors more rate hikes](https://www.reuters.com/markets/us-closes-lower-fed).'
+  );
+});
+
+test('MessageView renders market_session narrative with clickable article link and no raw inline citations', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      question: 'why was the market down today?',
+      answer: {
+        id: 'ms-1',
+        text: '',
+        format: 'markdown',
+        links: [
+          {
+            title: 'Reuters: US closes lower as Fed favors more rate hikes',
+            url: 'https://www.reuters.com/markets/us-closes-lower-fed',
+          },
+        ],
+        payload: {
+          kind: 'market_session',
+          narrative:
+            'The strongest credible catalyst is “US closes lower as Fed favors more rate hikes” [1].',
+          session: { state: 'CLOSED', sessionDate: '2026-12-31', asOfEt: '16:00 ET', label: 'CLOSED' },
+          indexes: [],
+          sectors: [],
+          indicators: [],
+          sectorBreadth: { advancing: 0, declining: 0, unchanged: 0, best: null, worst: null },
+        } as any,
+      } as any,
+    })
+  );
+  assert.match(html, /href="https:\/\/www\.reuters\.com\/markets\/us-closes-lower-fed"/);
+  assert.match(html, />US closes lower as Fed favors more rate hikes</);
+  assert.equal(html.includes('[1]'), false);
 });
 
 test('GeminiQuotaBreaker opens on 429 per model, honors retryAfter, and enforces daily budget per model', () => {
