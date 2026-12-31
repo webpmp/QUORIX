@@ -19,6 +19,7 @@ interface QiMarketSessionBlockProps {
   payload: QiMarketSessionPayload;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  onOpenCommand?: (cmd: string) => void;
 }
 
 const SHORT_DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
@@ -43,6 +44,7 @@ export const QiMarketSessionBlock: React.FC<QiMarketSessionBlockProps> = ({
   payload,
   onRefresh,
   isRefreshing = false,
+  onOpenCommand,
 }) => {
   if (payload.error || !payload.snapshot) {
     return (
@@ -176,7 +178,20 @@ export const QiMarketSessionBlock: React.FC<QiMarketSessionBlockProps> = ({
                     }`}
                   >
                     <td className="px-2.5 py-1.5 font-medium text-zinc-100">{sec.label}</td>
-                    <td className="px-2.5 py-1.5 font-mono text-zinc-400">{sec.symbol}</td>
+                    <td className="px-2.5 py-1.5 font-mono text-zinc-400">
+                      {onOpenCommand ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCommand(`GP ${sec.symbol}`)}
+                          title={`Open ${sec.symbol} in GP`}
+                          className="text-[#3498db] hover:text-[#63b3ed] hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#3498db] rounded-xs"
+                        >
+                          {sec.symbol}
+                        </button>
+                      ) : (
+                        sec.symbol
+                      )}
+                    </td>
                     <td className="px-2.5 py-1.5 text-right font-mono text-zinc-200">
                       {sec.available && sec.price !== null ? sec.price.toFixed(2) : 'N/A'}
                     </td>

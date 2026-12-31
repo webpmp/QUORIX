@@ -396,6 +396,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiMarketSessionBlock
                 payload={answer.payload as QiMarketSessionPayload}
                 onRefresh={onRefreshMarketSession}
+                onOpenCommand={onOpenCommand}
               />
               <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
