@@ -3,6 +3,7 @@ import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
 import ExpandableChartCard from './ExpandableChartCard';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalSelect from './TerminalSelect';
+import StickyScreenHeader from './StickyScreenHeader';
 import OptionsStrategyCalcTab from './OptionsStrategyCalcTab';
 import { formatUpdatedStamp } from '../utils/qiNewsUtils';
 import { formatHiloSessionDate } from '../utils/hiloTakeaway';
@@ -833,52 +834,157 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   return (
     <div className="h-full overflow-y-auto bg-black text-zinc-200 font-mono p-3 space-y-3 text-xs">
-      {/* Header */}
-      {headerBlock}
+      <StickyScreenHeader className="space-y-2.5">
+        {/* Header */}
+        {headerBlock}
 
-      {/* View Switcher: Chain vs Strategy Calc */}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setOptionsViewTab('CHAIN')}
-          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
-            optionsViewTab === 'CHAIN'
-              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
-              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
-          }`}
-        >
-          Chain
-        </button>
-        <button
-          type="button"
-          onClick={() => setOptionsViewTab('STRATEGY_CALC')}
-          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
-            optionsViewTab === 'STRATEGY_CALC'
-              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
-              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
-          }`}
-        >
-          Strategy Calc
-        </button>
-        {optionsViewTab === 'STRATEGY_CALC' && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expiry</span>
-            <TerminalSelect
-              id="strategy-calc-expiry-select"
-              sizeVariant="sm"
-              value={selectedExpiry ?? ''}
-              onChange={(e) => setSelectedExpiry(e.target.value)}
-              aria-label="Select strategy expiration date"
-            >
-              {data.expirations.map((e) => (
-                <option key={e.expiration_date} value={e.expiration_date}>
-                  {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
-                </option>
-              ))}
-            </TerminalSelect>
+        {/* View Switcher: Chain vs Strategy Calc */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOptionsViewTab('CHAIN')}
+            className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+              optionsViewTab === 'CHAIN'
+                ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+                : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+            }`}
+          >
+            Chain
+          </button>
+          <button
+            type="button"
+            onClick={() => setOptionsViewTab('STRATEGY_CALC')}
+            className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+              optionsViewTab === 'STRATEGY_CALC'
+                ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+                : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+            }`}
+          >
+            Strategy Calc
+          </button>
+          {optionsViewTab === 'STRATEGY_CALC' && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-xs text-zinc-400 uppercase tracking-wider">Expiry</span>
+              <TerminalSelect
+                id="strategy-calc-expiry-select"
+                sizeVariant="sm"
+                value={selectedExpiry ?? ''}
+                onChange={(e) => setSelectedExpiry(e.target.value)}
+                aria-label="Select strategy expiration date"
+              >
+                {data.expirations.map((e) => (
+                  <option key={e.expiration_date} value={e.expiration_date}>
+                    {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                  </option>
+                ))}
+              </TerminalSelect>
+            </div>
+          )}
+        </div>
+
+        {optionsViewTab === 'CHAIN' && (
+          /* Compact single-row subheader: Expiry left; metrics right */
+          <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="options-expiry-select" className="text-xs text-zinc-400 uppercase tracking-wider">
+                Expiry
+              </label>
+              <TerminalSelect
+                id="options-expiry-select"
+                sizeVariant="sm"
+                value={selectedExpiry ?? ''}
+                onChange={(e) => setSelectedExpiry(e.target.value)}
+                aria-label="Select option expiration date"
+              >
+                {data.expirations.map((e) => (
+                  <option key={e.expiration_date} value={e.expiration_date}>
+                    {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                  </option>
+                ))}
+              </TerminalSelect>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">Expected Move</span>
+                <span className="font-bold text-[#ff9900] tabular-nums">
+                  {em?.value !== null && em?.value !== undefined
+                    ? `±$${formatDash(em.value, 2)} (${formatDash(em.percent_of_spot, 2)}%)`
+                    : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="Expected Move info"
+                  title="EXPECTED MOVE (EST.)"
+                  content={
+                    <div className="space-y-1">
+                      <p>Estimates the price movement implied by the options market through the selected expiration.</p>
+                      <p>Calculated as <span className="text-zinc-100 font-bold">ATM call midpoint + ATM put midpoint</span>.</p>
+                      <p>Shown in dollars (±$) and as a percentage of spot (%). This is an estimate, not a prediction or guaranteed trading range.</p>
+                      {em?.value === null && (
+                        <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
+                      )}
+                    </div>
+                  }
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C Volume</span>
+                <span className="font-bold text-zinc-100 tabular-nums">
+                  {pcv?.value !== null && pcv?.value !== undefined ? formatDash(pcv.value, 2) : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="P/C Volume info"
+                  title={isLowDataRatio(pcv) ? 'P/C VOLUME RATIO (LOW DATA)' : 'P/C VOLUME RATIO'}
+                  content={
+                    pcv ? (
+                      <div className="space-y-1">
+                        <p>Compares today’s non-stale <span className="text-zinc-100 font-bold">put volume ÷ call volume</span>.</p>
+                        <p>Below <span className="text-zinc-100 font-bold">1.00</span> means more call volume; above <span className="text-zinc-100 font-bold">1.00</span> means more put volume.</p>
+                        <p>Included: <span className="text-zinc-100 font-bold">{pcv.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pcv.excluded_contracts}</span></p>
+                        {isLowDataRatio(pcv) && (
+                          <p className="text-amber-400">Low data: fewer than half of contracts are included ({pcv.included_contracts} of {pcv.included_contracts + pcv.excluded_contracts}; remaining excluded as stale or missing).</p>
+                        )}
+                        {pcv.value === null && (
+                          <p className="text-amber-400">Shown as — because there is no non-stale call volume reported today.</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>No volume ratio data available.</p>
+                    )
+                  }
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C OI</span>
+                <span className="font-bold text-zinc-100 tabular-nums">
+                  {pco?.value !== null && pco?.value !== undefined ? formatDash(pco.value, 2) : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="P/C OI info"
+                  title="P/C OPEN INTEREST RATIO"
+                  content={
+                    pco ? (
+                      <div className="space-y-1">
+                        <p><span className="text-zinc-100 font-bold">OI (Open Interest)</span> is the number of outstanding option contracts that have not been closed or exercised.</p>
+                        <p>Compares <span className="text-zinc-100 font-bold">put OI ÷ call OI</span>. Below <span className="text-zinc-100 font-bold">1.00</span> means more open calls; above <span className="text-zinc-100 font-bold">1.00</span> means more open puts.</p>
+                        <p>Unlike trading volume, OI reflects accumulated open positions rather than today’s trading activity.</p>
+                        <p>Included: <span className="text-zinc-100 font-bold">{pco.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pco.excluded_contracts}</span></p>
+                        {pco.value === null && (
+                          <p className="text-amber-400">Shown as — because there is no valid call open interest reported.</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>No OI ratio data available.</p>
+                    )
+                  }
+                />
+              </div>
+            </div>
           </div>
         )}
-      </div>
+      </StickyScreenHeader>
 
       {optionsViewTab === 'STRATEGY_CALC' ? (
         <OptionsStrategyCalcTab
@@ -888,107 +994,6 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
         />
       ) : (
       <>
-
-      {/* Compact single-row subheader: Expiry left; metrics right */}
-      <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor="options-expiry-select" className="text-xs text-zinc-400 uppercase tracking-wider">
-            Expiry
-          </label>
-          <TerminalSelect
-            id="options-expiry-select"
-            sizeVariant="sm"
-            value={selectedExpiry ?? ''}
-            onChange={(e) => setSelectedExpiry(e.target.value)}
-            aria-label="Select option expiration date"
-          >
-            {data.expirations.map((e) => (
-              <option key={e.expiration_date} value={e.expiration_date}>
-                {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
-              </option>
-            ))}
-          </TerminalSelect>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expected Move</span>
-            <span className="font-bold text-[#ff9900] tabular-nums">
-              {em?.value !== null && em?.value !== undefined
-                ? `±$${formatDash(em.value, 2)} (${formatDash(em.percent_of_spot, 2)}%)`
-                : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="Expected Move info"
-              title="EXPECTED MOVE (EST.)"
-              content={
-                <div className="space-y-1">
-                  <p>Estimates the price movement implied by the options market through the selected expiration.</p>
-                  <p>Calculated as <span className="text-zinc-100 font-bold">ATM call midpoint + ATM put midpoint</span>.</p>
-                  <p>Shown in dollars (±$) and as a percentage of spot (%). This is an estimate, not a prediction or guaranteed trading range.</p>
-                  {em?.value === null && (
-                    <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
-                  )}
-                </div>
-              }
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C Volume</span>
-            <span className="font-bold text-zinc-100 tabular-nums">
-              {pcv?.value !== null && pcv?.value !== undefined ? formatDash(pcv.value, 2) : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="P/C Volume info"
-              title={isLowDataRatio(pcv) ? 'P/C VOLUME RATIO (LOW DATA)' : 'P/C VOLUME RATIO'}
-              content={
-                pcv ? (
-                  <div className="space-y-1">
-                    <p>Compares today’s non-stale <span className="text-zinc-100 font-bold">put volume ÷ call volume</span>.</p>
-                    <p>Below <span className="text-zinc-100 font-bold">1.00</span> means more call volume; above <span className="text-zinc-100 font-bold">1.00</span> means more put volume.</p>
-                    <p>Included: <span className="text-zinc-100 font-bold">{pcv.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pcv.excluded_contracts}</span></p>
-                    {isLowDataRatio(pcv) && (
-                      <p className="text-amber-400">Low data: fewer than half of contracts are included ({pcv.included_contracts} of {pcv.included_contracts + pcv.excluded_contracts}; remaining excluded as stale or missing).</p>
-                    )}
-                    {pcv.value === null && (
-                      <p className="text-amber-400">Shown as — because there is no non-stale call volume reported today.</p>
-                    )}
-                  </div>
-                ) : (
-                  <p>No volume ratio data available.</p>
-                )
-              }
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C OI</span>
-            <span className="font-bold text-zinc-100 tabular-nums">
-              {pco?.value !== null && pco?.value !== undefined ? formatDash(pco.value, 2) : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="P/C OI info"
-              title="P/C OPEN INTEREST RATIO"
-              content={
-                pco ? (
-                  <div className="space-y-1">
-                    <p><span className="text-zinc-100 font-bold">OI (Open Interest)</span> is the number of outstanding option contracts that have not been closed or exercised.</p>
-                    <p>Compares <span className="text-zinc-100 font-bold">put OI ÷ call OI</span>. Below <span className="text-zinc-100 font-bold">1.00</span> means more open calls; above <span className="text-zinc-100 font-bold">1.00</span> means more open puts.</p>
-                    <p>Unlike trading volume, OI reflects accumulated open positions rather than today’s trading activity.</p>
-                    <p>Included: <span className="text-zinc-100 font-bold">{pco.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pco.excluded_contracts}</span></p>
-                    {pco.value === null && (
-                      <p className="text-amber-400">Shown as — because there is no valid call open interest reported.</p>
-                    )}
-                  </div>
-                ) : (
-                  <p>No OI ratio data available.</p>
-                )
-              }
-            />
-          </div>
-        </div>
-      </div>
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
