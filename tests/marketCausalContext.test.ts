@@ -14,9 +14,13 @@ function makeSnapshot(): MarketSessionSnapshot {
     session: {
       state: 'CLOSED',
       sessionDate: '2026-12-31',
+      isComplete: true,
+      asOf: '2026-12-31T21:00:00.000Z',
       asOfEt: '16:00 ET',
-      label: 'CLOSED',
-    } as MarketSessionSnapshot['session'],
+      timezone: 'America/New_York',
+      delayNote: 'data may be delayed',
+      earlyClose: false,
+    },
     indexes: [
       {
         symbol: '^GSPC',
