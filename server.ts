@@ -6271,20 +6271,38 @@ function isStockOrMarketRelated(title: string, content: string): boolean {
   return hasBusinessKeyword;
 }
 
+const NEWS_ENTITY_MAP: Record<string, string> = {
+  "&amp;": "&",
+  "&apos;": "'",
+  "&quot;": '"',
+  "&lt;": "<",
+  "&gt;": ">",
+  "&nbsp;": " ",
+};
+
 function decodeNewsText(raw: string): string {
   if (!raw) return "";
   let text = raw
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/<[^>]+>/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&apos;/g, "'")
-    .replace(/&#0*39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(parseInt(num, 10)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    .replace(
+      /&(?:amp|apos|quot|lt|gt|nbsp);|&#(\d+);|&#x([0-9a-f]+);/gi,
+      (match, num, hex) => {
+        if (num !== undefined) {
+          const code = parseInt(num, 10);
+          return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+            ? String.fromCodePoint(code)
+            : match;
+        }
+        if (hex !== undefined) {
+          const code = parseInt(hex, 16);
+          return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+            ? String.fromCodePoint(code)
+            : match;
+        }
+        return NEWS_ENTITY_MAP[match.toLowerCase()] ?? match;
+      }
+    );
   // Fix merged Yahoo RSS section labels like "Key TakeawaysApple is..."
   text = text.replace(/\bKey Takeaways(?=[A-Z])/g, "Key Takeaways: ");
   return text.replace(/\s+/g, " ").trim();

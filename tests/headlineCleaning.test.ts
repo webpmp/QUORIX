@@ -67,5 +67,13 @@ test('cleanHeadline: Handles composite source names like Zacks / Yahoo Finance',
 
 test('decodeHtmlEntities: Decodes common entities, numeric and hex entities', () => {
   assert.equal(decodeHtmlEntities('&amp; &quot; &#39; &#039; &apos; &lt; &gt; &nbsp; &#65; &#x42;'), '& " \' \' \' < >   A B');
+  assert.equal(decodeHtmlEntities('&mdash; &ndash;'), '— –');
   assert.equal(decodeHtmlEntities(''), '');
+});
+
+test('decodeHtmlEntities: Does not double-unescape nested entities and handles invalid code points safely', () => {
+  assert.equal(decodeHtmlEntities('&amp;lt;script&amp;gt;'), '&lt;script&gt;');
+  assert.equal(decodeHtmlEntities('&amp;quot;hello&amp;quot;'), '&quot;hello&quot;');
+  assert.equal(decodeHtmlEntities('&amp;amp;'), '&amp;');
+  assert.equal(decodeHtmlEntities('&#999999999; &#x99999999;'), '&#999999999; &#x99999999;');
 });
