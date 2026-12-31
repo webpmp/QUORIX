@@ -186,7 +186,7 @@ export async function resolveEtfUnderlying(
     etfUnderlyingCache.set(normSymbol, { timestamp: now, data: result });
     return result;
   } catch (err) {
-    console.warn(`[resolveEtfUnderlying] Failed to resolve ETF underlying for ${normSymbol}:`, err);
+    console.warn('[resolveEtfUnderlying] Failed to resolve ETF underlying:', normSymbol, err);
     return {
       isEtf: false,
       etfSymbol: normSymbol,
