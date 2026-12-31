@@ -3051,7 +3051,9 @@ app.post("/api/terminal/analyze", async (req, res) => {
         if (askCtx.promptBlock) {
           const asOfDate = new Date().toLocaleDateString("en-CA");
           const analystRules = dataPlan.includes("analyst")
-            ? `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+            ? cmdTickers.length === 1
+              ? `\n\nANALYST ANSWER RULES:\n- The ANR visual cards above your response already display the consensus rating (BUY/HOLD/SELL), mean rating score, analyst count, and rating distribution.\n- Do NOT repeat the consensus rating, mean score, analyst count, or rating breakdown in your prose.\n- Do NOT include standalone "Consensus Rating" or "Analyst Breakdown" sections, and omit any duplicate "Consensus Rating" entry from "Analyst Consensus".\n- DO preserve the Mean Price Target and any associated upside/downside calculation, plus Key Financial Highlights, TTM Snapshot, Market Metrics, and company commentary.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+              : `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
             : "";
           const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}${analystRules}`;
           localPrompt += dataSection;
@@ -3270,6 +3272,28 @@ app.post("/api/terminal/analyze", async (req, res) => {
       }
     }
 
+    let inlineAnalyst: { type: "analyst"; items: NonNullable<ReturnType<typeof buildQiAnalystBlockItem>>[] } | undefined;
+    if (dataPlan.includes("analyst") && cmdTickers.length === 1) {
+      try {
+        const sym = cmdTickers[0].toUpperCase();
+        const [summary, chart] = await Promise.all([
+          fetchYahooQuoteSummary(sym),
+          fetchYahooChartSnapshot(sym),
+        ]);
+        const analystItem = buildQiAnalystBlockItem({
+          ticker: sym,
+          summary,
+          chart,
+          isBuyAdviceQuery: BUY_ADVICE_QUERY_RE.test(cmdStr),
+        });
+        if (analystItem) {
+          inlineAnalyst = { type: "analyst", items: [analystItem] };
+        }
+      } catch {
+        // Leave inlineAnalyst undefined if Yahoo data is unavailable
+      }
+    }
+
     const tier = dataPlan.length > 0 ? (chainRes.providerId === "gemini" ? 1 : 2) : 3;
     console.log(
       `[QI ANALYZE] route=ai plan=${dataPlan.join(",") || "none"} provider=${chainRes.providerId} model=${chainRes.modelId || "unknown"} tier=${tier} fallbacks=${limitReached ? "gemini-limit" : "none"} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
@@ -3280,6 +3304,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
       format: "markdown",
       links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
       headlines: [],
+      ...(inlineAnalyst ? { analyst: inlineAnalyst } : {}),
       provider: chainRes.providerId,
       modelId: chainRes.modelId,
       dataProviders,

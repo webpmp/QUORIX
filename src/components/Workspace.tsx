@@ -2539,6 +2539,7 @@ export default function Workspace({
           format: data.format === 'markdown' ? 'markdown' : 'plain',
           links: data.links,
           payload: data.payload,
+          analyst: data.analyst,
           provider: data.provider,
           modelId: data.modelId,
           dataProviders: data.dataProviders,
@@ -5336,6 +5337,7 @@ export default function Workspace({
                 format?: 'markdown' | 'plain';
                 links?: any[];
                 payload?: any;
+                analyst?: any;
                 provider?: 'gemini' | 'local' | 'fallback';
                 modelId?: string;
                 dataProviders?: string[];
@@ -5396,6 +5398,7 @@ export default function Workspace({
               format: entry.message.format,
               links: entry.message.links,
               payload: entry.message.payload,
+              analyst: entry.message.analyst,
               provider: entry.message.provider,
               modelId: entry.message.modelId,
               dataProviders: entry.message.dataProviders,
@@ -5474,6 +5477,7 @@ export default function Workspace({
             format: entry.answer.format,
             links: entry.answer.links,
             payload: entry.answer.payload,
+            analyst: entry.answer.analyst,
             provider: entry.answer.provider,
             modelId: entry.answer.modelId,
             dataProviders: entry.answer.dataProviders,

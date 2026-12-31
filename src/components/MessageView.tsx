@@ -26,6 +26,7 @@ export interface QIMessage {
   format?: 'markdown' | 'plain';
   links?: QILink[];
   payload?: unknown;
+  analyst?: QiAnalystPayload;
   provider?: 'gemini' | 'local' | 'fallback';
   modelId?: string;
   dataProviders?: string[];
@@ -531,6 +532,14 @@ export const MessageView: React.FC<MessageViewProps> = ({
             </>
           ) : (
             <>
+              {answer.analyst && answer.analyst.items?.length > 0 && (
+                <div className="mb-3">
+                  <QiAnalystBlock
+                    payload={answer.analyst}
+                    onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                  />
+                </div>
+              )}
               {answer.format === 'markdown' ? (
                 <div
                   onClick={(e) => {
