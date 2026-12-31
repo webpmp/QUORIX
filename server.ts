@@ -59,6 +59,7 @@ import { buildAskFinancialContext, buildHiloDeterministicAnswer } from "./src/se
 import { qiStatusTracker } from "./src/server/qiStatusTracker";
 import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
+import { parseAndValidateUrlSyntax, safeFetchExternalHtml } from "./src/server/safeExternalFetch";
 
 const qiQuotaBreaker = new GeminiQuotaBreaker(
   60 * 60 * 1000,
@@ -6482,32 +6483,6 @@ app.get("/api/news/etf-signals", async (req, res) => {
 const newsDescriptionCache = new Map<string, { description: string; expiresAt: number }>();
 const NEWS_ENRICH_TTL_MS = 30 * 60 * 1000;
 
-function isSafePublicHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      !host ||
-      host === 'localhost' ||
-      host === '0.0.0.0' ||
-      host === '::1' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      /^127\./.test(host) ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^169\.254\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function extractMetaDescriptionFromHtml(html: string): string {
   const ogMatch =
     html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']{15,800})["']/i) ||
@@ -6541,7 +6516,7 @@ app.post("/api/news/enrich-descriptions", async (req, res) => {
     const urls: string[] = Array.from(
       new Set<string>(
         rawUrls
-          .filter((u: unknown): u is string => typeof u === 'string' && isSafePublicHttpUrl(u))
+          .filter((u: unknown): u is string => typeof u === 'string' && parseAndValidateUrlSyntax(u) !== null)
           .slice(0, 20)
       )
     );
@@ -6560,34 +6535,30 @@ app.post("/api/news/enrich-descriptions", async (req, res) => {
 
     await Promise.all(
       toFetch.map(async (u) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4000);
         try {
-          const resp = await fetch(u, {
-            signal: controller.signal,
-            redirect: 'follow',
+          const resp = await safeFetchExternalHtml(u, {
+            timeoutMs: 4000,
+            maxRedirects: 5,
+            maxBytes: 150000,
             headers: {
               'User-Agent': 'Mozilla/5.0 (compatible; QUORIX/1.0)',
               Accept: 'text/html,application/xhtml+xml',
             },
           });
-          if (!resp.ok || !isSafePublicHttpUrl(resp.url || u)) {
+          if (!resp.ok) {
             newsDescriptionCache.set(u, { description: '', expiresAt: now + NEWS_ENRICH_TTL_MS });
             return;
           }
-          const ct = (resp.headers.get('content-type') || '').toLowerCase();
+          const ct = resp.contentType;
           if (!ct.includes('text/html') && !ct.includes('application/xhtml')) {
             newsDescriptionCache.set(u, { description: '', expiresAt: now + NEWS_ENRICH_TTL_MS });
             return;
           }
-          const text = (await resp.text()).slice(0, 150000);
-          const desc = extractMetaDescriptionFromHtml(text);
+          const desc = extractMetaDescriptionFromHtml(resp.body);
           newsDescriptionCache.set(u, { description: desc, expiresAt: now + NEWS_ENRICH_TTL_MS });
           if (desc) descriptions[u] = desc;
         } catch {
           newsDescriptionCache.set(u, { description: '', expiresAt: now + 5 * 60 * 1000 });
-        } finally {
-          clearTimeout(timer);
         }
       })
     );
