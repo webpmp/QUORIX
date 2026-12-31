@@ -178,8 +178,8 @@ function OiBarChart({
     }
   }
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? centers[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? centers[hoverIdx] : 0;
   const pcRatio = active && active.callOi !== null && active.callOi > 0 && active.putOi !== null
     ? active.putOi / active.callOi
     : null;
@@ -187,35 +187,27 @@ function OiBarChart({
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(centers, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(centers, mx));
+        }}
       >
         {yTicks.map((t) => {
           const y = baseY - t * plotH;
@@ -238,7 +230,7 @@ function OiBarChart({
             </text>
           </g>
         )}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         {data.map((d, i) => {
@@ -267,7 +259,7 @@ function OiBarChart({
           );
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -344,42 +336,34 @@ function IvSkewChart({
     }
   }
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? xs[hoverIdx] : 0;
   const distPct = active && spot !== null && spot > 0 ? ((active.strike - spot) / spot) * 100 : null;
 
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(xs, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(xs, mx));
+        }}
       >
         <defs>
           <clipPath id="options-iv-skew-clip">
@@ -406,7 +390,7 @@ function IvSkewChart({
             </text>
           </g>
         )}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         <g clipPath="url(#options-iv-skew-clip)">
@@ -432,7 +416,7 @@ function IvSkewChart({
           ) : null;
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -488,41 +472,33 @@ function IvTermChart({
   const maxLabels = Math.max(3, Math.floor(plotW / 110));
   const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? xs[hoverIdx] : 0;
 
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(xs, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(xs, mx));
+        }}
       >
         <defs>
           <clipPath id="options-iv-term-clip">
@@ -541,7 +517,7 @@ function IvTermChart({
             </g>
           );
         })}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         <g clipPath="url(#options-iv-term-clip)">
@@ -554,7 +530,7 @@ function IvTermChart({
               r={expanded && hoverIdx === i ? 5.5 : 3.5}
               fill={d.source === 'computed' ? '#ff9900' : '#38bdf8'}
             >
-              <title>{`${formatHiloSessionDate(d.expiration_date)} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}% [${d.source}]`}</title>
+              <title>{`${formatHiloSessionDate(d.expiration_date)} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}%${d.source === 'computed' ? ' [computed]' : ''}`}</title>
             </circle>
           ))}
         </g>
@@ -567,7 +543,7 @@ function IvTermChart({
           ) : null;
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -578,7 +554,9 @@ function IvTermChart({
           <div className="text-[#ff9900] font-bold mb-1">{formatHiloSessionDate(active.expiration_date)}</div>
           <div className="flex justify-between gap-4"><span className="text-zinc-400">DTE</span><span className="text-zinc-100">{active.dte}d</span></div>
           <div className="flex justify-between gap-4"><span className="text-zinc-400">ATM IV</span><span className="text-sky-400">{formatPctDash(active.atmIv, 1)}</span></div>
-          <div className="flex justify-between gap-4"><span className="text-zinc-400">Source</span><span className="text-zinc-200 capitalize">{active.source ?? '—'}</span></div>
+          {active.source === 'computed' && (
+            <div className="flex justify-between gap-4"><span className="text-zinc-400">Source</span><span className="text-[#ff9900]">Computed</span></div>
+          )}
         </div>
       )}
     </div>
@@ -763,21 +741,44 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
         </div>
       </div>
 
-      {/* Row A: spot price left; UPDATED <time> right */}
-      <div className="px-3 py-1.5 border-b border-[#1f2329] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-zinc-200 tabular-nums font-bold">
-          Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
-        </span>
+      {/* Single compact status row under ticker header */}
+      <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-400">
+          <span className="text-zinc-200 tabular-nums font-bold">
+            Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span>Options delayed 15 min</span>
+            <InfoTooltipIcon
+              label="Indicative options feed info"
+              title="Indicative & Delayed"
+              content={<p>Alpaca’s free indicative feed provides modified quotes and 15-minute delayed option trades. Spot is a real-time IEX trade.</p>}
+            />
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span>
+              OI{' '}
+              <span className="text-zinc-200">
+                {(() => {
+                  const full = formatHiloSessionDate(data?.open_interest_date);
+                  if (full === '—') return '—';
+                  const curYear = String(new Date().getFullYear());
+                  const parts = full.split('/');
+                  return parts.length === 3 && parts[2] === curYear ? `${parts[0]}/${parts[1]}` : full;
+                })()}
+              </span>
+            </span>
+            <InfoTooltipIcon
+              label="Open interest date info"
+              title="Open Interest Date"
+              content={<p>Open interest is published once per day by the OCC, typically one business day behind (T+1).</p>}
+            />
+          </span>
+        </div>
         <span className="text-zinc-400 text-xs uppercase tracking-wider">
           {data?.underlying_spot_as_of ? formatUpdatedStamp(data.underlying_spot_as_of) : 'UPDATED: —'}
-        </span>
-      </div>
-
-      {/* Row B: muted data status + OI date */}
-      <div className="px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-        <span>Indicative · delayed 15 min</span>
-        <span>
-          OI as of <span className="text-zinc-200">{formatHiloSessionDate(data?.open_interest_date)}</span>
         </span>
       </div>
     </div>
@@ -1053,10 +1054,12 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             }
             className={expandedChartId === 'options-chart-iv-term' ? '' : 'lg:col-span-2'}
             legend={
-              <div className="flex items-center gap-3 text-xs text-zinc-400">
-                <span><span className="text-sky-400">●</span> ATM IV (provider)</span>
-                <span><span className="text-[#ff9900]">●</span> ATM IV (computed)</span>
-              </div>
+              termSeries.some((d) => d.source === 'computed') ? (
+                <div className="flex items-center gap-3 text-xs text-zinc-400">
+                  <span><span className="text-sky-400">●</span> ATM IV</span>
+                  <span><span className="text-[#ff9900]">●</span> ATM IV (computed)</span>
+                </div>
+              ) : undefined
             }
           >
             <div className={expandedChartId === 'options-chart-iv-term' ? 'p-1' : 'p-3'}>
