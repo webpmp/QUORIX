@@ -895,15 +895,24 @@ export async function identifyAssetsFromMetadata(
     .slice(0, 10);
 }
 
+const XML_ENTITY_MAP: Record<string, string> = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&apos;': "'",
+};
+
 function decodeXmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
+  return text.replace(/&(?:amp|lt|gt|quot|apos);|&#(\d+);/gi, (match, code) => {
+    if (code !== undefined) {
+      const num = parseInt(code, 10);
+      return Number.isFinite(num) && num >= 0 && num <= 0x10ffff
+        ? String.fromCodePoint(num)
+        : match;
+    }
+    return XML_ENTITY_MAP[match.toLowerCase()] ?? match;
+  });
 }
 
 export async function fetchYouTubeTranscriptSegments(videoId: string): Promise<TranscriptSegment[]> {

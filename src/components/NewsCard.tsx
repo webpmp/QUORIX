@@ -14,32 +14,37 @@ export function formatDisplayTime(dateStr?: string): string {
   }
 }
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&amp;': '&',
+  '&quot;': '"',
+  '&apos;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+  '&nbsp;': ' ',
+  '&mdash;': '—',
+  '&ndash;': '–',
+};
+
 export function decodeHtmlEntities(text: string): string {
   if (!text) return '';
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0*39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&mdash;/g, '—')
-    .replace(/&ndash;/g, '–')
-    .replace(/&#(\d+);/g, (_, dec) => {
-      try {
-        return String.fromCharCode(parseInt(dec, 10));
-      } catch {
-        return '';
+  return text.replace(
+    /&(?:amp|quot|apos|lt|gt|nbsp|mdash|ndash);|&#(\d+);|&#x([0-9a-f]+);/gi,
+    (match, dec, hex) => {
+      if (dec !== undefined) {
+        const code = parseInt(dec, 10);
+        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : match;
       }
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      try {
-        return String.fromCharCode(parseInt(hex, 16));
-      } catch {
-        return '';
+      if (hex !== undefined) {
+        const code = parseInt(hex, 16);
+        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : match;
       }
-    });
+      return HTML_ENTITY_MAP[match.toLowerCase()] ?? match;
+    }
+  );
 }
 
 export function cleanHeadline(title: string, source?: string): string {
