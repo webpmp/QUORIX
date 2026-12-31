@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyMarketSessionQuery, classifyQiQuery } from '../src/utils/qiQueryClassifier';
+import { classifyMarketSessionQuery, classifyQiQuery, MAX_QUERY_LENGTH } from '../src/utils/qiQueryClassifier';
 import { buildQiDataPlan, QiDataResilience } from '../src/server/qiData';
 import { resolveMarketSession } from '../src/server/marketSessionResolver';
 import {
@@ -350,4 +350,45 @@ test('Phase 1.2 Historical snapshot calculates 1d bar changes, omits missing opt
   assert.equal(cached.ok, true);
   if (cached.ok) assert.equal(cached.cacheHit, true);
   assert.equal(histCalls, 21);
+});
+
+test('classifyMarketSessionQuery handles follow-ups, explicit dates, trailing punctuation, and pathological inputs', () => {
+  const fixedNow = new Date('2026-12-15T17:00:00-05:00');
+
+  assert.equal(
+    classifyMarketSessionQuery('what about yesterday ?', [], { now: fixedNow, hasPriorSession: true }).isMarketSession,
+    true
+  );
+  assert.equal(
+    classifyMarketSessionQuery('and the day before?   ', [], { now: fixedNow, hasPriorSession: true }).isMarketSession,
+    true
+  );
+  assert.equal(
+    classifyMarketSessionQuery('12/14/2025 ?', [], { now: fixedNow }).isMarketSession,
+    true
+  );
+  assert.equal(
+    classifyMarketSessionQuery('what happened on Jan 15, 2025?  ', [], { now: fixedNow }).isMarketSession,
+    true
+  );
+  assert.equal(
+    classifyMarketSessionQuery('what\tabout\t' + '\t'.repeat(500) + 'x', [], { now: fixedNow, hasPriorSession: true }).isMarketSession,
+    true
+  );
+  assert.equal(
+    classifyMarketSessionQuery('and\ttoday' + '\t'.repeat(500) + 'x', [], { now: fixedNow, hasPriorSession: true }).isMarketSession,
+    false
+  );
+  assert.equal(
+    classifyMarketSessionQuery('how did ' + '\t'.repeat(500) + 'perform', [], { now: fixedNow }).isMarketSession,
+    false
+  );
+  assert.equal(
+    classifyMarketSessionQuery('12/14/2025' + '\t'.repeat(500) + 'x', [], { now: fixedNow }).isMarketSession,
+    false
+  );
+  assert.deepEqual(
+    classifyMarketSessionQuery('what happened today ' + 'a'.repeat(MAX_QUERY_LENGTH), [], { now: fixedNow }),
+    { isMarketSession: false, isCausal: false }
+  );
 });

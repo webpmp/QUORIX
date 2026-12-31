@@ -1,3 +1,5 @@
+export const MAX_QUERY_LENGTH = 1000;
+
 export const MACRO_QUERY_RE =
   /\b(fred|macro|cpi|inflation|gdp|unemployment|fed|fomc|rate|rates|treasury|yield|yields|oil|crude|brent|wti|gold|commodity|commodities|fx|currency|currencies|polymarket)\b/i;
 
@@ -59,12 +61,12 @@ export function isStatusQuery(command: string): boolean {
 export type QiChartPeriod = '1D' | '1W' | '1M' | '3M' | '6M' | '1Y';
 
 export const CHART_INTENT_RE =
-  /\b(chart|graph|plot|price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+.+\s+(?:performed|traded|done)|over\s+the\s+(?:past|last))\b/i;
+  /\b(chart|graph|plot|price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+(?:\S+\s+){1,12}(?:performed|traded|done)|over\s+the\s+(?:past|last))\b/i;
 
 const EXPLICIT_PRICE_PHRASE_RE = /\b(price\s+chart|stock\s+price|share\s+price|price\s+history)\b/i;
 const GENERIC_CHART_WORD_RE = /\b(chart|graph|plot)\b/i;
 const PRICE_CUE_OR_PERIOD_RE =
-  /\b(price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+.+\s+(?:performed|traded|done)|over\s+the\s+(?:past|last)|1\s*d|1\s*day|today|intraday|5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week|1\s*m|1\s*month|3\s*m|3\s*months?|three\s+months?|6\s*m|6\s*months?|six\s+months?|1\s*y|1\s*year|past\s+year|last\s+year|one\s+year|12\s*m|ytd|year\s+to\s+date|this\s+year)\b/i;
+  /\b(price\s+history|price\s+chart|stock\s+price|share\s+price|how\s+has\s+(?:\S+\s+){1,12}(?:performed|traded|done)|over\s+the\s+(?:past|last)|1\s*d|1\s*day|today|intraday|5\s*d|5\s*days?|1\s*w|1\s*week|past\s+week|1\s*m|1\s*month|3\s*m|3\s*months?|three\s+months?|6\s*m|6\s*months?|six\s+months?|1\s*y|1\s*year|past\s+year|last\s+year|one\s+year|12\s*m|ytd|year\s+to\s+date|this\s+year)\b/i;
 const UNSUPPORTED_CHART_SUBJECT_RE =
   /\b(market\s+share|insider\s+trades?|holdings?|options?|short\s+interest|valuation|pe\s+ratio|dividends?)\b/i;
 
@@ -116,7 +118,7 @@ export const FUNDAMENTALS_INTENT_RE =
 
 // Phrases that mention a metric word but are not asking for the statement series.
 const FUNDAMENTALS_EXCLUDE_RE =
-  /\b(earnings\s+(?:call|calls|date|dates|report|release|surprise|preview|season|transcript)|when\s+does\s+.+\s+report|next\s+earnings|explain|analy[sz]e|why)\b/i;
+  /\b(earnings\s+(?:call|calls|date|dates|report|release|surprise|preview|season|transcript)|when\s+does\s+(?:\S+\s+){1,12}report|next\s+earnings|explain|analy[sz]e|why)\b/i;
 
 const FOCUS_PATTERNS: Array<{ focus: FundamentalsFocus; label: string; re: RegExp }> = [
   { focus: 'revenue', label: 'revenue', re: /\b(revenue|sales|top\s+line)\b/i },
@@ -136,7 +138,7 @@ export type VisualIntent =
 
 export function classifyVisualIntent(command: string): VisualIntent {
   const cmd = (command || '').trim();
-  if (!cmd || COMPARE_QUERY_RE.test(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd)) {
+  if (!cmd || cmd.length > MAX_QUERY_LENGTH || COMPARE_QUERY_RE.test(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd)) {
     return { kind: 'none', rule: 0 };
   }
 
@@ -260,10 +262,10 @@ const MARKET_SESSION_GENERAL_RE =
   /\b(?:what\s+happened\s+(?:today|yesterday|tomorrow|this\s+morning|tonight|on\s+\w+|last\s+\w+|this\s+\w+|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|(?:the\s+day\s+before(?:\s+yesterday)?)|in\s+the\s+market(?:\s+(?:today|yesterday))?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|how(?:'s|\s+is|\s+are|\s+did)\s+(?:the\s+)?(?:market|stocks?|equities)(?:\s+(?:doing|do|perform(?:ing)?))?(?:\s+(?:today|yesterday|on\s+\w+|last\s+\w+))?|market\s+(?:recap|summary|wrap)|why\s+(?:is|did)\s+(?:the\s+)?market\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
 
 const MARKET_SESSION_FOCUSED_RE =
-  /\b(?:how\s+(?:did|is|are)\s+.+?\s+(?:do|doing|perform(?:ing)?)|why\s+(?:is|did)\s+.+?\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
+  /\b(?:how\s+(?:did|is|are)\s+(?:\S+\s+){1,12}(?:do|doing|perform(?:ing)?)|why\s+(?:is|did)\s+(?:\S+\s+){1,12}(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
 
 const MARKET_SESSION_FOLLOWUP_RE =
-  /^\s*(?:what\s+about\s+.+|and\s+(?:the\s+day\s+before|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\s*\??\s*$/i;
+  /^(?:what\s+about\s+\S.{0,119}?|and\s+(?:the\s+day\s+before|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday))(?:\s*\?)?$/i;
 
 const MARKET_SESSION_CAUSAL_RE = /\b(?:why|what\s+drove|cause|reason)\b/i;
 
@@ -273,7 +275,7 @@ export function classifyMarketSessionQuery(
   options: { now?: Date; anchorDateStr?: string; hasPriorSession?: boolean } = {}
 ): MarketSessionIntent {
   const cmd = (command || '').trim();
-  if (!cmd) return { isMarketSession: false, isCausal: false };
+  if (!cmd || cmd.length > MAX_QUERY_LENGTH) return { isMarketSession: false, isCausal: false };
 
   // Never intercept status, explicit news, or compare queries
   if (isStatusQuery(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd) || COMPARE_QUERY_RE.test(cmd)) {
@@ -315,7 +317,7 @@ export function classifyMarketSessionQuery(
   const isFollowUp = Boolean(options.hasPriorSession && MARKET_SESSION_FOLLOWUP_RE.test(cmd));
   const isExplicitDateOnly = Boolean(
     parsedDate.dateStr &&
-      /^\s*(?:what\s+happened\s+)?(?:on\s+)?(?:\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,?\s+\d{4})?)\s*\??\s*$/i.test(cmd)
+      /^(?:what\s+happened\s+)?(?:on\s+)?(?:\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,?\s+\d{4})?)(?:\s*\?)?$/i.test(cmd)
   );
   const isRange = Boolean(parsedDate.isRange && (isGeneral || isFocused || MULTI_DAY_RANGE_RE.test(cmd)));
 

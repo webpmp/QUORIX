@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseChartQuery } from '../src/utils/qiQueryClassifier';
+import { parseChartQuery, MAX_QUERY_LENGTH } from '../src/utils/qiQueryClassifier';
 import { QiChartBlock, QiChartPayload } from '../src/components/QiChartBlock';
 import { MessageView, QIMessage } from '../src/components/MessageView';
 import { QI_SYSTEM_INSTRUCTION } from '../src/server/qiGrounding';
@@ -79,4 +79,13 @@ test('QiChartBlock renders compact SVG chart, period buttons, OPEN IN GP, and ca
 test('QI_SYSTEM_INSTRUCTION includes terminal commands and no-access rule', () => {
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('GP <ticker>'), true);
   assert.equal(QI_SYSTEM_INSTRUCTION.includes("I don't have access"), true);
+});
+
+test('parseChartQuery handles repeated whitespace and oversized inputs safely', () => {
+  assert.equal(parseChartQuery('how has NVDA performed this year').isChart, true);
+  assert.equal(parseChartQuery('how has ' + '\t'.repeat(500) + 'performed').isChart, false);
+  assert.equal(parseChartQuery('how has ' + ' '.repeat(500) + 'traded').isChart, false);
+  assert.equal(parseChartQuery('chart NVDA ' + '\t'.repeat(MAX_QUERY_LENGTH + 50)).isChart, true);
+  const oversized = 'how has NVDA performed ' + 'a'.repeat(MAX_QUERY_LENGTH);
+  assert.deepEqual(parseChartQuery(oversized), { isChart: false, period: '1M' });
 });
