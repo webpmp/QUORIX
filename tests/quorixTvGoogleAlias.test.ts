@@ -8,7 +8,10 @@ const originalFetch = globalThis.fetch;
 
 globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === 'string' ? input : input.toString();
-  if (url.includes('query1.finance.yahoo.com/v1/finance/search')) {
+  if (
+    url.includes('query1.finance.yahoo.com/v1/finance/search') ||
+    url.includes('query2.finance.yahoo.com/v1/finance/search')
+  ) {
     const parsed = new URL(url);
     const q = (parsed.searchParams.get('q') || '').toLowerCase();
     if (q === 'alphabet' || q === 'goog' || q === 'googl') {
@@ -31,7 +34,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
       headers: { 'Content-Type': 'application/json' },
     });
   }
-  return originalFetch(input);
+  throw new Error(`Unexpected network request in quorixTvGoogleAlias.test.ts: ${url}`);
 }) as typeof fetch;
 
 async function run() {
