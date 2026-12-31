@@ -42,4 +42,12 @@ assert.deepStrictEqual(
 );
 console.log('✓ Successfully extracted real tickers from free-text queries while filtering out command codes');
 
+// 4. Assert company names with ampersands / punctuation match safely via escaped regex
+const spResult = extractTickersFromCommand('how is S&P 500 doing');
+assert.ok(spResult.length >= 1, `Expected S&P 500 to extract index ticker, got: ${JSON.stringify(spResult)}`);
+const punctResult = extractTickersFromCommand('overview of BRK-B and $AAPL');
+assert.ok(punctResult.includes('BRK-B'), `Expected BRK-B, got: ${JSON.stringify(punctResult)}`);
+assert.ok(punctResult.includes('AAPL'), `Expected AAPL, got: ${JSON.stringify(punctResult)}`);
+assert.doesNotThrow(() => extractTickersFromCommand('show AT&T and A.B+C(D) news'));
+
 console.log('All TICKER_STOP_WORDS tests passed successfully!');
