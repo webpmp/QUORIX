@@ -868,5 +868,139 @@ test('Test 11: Stock split marker positioning respects event timestamp and bound
   assert.equal(midSplitX, (getPriceVolX(1) + getPriceVolX(2)) / 2);
 });
 
+test('UTC 24/7 crypto reconstruction: recovers full UTC day from 24 hourly bars', () => {
+  // Dec 30, 2026 00:00 UTC to 23:00 UTC (24 hourly bars) + 1 trailing bar on Dec 29 23:00 UTC
+  const dec29_23 = Math.floor(Date.UTC(2026, 11, 29, 23, 0, 0) / 1000);
+  const dec30_00 = Math.floor(Date.UTC(2026, 11, 30, 0, 0, 0) / 1000);
+  const timestamps: number[] = [dec29_23];
+  const opens: number[] = [48000];
+  const highs: number[] = [48100];
+  const lows: number[] = [47900];
+  const closes: number[] = [48050];
+  const vols: number[] = [100];
+
+  for (let h = 0; h < 24; h++) {
+    timestamps.push(dec30_00 + h * 3600);
+    opens.push(48100 + h * 10);
+    highs.push(48500 + h * 20);
+    lows.push(47500 - h * 5);
+    closes.push(48200 + h * 10);
+    vols.push(1000);
+  }
+
+  const mockHourly = {
+    meta: { symbol: 'BTC-USD', exchangeTimezoneName: 'UTC' },
+    timestamp: timestamps,
+    indicators: { quote: [{ open: opens, high: highs, low: lows, close: closes, volume: vols }] },
+  };
+
+  const reconstructed = reconstructDailyBarsFromHourly(mockHourly, '1M', 'UTC', Date.UTC(2026, 11, 31, 0, 0, 0));
+  assert.equal(reconstructed.length, 1, 'Dec 29 (1 bar) must be rejected; Dec 30 (24 bars) must be recovered');
+  const bar = reconstructed[0];
+  assert.equal(bar.timestamp, dec30_00, 'Canonical timestamp must be midnight UTC');
+  assert.equal(bar.open, 48100, 'Open must match first UTC hour (00:00)');
+  assert.equal(bar.high, 48500 + 23 * 20, 'High must match max across all 24 UTC hours');
+  assert.equal(bar.low, 47500 - 23 * 5, 'Low must match min across all 24 UTC hours');
+  assert.equal(bar.close, 48200 + 23 * 10, 'Close must match last UTC hour (23:00)');
+  assert.equal(bar.volume, 24000, 'Volume must sum all 24 UTC hours');
+  assert.equal(bar.isRecovered, true);
+});
+
+test('UTC 24/7 crypto reconstruction: enforces completed day and exact 00:00/23:00 boundary timestamps', () => {
+  const dec30_00 = Math.floor(Date.UTC(2026, 11, 30, 0, 0, 0) / 1000);
+  const completedNow = Date.UTC(2026, 11, 31, 0, 0, 0);
+  const makePayloadFromTs = (timestamps: number[]) => {
+    const vals = timestamps.map(() => 50000);
+    return {
+      meta: { symbol: 'BTC-USD', exchangeTimezoneName: 'UTC' },
+      timestamp: timestamps,
+      indicators: { quote: [{ open: vals, high: vals, low: vals, close: vals, volume: vals }] },
+    };
+  };
+  const makePayload = (hours: number[]) =>
+    makePayloadFromTs(hours.map((h) => dec30_00 + h * 3600));
+
+  // 20, 21, 22, 23, and 24 observations with both 00:00 and 23:00 present must be accepted.
+  for (const count of [20, 21, 22, 23, 24]) {
+    const dropCount = 24 - count;
+    const hours = Array.from({ length: 24 }, (_, h) => h).filter(
+      (h) => h < 10 || h >= 10 + dropCount,
+    );
+    assert.equal(hours.length, count);
+    const res = reconstructDailyBarsFromHourly(makePayload(hours), '1M', 'UTC', completedNow);
+    assert.equal(res.length, 1, `Completed UTC day with ${count} bars and exact boundaries must be accepted`);
+    assert.equal(res[0].timestamp, dec30_00);
+  }
+
+  // 21 bars from 00:00 through 20:00 (missing 23:00 close boundary) must be rejected.
+  const hours0to20 = Array.from({ length: 21 }, (_, h) => h);
+  assert.equal(
+    reconstructDailyBarsFromHourly(makePayload(hours0to20), '1M', 'UTC', completedNow).length,
+    0,
+    'Missing 23:00 boundary hour must be rejected even with 21 bars',
+  );
+
+  // 23 bars from 01:00 through 23:00 (missing 00:00 open boundary) must be rejected.
+  const hours1to23 = Array.from({ length: 23 }, (_, i) => i + 1);
+  assert.equal(
+    reconstructDailyBarsFromHourly(makePayload(hours1to23), '1M', 'UTC', completedNow).length,
+    0,
+    'Missing 00:00 boundary hour must be rejected even with 23 bars',
+  );
+
+  // Non-zero minute at 00:xx start boundary must be rejected.
+  const nonZeroStart = Array.from({ length: 24 }, (_, h) => dec30_00 + h * 3600);
+  nonZeroStart[0] += 30 * 60; // 00:30 UTC
+  assert.equal(
+    reconstructDailyBarsFromHourly(makePayloadFromTs(nonZeroStart), '1M', 'UTC', completedNow).length,
+    0,
+    'Non-zero minute at 00:xx boundary must be rejected',
+  );
+
+  // Non-zero minute at 23:xx end boundary must be rejected.
+  const nonZeroEnd = Array.from({ length: 24 }, (_, h) => dec30_00 + h * 3600);
+  nonZeroEnd[23] += 30 * 60; // 23:30 UTC
+  assert.equal(
+    reconstructDailyBarsFromHourly(makePayloadFromTs(nonZeroEnd), '1M', 'UTC', completedNow).length,
+    0,
+    'Non-zero minute at 23:xx boundary must be rejected',
+  );
+
+  // Unfinished UTC day (22:30 UTC on Dec 30) with both boundaries present must still be rejected.
+  const unfinished = reconstructDailyBarsFromHourly(
+    makePayload(Array.from({ length: 24 }, (_, h) => h)),
+    '1M',
+    'UTC',
+    Date.UTC(2026, 11, 30, 22, 30, 0),
+  );
+  assert.equal(unfinished.length, 0, 'Unfinished UTC day must not be reconstructed');
+});
+
+test('UTC 24/7 crypto reconstruction: rejects insufficient (<20) or empty hourly data', () => {
+  const dec30_00 = Math.floor(Date.UTC(2026, 11, 30, 0, 0, 0) / 1000);
+  const timestamps = Array.from({ length: 12 }, (_, h) => dec30_00 + h * 3600);
+  const vals = Array.from({ length: 12 }, () => 50000);
+
+  const partial = reconstructDailyBarsFromHourly(
+    {
+      meta: { symbol: 'BTC-USD', exchangeTimezoneName: 'UTC' },
+      timestamp: timestamps,
+      indicators: { quote: [{ open: vals, high: vals, low: vals, close: vals, volume: vals }] },
+    },
+    '1M',
+    'UTC',
+    Date.UTC(2026, 11, 31, 0, 0, 0),
+  );
+  assert.equal(partial.length, 0, 'Partial UTC day (<20 bars) must not be accepted');
+
+  const empty = reconstructDailyBarsFromHourly(
+    { meta: { symbol: 'BTC-USD', exchangeTimezoneName: 'UTC' }, timestamp: [], indicators: { quote: [{}] } },
+    '1M',
+    'UTC',
+    Date.UTC(2026, 11, 31, 0, 0, 0),
+  );
+  assert.equal(empty.length, 0, 'Empty hourly payload must return []');
+});
+
 
 

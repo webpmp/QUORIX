@@ -3,6 +3,7 @@ import { StockData } from '../types';
 import { AreaChart, CandlestickChart, Info, LineChart, Maximize2, X } from 'lucide-react';
 import StudiesModal from './StudiesModal';
 import { selectDefaultBandExpiry } from './ExpectedMoveCone';
+import { isCompanyEquitySymbol } from './CompanyLogo';
 import TerminalSelect from './TerminalSelect';
 import { calcAtmExpectedMove } from '../utils/optionsPayoff';
 import { findAtmStrike, formatDash, type OptionChainApiResponse } from '../utils/optionsAnalytics';
@@ -800,6 +801,7 @@ export default function ChartWidget({
 
   const isLongDailyInterval = interval === '3M' || interval === '6M' || interval === '1Y';
   const isDailyInterval = interval === '1M' || isLongDailyInterval;
+  const isOptionableSymbol = Boolean(stock?.symbol && isCompanyEquitySymbol(stock.symbol));
 
   // Reset X/Y zoom and pan whenever the timeframe changes so each view opens on its latest candle.
   useEffect(() => {
@@ -812,7 +814,12 @@ export default function ChartWidget({
   }, [interval]);
 
   useEffect(() => {
-    if (!showExpectedMoveStudy || !isDailyInterval || !stock?.symbol) return;
+    if (!showExpectedMoveStudy || !isDailyInterval || !stock?.symbol || !isOptionableSymbol) {
+      setEmChain(null);
+      setEmError(null);
+      setEmLoading(false);
+      return;
+    }
     let cancelled = false;
     setEmLoading(true);
     setEmError(null);
@@ -842,10 +849,10 @@ export default function ChartWidget({
     return () => {
       cancelled = true;
     };
-  }, [showExpectedMoveStudy, isDailyInterval, stock?.symbol]);
+  }, [showExpectedMoveStudy, isDailyInterval, isOptionableSymbol, stock?.symbol]);
 
   const expectedMoveComputed = useMemo(() => {
-    if (!showExpectedMoveStudy || !isDailyInterval || !emChain || !emExpiry) return null;
+    if (!showExpectedMoveStudy || !isDailyInterval || !isOptionableSymbol || !emChain || !emExpiry) return null;
     const chartSpot = typeof stock?.price === 'number' && Number.isFinite(stock.price) && stock.price > 0
       ? stock.price
       : emChain.underlying_spot;
@@ -859,7 +866,7 @@ export default function ChartWidget({
       spot: chartSpot,
       em: calcAtmExpectedMove(chartSpot, call?.bid ?? null, call?.ask ?? null, put?.bid ?? null, put?.ask ?? null),
     };
-  }, [showExpectedMoveStudy, isDailyInterval, emChain, emExpiry, stock?.price]);
+  }, [showExpectedMoveStudy, isDailyInterval, isOptionableSymbol, emChain, emExpiry, stock?.price]);
   const lastBarYear =
     typeof lastTs === 'number' ? new Date(lastTs * 1000).getFullYear() : new Date().getFullYear();
   const spansMultipleYears =
@@ -2945,7 +2952,7 @@ export default function ChartWidget({
         </div>
 
       {/* Primary SVG Stack Wrapper */}
-      {showExpectedMoveStudy && isDailyInterval && (
+      {showExpectedMoveStudy && isDailyInterval && isOptionableSymbol && (
         <div className="mb-1.5 px-2.5 py-1.5 rounded border border-[#2a2a2a] bg-[#080808] flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
           {emLoading && !emChain ? (
             <span className="text-zinc-400">Loading expected move...</span>

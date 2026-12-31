@@ -19,6 +19,9 @@ export const GP_STRONG_ALIASES: Record<string, string[]> = {
   GOOGL: ["GOOGLE", "ALPHABET", "SUNDAR PICHAI", "PICHAI"],
   AMZN: ["AMAZON", "ANDY JASSY"],
   META: ["META PLATFORMS", "MARK ZUCKERBERG", "ZUCKERBERG"],
+  BTC: ["BITCOIN"],
+  ETH: ["ETHEREUM"],
+  SOL: ["SOLANA"],
 };
 
 export const GP_WEAK_ALIASES: Record<string, string[]> = {

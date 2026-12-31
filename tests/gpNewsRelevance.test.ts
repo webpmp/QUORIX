@@ -717,4 +717,59 @@ describe('Balanced Filter for GRAPH PRICE News Relevance', () => {
       .filter((entry) => entry.score > 0);
     assert.strictEqual(applKept.length, 0);
   });
+
+  it('Crypto strong aliases match BTC, ETH, SOL cleanly without cross-matching or weakening filters', () => {
+    const btcHeadline = {
+      title: 'Bitcoin Climbs To 26-Day High As Developers Draw The Line On Quantum Security',
+      source: 'Yahoo Finance',
+      content: '',
+      relatedTickers: ['BTC-USD'],
+    };
+    const ethHeadline = {
+      title: 'Ethereum Staking Yields Edge Higher Ahead of Network Upgrade',
+      source: 'Yahoo Finance',
+      content: '',
+      relatedTickers: ['ETH-USD'],
+    };
+    const solHeadline = {
+      title: 'Solana DEX Volume Hits Record Weekly Total',
+      source: 'Yahoo Finance',
+      content: '',
+      relatedTickers: ['SOL-USD'],
+    };
+    const unrelatedFinancial = {
+      title: 'Investors eye space as extension of AI infrastructure bets',
+      source: 'Yahoo Finance',
+      content: '',
+      relatedTickers: ['BTC'],
+    };
+    const exactTicker = {
+      title: 'Spot BTC ETFs Record $400M Daily Inflow',
+      source: 'Yahoo Finance',
+      content: '',
+      relatedTickers: ['BTC'],
+    };
+
+    // Each crypto alias scores Tier 1 for its own ticker
+    assert.strictEqual(scoreArticleForTicker(btcHeadline, 'BTC', 'Bitcoin USD'), 1);
+    assert.strictEqual(scoreArticleForTicker(ethHeadline, 'ETH', 'Ethereum USD'), 1);
+    assert.strictEqual(scoreArticleForTicker(solHeadline, 'SOL', 'Solana USD'), 1);
+
+    // Cross-crypto headlines do not match the wrong ticker
+    assert.strictEqual(scoreArticleForTicker(ethHeadline, 'BTC', 'Bitcoin USD'), 0);
+    assert.strictEqual(scoreArticleForTicker(solHeadline, 'ETH', 'Ethereum USD'), 0);
+    assert.strictEqual(scoreArticleForTicker(btcHeadline, 'SOL', 'Solana USD'), 0);
+
+    // Unrelated financial headlines still score 0 even with tag-only relatedTickers
+    assert.strictEqual(scoreArticleForTicker(unrelatedFinancial, 'BTC', 'Bitcoin USD'), 0);
+
+    // Exact ticker matching continues to work
+    assert.strictEqual(scoreArticleForTicker(exactTicker, 'BTC', 'Bitcoin USD'), 1);
+
+    // Existing AAPL company-name matching remains unchanged
+    assert.strictEqual(
+      scoreArticleForTicker({ title: 'Apple Announces New M5 MacBook Line', source: 'Yahoo Finance' }, 'AAPL', 'Apple Inc.'),
+      1,
+    );
+  });
 });
