@@ -387,6 +387,11 @@ export const MessageView: React.FC<MessageViewProps> = ({
             />
           ) : (answer.payload as QiMarketSessionPayload | undefined)?.kind === 'market_session' ? (
             <>
+              {(answer.payload as QiMarketSessionPayload).narrative ? (
+                <div className="mb-3 text-[13px] leading-relaxed text-zinc-200 whitespace-pre-wrap">
+                  {(answer.payload as QiMarketSessionPayload).narrative}
+                </div>
+              ) : null}
               <QiMarketSessionBlock
                 payload={answer.payload as QiMarketSessionPayload}
                 onRefresh={onRefreshMarketSession}

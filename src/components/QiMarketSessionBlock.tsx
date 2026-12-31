@@ -7,6 +7,7 @@ export interface QiMarketSessionPayload {
   kind: 'market_session';
   snapshot?: MarketSessionSnapshot;
   summary?: string;
+  narrative?: string;
   focus?: MarketSessionFocus;
   isCausal?: boolean;
   cacheHit?: boolean;

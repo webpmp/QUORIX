@@ -139,7 +139,7 @@ export function buildQiDataPlan(
     return ['news'];
   }
   if (classifyMarketSessionQuery(cmd, tickers).isMarketSession) {
-    return ['market_session'];
+    return ['market_session', 'news'];
   }
   if (screen === 'INST' || /\b(inst|institutional|13f|holdings)\b/i.test(cmd)) {
     return ['institutional'];

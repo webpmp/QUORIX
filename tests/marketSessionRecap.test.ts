@@ -55,7 +55,7 @@ test('Classifier routes market_session queries and preserves regressions', () =>
   // Regressions
   assert.equal(classifyQiQuery('latest news on AAPL', 1, 1), 'news');
   assert.equal(classifyQiQuery('compare NVDA and AMD', 2, 2), 'compare');
-  assert.deepEqual(buildQiDataPlan('what happened today', []), ['market_session']);
+  assert.deepEqual(buildQiDataPlan('what happened today', []), ['market_session', 'news']);
   assert.deepEqual(buildQiDataPlan('latest news on AAPL', ['AAPL']), ['news']);
 });
 

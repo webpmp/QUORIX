@@ -354,6 +354,18 @@ export default function Workspace({
   const lastMessageRef = useRef<HTMLDivElement | null>(null);
   const prevMessagesLenRef = useRef<number>(0);
   const bwriteInputRef = useRef<HTMLInputElement | null>(null);
+  const shouldRefocusAskRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isAiLoading || !shouldRefocusAskRef.current) return;
+    shouldRefocusAskRef.current = false;
+    const input = bwriteInputRef.current;
+    if (!input) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== input) return;
+    if (window.getSelection()?.toString()) return;
+    input.focus();
+  }, [isAiLoading]);
 
   useEffect(() => {
     try {
@@ -5521,23 +5533,37 @@ export default function Workspace({
           </div>
 
           {/* Dialog prompt submit form */}
-          <form onSubmit={handleAiSubmit} className="p-2 border-t border-[#333] bg-[#0c0c0c] flex items-center gap-2">
-            <input
-              ref={bwriteInputRef}
-              type="text"
-              value={userInput}
-              onChange={(e) => {
-                lastPrefillTextRef.current = null;
-                setUserInput(e.target.value);
-              }}
-              placeholder={
-                starterContext.currentTicker
-                  ? `Ask QUORIX AI (e.g., Describe ${starterContext.currentTicker}, Latest news on ${starterContext.currentTicker}, Explain inflation logic...)`
-                  : 'Ask QUORIX AI (e.g., Explain inflation logic, summarize crude oil trends, how do Fed rate cuts affect tech stocks?)'
-              }
-              className={`flex-1 bg-black border border-[#333] focus:border-[#3498db] rounded p-2 ${'text-[13px]'} font-mono text-[#00ff00] outline-none placeholder-zinc-700`}
-              disabled={isAiLoading}
-            />
+          <form
+            onSubmit={(e) => {
+              shouldRefocusAskRef.current = true;
+              handleAiSubmit(e);
+            }}
+            className="p-2 border-t border-[#333] bg-[#0c0c0c] flex items-center gap-2"
+          >
+            <div className="relative flex-1 flex items-center">
+              <input
+                ref={bwriteInputRef}
+                type="text"
+                value={userInput}
+                onChange={(e) => {
+                  lastPrefillTextRef.current = null;
+                  setUserInput(e.target.value);
+                }}
+                placeholder={
+                  starterContext.currentTicker
+                    ? `Ask QUORIX AI (e.g., Describe ${starterContext.currentTicker}, Latest news on ${starterContext.currentTicker}, Explain inflation logic...)`
+                    : 'Ask QUORIX AI (e.g., Explain inflation logic, summarize crude oil trends, how do Fed rate cuts affect tech stocks?)'
+                }
+                className={`w-full bg-black border border-[#333] focus:border-[#3498db] rounded p-2 ${'text-[13px]'} font-mono text-[#00ff00] outline-none placeholder-zinc-700 ${isAiLoading ? 'caret-transparent' : ''}`}
+                readOnly={isAiLoading}
+              />
+              {isAiLoading && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[9px] top-1/2 -translate-y-1/2 w-[1px] h-[14px] bg-[#00ff00] ask-caret-blink"
+                />
+              )}
+            </div>
             <button
               type="submit"
               disabled={isAiLoading}
