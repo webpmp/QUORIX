@@ -714,9 +714,18 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
     () => findAtmStrike(expiryContracts, data?.underlying_spot ?? null),
     [expiryContracts, data?.underlying_spot],
   );
-  const oiSkewAnimKey = data && selectedExpiry ? `${cleanTicker}:${selectedExpiry}` : '';
-  const termAnimKey = data ? cleanTicker : '';
-  const oiSkewProgress = useChartLoadAnimation(oiSkewAnimKey, 850);
+  const hasCurrentData = Boolean(data && data.symbol === cleanTicker && optionsViewTab === 'CHAIN');
+  const oiAnimKey = hasCurrentData && selectedExpiry
+    ? `${cleanTicker}:${selectedExpiry}:${expandedChartId === 'options-chart-oi' ? 'exp' : 'cmp'}`
+    : '';
+  const skewAnimKey = hasCurrentData && selectedExpiry
+    ? `${cleanTicker}:${selectedExpiry}:${expandedChartId === 'options-chart-iv-skew' ? 'exp' : 'cmp'}`
+    : '';
+  const termAnimKey = hasCurrentData
+    ? `${cleanTicker}:${expandedChartId === 'options-chart-iv-term' ? 'exp' : 'cmp'}`
+    : '';
+  const oiProgress = useChartLoadAnimation(oiAnimKey, 850);
+  const skewProgress = useChartLoadAnimation(skewAnimKey, 850);
   const termProgress = useChartLoadAnimation(termAnimKey, 850);
 
   const oiSeries = useMemo(() => buildOiByStrikeSeries(visibleContracts), [visibleContracts]);
@@ -1000,7 +1009,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             <div className={expandedChartId === 'options-chart-oi' ? 'p-1' : 'p-3'}>
               <OiBarChart
                 data={oiSeries}
-                progress={oiSkewProgress}
+                progress={oiProgress}
                 expanded={expandedChartId === 'options-chart-oi'}
                 spot={data.underlying_spot}
               />
@@ -1026,7 +1035,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             <div className={expandedChartId === 'options-chart-iv-skew' ? 'p-1' : 'p-3'}>
               <IvSkewChart
                 data={skewSeries}
-                progress={oiSkewProgress}
+                progress={skewProgress}
                 expanded={expandedChartId === 'options-chart-iv-skew'}
                 spot={data.underlying_spot}
               />
