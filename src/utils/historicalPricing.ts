@@ -929,7 +929,8 @@ export function getMsUntilSessionClose(now: Date = new Date()): number | null {
 export function reconstructDailyBarsFromHourly(
   hourlyResult: any,
   intervalForDateLabel = '1M',
-  tz = 'America/New_York'
+  tz = 'America/New_York',
+  nowMs: number = Date.now()
 ): ReconstructedDailyBar[] {
   const timestamps: number[] = Array.isArray(hourlyResult?.timestamp) ? hourlyResult.timestamp : [];
   const quote = hourlyResult?.indicators?.quote?.[0] || {};
@@ -939,6 +940,7 @@ export function reconstructDailyBarsFromHourly(
   const closes: any[] = Array.isArray(quote.close) ? quote.close : [];
   const volumes: any[] = Array.isArray(quote.volume) ? quote.volume : [];
 
+  const isUtc24h = tz === 'UTC';
   const byDate = new Map<string, HourlyObservation[]>();
 
   for (let i = 0; i < timestamps.length; i++) {
@@ -962,6 +964,27 @@ export function reconstructDailyBarsFromHourly(
       Number.isFinite(c)
     ) {
       const dt = new Date(ts * 1000);
+      if (isUtc24h) {
+        const year = dt.getUTCFullYear();
+        const month = String(dt.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(dt.getUTCDate()).padStart(2, '0');
+        const dateKey = `${year}-${month}-${day}`;
+        if (!byDate.has(dateKey)) {
+          byDate.set(dateKey, []);
+        }
+        byDate.get(dateKey)!.push({
+          ts,
+          open: o,
+          high: h,
+          low: l,
+          close: c,
+          volume: typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0,
+          hour: dt.getUTCHours(),
+          minute: dt.getUTCMinutes(),
+        });
+        continue;
+      }
+
       const parts = new Intl.DateTimeFormat('en-US', {
         timeZone: tz,
         year: 'numeric',
@@ -1006,25 +1029,48 @@ export function reconstructDailyBarsFromHourly(
   for (const [dateKey, obsList] of byDate.entries()) {
     obsList.sort((a, b) => a.ts - b.ts);
 
-    const isEarlyClose = isUsMarketEarlyCloseDate(dateKey);
-    if (!isSessionCoverageComplete(obsList, isEarlyClose)) {
-      continue;
-    }
-
     const [y, m, d] = dateKey.split('-').map(Number);
-    const firstObs = obsList[0];
-    const dtFirst = new Date(firstObs.ts * 1000);
-    const tzOffset = new Intl.DateTimeFormat('en-US', {
-      timeZone: tz,
-      timeZoneName: 'shortOffset',
-    })
-      .formatToParts(dtFirst)
-      .find((p) => p.type === 'timeZoneName')?.value;
-    let offsetHours = 5;
-    if (tzOffset && tzOffset.includes('-04')) {
-      offsetHours = 4;
+
+    if (isUtc24h) {
+      // Never reconstruct an unfinished UTC day as a completed daily candle.
+      const utcDayEndMs = Date.UTC(y, m - 1, d + 1, 0, 0, 0);
+      if (nowMs < utcDayEndMs) {
+        continue;
+      }
+      // Require substantial coverage (>= 20 bars) and exact UTC boundary hours (00:00 and 23:00).
+      if (
+        obsList.length < 20 ||
+        obsList[0].hour !== 0 ||
+        obsList[0].minute !== 0 ||
+        obsList[obsList.length - 1].hour !== 23 ||
+        obsList[obsList.length - 1].minute !== 0
+      ) {
+        continue;
+      }
+    } else {
+      const isEarlyClose = isUsMarketEarlyCloseDate(dateKey);
+      if (!isSessionCoverageComplete(obsList, isEarlyClose)) {
+        continue;
+      }
     }
-    const canonicalSessionTs = Math.floor(Date.UTC(y, m - 1, d, 9 + offsetHours, 30, 0) / 1000);
+    let canonicalSessionTs: number;
+    if (isUtc24h) {
+      canonicalSessionTs = Math.floor(Date.UTC(y, m - 1, d, 0, 0, 0) / 1000);
+    } else {
+      const firstObs = obsList[0];
+      const dtFirst = new Date(firstObs.ts * 1000);
+      const tzOffset = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        timeZoneName: 'shortOffset',
+      })
+        .formatToParts(dtFirst)
+        .find((p) => p.type === 'timeZoneName')?.value;
+      let offsetHours = 5;
+      if (tzOffset && tzOffset.includes('-04')) {
+        offsetHours = 4;
+      }
+      canonicalSessionTs = Math.floor(Date.UTC(y, m - 1, d, 9 + offsetHours, 30, 0) / 1000);
+    }
 
     const open = parseFloat(obsList[0].open.toFixed(3));
     const high = parseFloat(Math.max(...obsList.map((o) => o.high)).toFixed(3));
