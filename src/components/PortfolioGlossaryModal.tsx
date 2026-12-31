@@ -113,6 +113,13 @@ export type PrmGlossaryEntry = TerminalGlossaryEntry;
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
   // OPTIONS terms
   {
+    id: 'opt-spot',
+    term: 'Spot',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'The current market price of the underlying stock. On options charts, the spot marker shows where that price falls among the strikes. It comes from the IEX feed, separate from the delayed option quotes.',
+  },
+  {
     id: 'opt-call',
     term: 'Call Option',
     category: 'OPTIONS',

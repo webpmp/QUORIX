@@ -298,7 +298,7 @@ const OPTIONS_RENDERERS: Record<string, () => React.ReactNode> = {
       <text x="38" y="18" fill={TEXT_MUTED} textAnchor="end">+P/L</text>
       <text x="38" y="71" fill={TEXT_MUTED} textAnchor="end">$0</text>
       <text x="38" y="102" fill={TEXT_MUTED} textAnchor="end">-Loss</text>
-      <text x="340" y="114" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
+      <text x="340" y="124" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
 
       {/* Strike reference line */}
       <line x1="160" y1="18" x2="160" y2="98" stroke={MUTED} strokeWidth="1" strokeDasharray="3 3" />
@@ -333,8 +333,8 @@ const OPTIONS_RENDERERS: Record<string, () => React.ReactNode> = {
       <text x="38" y="18" fill={TEXT_MUTED} textAnchor="end">+P/L</text>
       <text x="38" y="71" fill={TEXT_MUTED} textAnchor="end">$0</text>
       <text x="38" y="102" fill={TEXT_MUTED} textAnchor="end">-Loss</text>
-      <text x="44" y="114" fill={TEXT_MUTED} textAnchor="start">$0 floor</text>
-      <text x="340" y="114" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
+      <text x="44" y="124" fill={TEXT_MUTED} textAnchor="start">$0 floor</text>
+      <text x="340" y="124" fill={TEXT_MUTED} textAnchor="end">Stock Price at Expiry →</text>
 
       {/* Strike reference line */}
       <line x1="210" y1="18" x2="210" y2="98" stroke={MUTED} strokeWidth="1" strokeDasharray="3 3" />
@@ -458,7 +458,7 @@ const OPTIONS_RENDERERS: Record<string, () => React.ReactNode> = {
 
       {/* Formula + disclaimer */}
       <text x="180" y="102" fill={AMBER} textAnchor="middle">(ATM call midpoint + ATM put midpoint) × 0.85</text>
-      <text x="180" y="114" fill={TEXT_MUTED} textAnchor="middle">Estimate only — not a guaranteed range or probability interval</text>
+      <text x="180" y="124" fill={TEXT_MUTED} textAnchor="middle">Estimate only — not a guaranteed range or probability interval</text>
     </g>
   ),
 };
@@ -473,7 +473,7 @@ export const GlossaryPatternIllustration: React.FC<GlossaryPatternIllustrationPr
     return (
       <div className="mt-2 mb-1.5 rounded border border-[#1f1f1f] bg-[#060606] px-2 py-1.5 flex items-center justify-center overflow-hidden">
         <svg
-          viewBox="0 0 360 120"
+          viewBox="0 0 360 132"
           className="w-full max-w-[420px] h-auto"
           aria-hidden="true"
           role="img"

@@ -3,6 +3,7 @@ import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
 import ExpandableChartCard from './ExpandableChartCard';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalSelect from './TerminalSelect';
+import StickyScreenHeader from './StickyScreenHeader';
 import OptionsStrategyCalcTab from './OptionsStrategyCalcTab';
 import { formatUpdatedStamp } from '../utils/qiNewsUtils';
 import { formatHiloSessionDate } from '../utils/hiloTakeaway';
@@ -178,8 +179,8 @@ function OiBarChart({
     }
   }
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? centers[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? centers[hoverIdx] : 0;
   const pcRatio = active && active.callOi !== null && active.callOi > 0 && active.putOi !== null
     ? active.putOi / active.callOi
     : null;
@@ -187,35 +188,27 @@ function OiBarChart({
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(centers, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(centers, mx));
+        }}
       >
         {yTicks.map((t) => {
           const y = baseY - t * plotH;
@@ -238,7 +231,7 @@ function OiBarChart({
             </text>
           </g>
         )}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         {data.map((d, i) => {
@@ -267,7 +260,7 @@ function OiBarChart({
           );
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -344,42 +337,34 @@ function IvSkewChart({
     }
   }
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? xs[hoverIdx] : 0;
   const distPct = active && spot !== null && spot > 0 ? ((active.strike - spot) / spot) * 100 : null;
 
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(xs, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(xs, mx));
+        }}
       >
         <defs>
           <clipPath id="options-iv-skew-clip">
@@ -406,7 +391,7 @@ function IvSkewChart({
             </text>
           </g>
         )}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         <g clipPath="url(#options-iv-skew-clip)">
@@ -432,7 +417,7 @@ function IvSkewChart({
           ) : null;
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -488,41 +473,33 @@ function IvTermChart({
   const maxLabels = Math.max(3, Math.floor(plotW / 110));
   const labelEvery = Math.max(1, Math.ceil(data.length / maxLabels));
 
-  const active = expanded && hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const activeX = expanded && hoverIdx !== null ? xs[hoverIdx] : 0;
+  const active = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const activeX = hoverIdx !== null ? xs[hoverIdx] : 0;
 
   return (
     <div
       ref={wrapRef}
-      tabIndex={expanded ? 0 : undefined}
-      onMouseLeave={expanded ? () => setHoverIdx(null) : undefined}
-      onKeyDown={
-        expanded
-          ? (e) => {
-              if (e.key === 'ArrowRight') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
-              } else if (e.key === 'ArrowLeft') {
-                e.preventDefault();
-                setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
-              }
-            }
-          : undefined
-      }
+      tabIndex={0}
+      onMouseLeave={() => setHoverIdx(null)}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? 0 : Math.min(data.length - 1, prev + 1)));
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          setHoverIdx((prev) => (prev === null ? data.length - 1 : Math.max(0, prev - 1)));
+        }
+      }}
       className="relative w-full focus:outline-none"
     >
       <svg
         viewBox={`0 0 ${w} ${h}`}
         className="w-full block"
-        onMouseMove={
-          expanded
-            ? (e) => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
-                setHoverIdx(findNearestIndex(xs, mx));
-              }
-            : undefined
-        }
+        onMouseMove={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const mx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * w;
+          setHoverIdx(findNearestIndex(xs, mx));
+        }}
       >
         <defs>
           <clipPath id="options-iv-term-clip">
@@ -541,7 +518,7 @@ function IvTermChart({
             </g>
           );
         })}
-        {expanded && active && (
+        {active && (
           <line x1={activeX} y1={padT} x2={activeX} y2={baseY} stroke="#666" strokeDasharray="2 2" strokeWidth="1" />
         )}
         <g clipPath="url(#options-iv-term-clip)">
@@ -554,7 +531,7 @@ function IvTermChart({
               r={expanded && hoverIdx === i ? 5.5 : 3.5}
               fill={d.source === 'computed' ? '#ff9900' : '#38bdf8'}
             >
-              <title>{`${formatHiloSessionDate(d.expiration_date)} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}% [${d.source}]`}</title>
+              <title>{`${formatHiloSessionDate(d.expiration_date)} (${d.dte}d): ${(d.atmIv * 100).toFixed(1)}%${d.source === 'computed' ? ' [computed]' : ''}`}</title>
             </circle>
           ))}
         </g>
@@ -567,7 +544,7 @@ function IvTermChart({
           ) : null;
         })}
       </svg>
-      {expanded && active && (
+      {active && (
         <div
           className={TOOLTIP_CLASS}
           style={{
@@ -578,7 +555,9 @@ function IvTermChart({
           <div className="text-[#ff9900] font-bold mb-1">{formatHiloSessionDate(active.expiration_date)}</div>
           <div className="flex justify-between gap-4"><span className="text-zinc-400">DTE</span><span className="text-zinc-100">{active.dte}d</span></div>
           <div className="flex justify-between gap-4"><span className="text-zinc-400">ATM IV</span><span className="text-sky-400">{formatPctDash(active.atmIv, 1)}</span></div>
-          <div className="flex justify-between gap-4"><span className="text-zinc-400">Source</span><span className="text-zinc-200 capitalize">{active.source ?? '—'}</span></div>
+          {active.source === 'computed' && (
+            <div className="flex justify-between gap-4"><span className="text-zinc-400">Source</span><span className="text-[#ff9900]">Computed</span></div>
+          )}
         </div>
       )}
     </div>
@@ -714,9 +693,18 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
     () => findAtmStrike(expiryContracts, data?.underlying_spot ?? null),
     [expiryContracts, data?.underlying_spot],
   );
-  const oiSkewAnimKey = data && selectedExpiry ? `${cleanTicker}:${selectedExpiry}` : '';
-  const termAnimKey = data ? cleanTicker : '';
-  const oiSkewProgress = useChartLoadAnimation(oiSkewAnimKey, 850);
+  const hasCurrentData = Boolean(data && data.symbol === cleanTicker && optionsViewTab === 'CHAIN');
+  const oiAnimKey = hasCurrentData && selectedExpiry
+    ? `${cleanTicker}:${selectedExpiry}:${expandedChartId === 'options-chart-oi' ? 'exp' : 'cmp'}`
+    : '';
+  const skewAnimKey = hasCurrentData && selectedExpiry
+    ? `${cleanTicker}:${selectedExpiry}:${expandedChartId === 'options-chart-iv-skew' ? 'exp' : 'cmp'}`
+    : '';
+  const termAnimKey = hasCurrentData
+    ? `${cleanTicker}:${expandedChartId === 'options-chart-iv-term' ? 'exp' : 'cmp'}`
+    : '';
+  const oiProgress = useChartLoadAnimation(oiAnimKey, 850);
+  const skewProgress = useChartLoadAnimation(skewAnimKey, 850);
   const termProgress = useChartLoadAnimation(termAnimKey, 850);
 
   const oiSeries = useMemo(() => buildOiByStrikeSeries(visibleContracts), [visibleContracts]);
@@ -754,21 +742,44 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
         </div>
       </div>
 
-      {/* Row A: spot price left; UPDATED <time> right */}
-      <div className="px-3 py-1.5 border-b border-[#1f2329] flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-zinc-200 tabular-nums font-bold">
-          Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
-        </span>
+      {/* Single compact status row under ticker header */}
+      <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-400">
+          <span className="text-zinc-200 tabular-nums font-bold">
+            Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span>Options delayed 15 min</span>
+            <InfoTooltipIcon
+              label="Indicative options feed info"
+              title="Indicative & Delayed"
+              content={<p>Alpaca’s free indicative feed provides modified quotes and 15-minute delayed option trades. Spot is a real-time IEX trade.</p>}
+            />
+          </span>
+          <span aria-hidden="true">·</span>
+          <span className="inline-flex items-center gap-1">
+            <span>
+              OI{' '}
+              <span className="text-zinc-200">
+                {(() => {
+                  const full = formatHiloSessionDate(data?.open_interest_date);
+                  if (full === '—') return '—';
+                  const curYear = String(new Date().getFullYear());
+                  const parts = full.split('/');
+                  return parts.length === 3 && parts[2] === curYear ? `${parts[0]}/${parts[1]}` : full;
+                })()}
+              </span>
+            </span>
+            <InfoTooltipIcon
+              label="Open interest date info"
+              title="Open Interest Date"
+              content={<p>Open interest is published once per day by the OCC, typically one business day behind (T+1).</p>}
+            />
+          </span>
+        </div>
         <span className="text-zinc-400 text-xs uppercase tracking-wider">
           {data?.underlying_spot_as_of ? formatUpdatedStamp(data.underlying_spot_as_of) : 'UPDATED: —'}
-        </span>
-      </div>
-
-      {/* Row B: muted data status + OI date */}
-      <div className="px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-        <span>Indicative · delayed 15 min</span>
-        <span>
-          OI as of <span className="text-zinc-200">{formatHiloSessionDate(data?.open_interest_date)}</span>
         </span>
       </div>
     </div>
@@ -823,52 +834,157 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   return (
     <div className="h-full overflow-y-auto bg-black text-zinc-200 font-mono p-3 space-y-3 text-xs">
-      {/* Header */}
-      {headerBlock}
+      <StickyScreenHeader className="space-y-2.5">
+        {/* Header */}
+        {headerBlock}
 
-      {/* View Switcher: Chain vs Strategy Calc */}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setOptionsViewTab('CHAIN')}
-          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
-            optionsViewTab === 'CHAIN'
-              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
-              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
-          }`}
-        >
-          Chain
-        </button>
-        <button
-          type="button"
-          onClick={() => setOptionsViewTab('STRATEGY_CALC')}
-          className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
-            optionsViewTab === 'STRATEGY_CALC'
-              ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
-              : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
-          }`}
-        >
-          Strategy Calc
-        </button>
-        {optionsViewTab === 'STRATEGY_CALC' && (
-          <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expiry</span>
-            <TerminalSelect
-              id="strategy-calc-expiry-select"
-              sizeVariant="sm"
-              value={selectedExpiry ?? ''}
-              onChange={(e) => setSelectedExpiry(e.target.value)}
-              aria-label="Select strategy expiration date"
-            >
-              {data.expirations.map((e) => (
-                <option key={e.expiration_date} value={e.expiration_date}>
-                  {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
-                </option>
-              ))}
-            </TerminalSelect>
+        {/* View Switcher: Chain vs Strategy Calc */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOptionsViewTab('CHAIN')}
+            className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+              optionsViewTab === 'CHAIN'
+                ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+                : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+            }`}
+          >
+            Chain
+          </button>
+          <button
+            type="button"
+            onClick={() => setOptionsViewTab('STRATEGY_CALC')}
+            className={`px-3 py-1 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+              optionsViewTab === 'STRATEGY_CALC'
+                ? 'border-[#ff9900] bg-[#ff9900]/15 text-[#ff9900]'
+                : 'border-[#3a3a3a] bg-black text-zinc-300 hover:border-[#ff9900]'
+            }`}
+          >
+            Strategy Calc
+          </button>
+          {optionsViewTab === 'STRATEGY_CALC' && (
+            <div className="ml-auto flex items-center gap-2">
+              <span className="text-xs text-zinc-400 uppercase tracking-wider">Expiry</span>
+              <TerminalSelect
+                id="strategy-calc-expiry-select"
+                sizeVariant="sm"
+                value={selectedExpiry ?? ''}
+                onChange={(e) => setSelectedExpiry(e.target.value)}
+                aria-label="Select strategy expiration date"
+              >
+                {data.expirations.map((e) => (
+                  <option key={e.expiration_date} value={e.expiration_date}>
+                    {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                  </option>
+                ))}
+              </TerminalSelect>
+            </div>
+          )}
+        </div>
+
+        {optionsViewTab === 'CHAIN' && (
+          /* Compact single-row subheader: Expiry left; metrics right */
+          <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="options-expiry-select" className="text-xs text-zinc-400 uppercase tracking-wider">
+                Expiry
+              </label>
+              <TerminalSelect
+                id="options-expiry-select"
+                sizeVariant="sm"
+                value={selectedExpiry ?? ''}
+                onChange={(e) => setSelectedExpiry(e.target.value)}
+                aria-label="Select option expiration date"
+              >
+                {data.expirations.map((e) => (
+                  <option key={e.expiration_date} value={e.expiration_date}>
+                    {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
+                  </option>
+                ))}
+              </TerminalSelect>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">Expected Move</span>
+                <span className="font-bold text-[#ff9900] tabular-nums">
+                  {em?.value !== null && em?.value !== undefined
+                    ? `±$${formatDash(em.value, 2)} (${formatDash(em.percent_of_spot, 2)}%)`
+                    : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="Expected Move info"
+                  title="EXPECTED MOVE (EST.)"
+                  content={
+                    <div className="space-y-1">
+                      <p>Estimates the price movement implied by the options market through the selected expiration.</p>
+                      <p>Calculated as <span className="text-zinc-100 font-bold">ATM call midpoint + ATM put midpoint</span>.</p>
+                      <p>Shown in dollars (±$) and as a percentage of spot (%). This is an estimate, not a prediction or guaranteed trading range.</p>
+                      {em?.value === null && (
+                        <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
+                      )}
+                    </div>
+                  }
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C Volume</span>
+                <span className="font-bold text-zinc-100 tabular-nums">
+                  {pcv?.value !== null && pcv?.value !== undefined ? formatDash(pcv.value, 2) : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="P/C Volume info"
+                  title={isLowDataRatio(pcv) ? 'P/C VOLUME RATIO (LOW DATA)' : 'P/C VOLUME RATIO'}
+                  content={
+                    pcv ? (
+                      <div className="space-y-1">
+                        <p>Compares today’s non-stale <span className="text-zinc-100 font-bold">put volume ÷ call volume</span>.</p>
+                        <p>Below <span className="text-zinc-100 font-bold">1.00</span> means more call volume; above <span className="text-zinc-100 font-bold">1.00</span> means more put volume.</p>
+                        <p>Included: <span className="text-zinc-100 font-bold">{pcv.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pcv.excluded_contracts}</span></p>
+                        {isLowDataRatio(pcv) && (
+                          <p className="text-amber-400">Low data: fewer than half of contracts are included ({pcv.included_contracts} of {pcv.included_contracts + pcv.excluded_contracts}; remaining excluded as stale or missing).</p>
+                        )}
+                        {pcv.value === null && (
+                          <p className="text-amber-400">Shown as — because there is no non-stale call volume reported today.</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>No volume ratio data available.</p>
+                    )
+                  }
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C OI</span>
+                <span className="font-bold text-zinc-100 tabular-nums">
+                  {pco?.value !== null && pco?.value !== undefined ? formatDash(pco.value, 2) : '—'}
+                </span>
+                <InfoTooltipIcon
+                  label="P/C OI info"
+                  title="P/C OPEN INTEREST RATIO"
+                  content={
+                    pco ? (
+                      <div className="space-y-1">
+                        <p><span className="text-zinc-100 font-bold">OI (Open Interest)</span> is the number of outstanding option contracts that have not been closed or exercised.</p>
+                        <p>Compares <span className="text-zinc-100 font-bold">put OI ÷ call OI</span>. Below <span className="text-zinc-100 font-bold">1.00</span> means more open calls; above <span className="text-zinc-100 font-bold">1.00</span> means more open puts.</p>
+                        <p>Unlike trading volume, OI reflects accumulated open positions rather than today’s trading activity.</p>
+                        <p>Included: <span className="text-zinc-100 font-bold">{pco.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pco.excluded_contracts}</span></p>
+                        {pco.value === null && (
+                          <p className="text-amber-400">Shown as — because there is no valid call open interest reported.</p>
+                        )}
+                      </div>
+                    ) : (
+                      <p>No OI ratio data available.</p>
+                    )
+                  }
+                />
+              </div>
+            </div>
           </div>
         )}
-      </div>
+      </StickyScreenHeader>
 
       {optionsViewTab === 'STRATEGY_CALC' ? (
         <OptionsStrategyCalcTab
@@ -878,107 +994,6 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
         />
       ) : (
       <>
-
-      {/* Compact single-row subheader: Expiry left; metrics right */}
-      <div className="border border-[#2a2a2a] bg-[#080808] rounded px-3 py-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
-        <div className="flex items-center gap-2">
-          <label htmlFor="options-expiry-select" className="text-xs text-zinc-400 uppercase tracking-wider">
-            Expiry
-          </label>
-          <TerminalSelect
-            id="options-expiry-select"
-            sizeVariant="sm"
-            value={selectedExpiry ?? ''}
-            onChange={(e) => setSelectedExpiry(e.target.value)}
-            aria-label="Select option expiration date"
-          >
-            {data.expirations.map((e) => (
-              <option key={e.expiration_date} value={e.expiration_date}>
-                {formatHiloSessionDate(e.expiration_date)} ({e.dte}d)
-              </option>
-            ))}
-          </TerminalSelect>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">Expected Move</span>
-            <span className="font-bold text-[#ff9900] tabular-nums">
-              {em?.value !== null && em?.value !== undefined
-                ? `±$${formatDash(em.value, 2)} (${formatDash(em.percent_of_spot, 2)}%)`
-                : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="Expected Move info"
-              title="EXPECTED MOVE (EST.)"
-              content={
-                <div className="space-y-1">
-                  <p>Estimates the price movement implied by the options market through the selected expiration.</p>
-                  <p>Calculated as <span className="text-zinc-100 font-bold">ATM call midpoint + ATM put midpoint</span>.</p>
-                  <p>Shown in dollars (±$) and as a percentage of spot (%). This is an estimate, not a prediction or guaranteed trading range.</p>
-                  {em?.value === null && (
-                    <p className="text-amber-400">Unavailable (—) because either the ATM call or ATM put quote is missing or unusable.</p>
-                  )}
-                </div>
-              }
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C Volume</span>
-            <span className="font-bold text-zinc-100 tabular-nums">
-              {pcv?.value !== null && pcv?.value !== undefined ? formatDash(pcv.value, 2) : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="P/C Volume info"
-              title={isLowDataRatio(pcv) ? 'P/C VOLUME RATIO (LOW DATA)' : 'P/C VOLUME RATIO'}
-              content={
-                pcv ? (
-                  <div className="space-y-1">
-                    <p>Compares today’s non-stale <span className="text-zinc-100 font-bold">put volume ÷ call volume</span>.</p>
-                    <p>Below <span className="text-zinc-100 font-bold">1.00</span> means more call volume; above <span className="text-zinc-100 font-bold">1.00</span> means more put volume.</p>
-                    <p>Included: <span className="text-zinc-100 font-bold">{pcv.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pcv.excluded_contracts}</span></p>
-                    {isLowDataRatio(pcv) && (
-                      <p className="text-amber-400">Low data: fewer than half of contracts are included ({pcv.included_contracts} of {pcv.included_contracts + pcv.excluded_contracts}; remaining excluded as stale or missing).</p>
-                    )}
-                    {pcv.value === null && (
-                      <p className="text-amber-400">Shown as — because there is no non-stale call volume reported today.</p>
-                    )}
-                  </div>
-                ) : (
-                  <p>No volume ratio data available.</p>
-                )
-              }
-            />
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-zinc-400 uppercase tracking-wider">P/C OI</span>
-            <span className="font-bold text-zinc-100 tabular-nums">
-              {pco?.value !== null && pco?.value !== undefined ? formatDash(pco.value, 2) : '—'}
-            </span>
-            <InfoTooltipIcon
-              label="P/C OI info"
-              title="P/C OPEN INTEREST RATIO"
-              content={
-                pco ? (
-                  <div className="space-y-1">
-                    <p><span className="text-zinc-100 font-bold">OI (Open Interest)</span> is the number of outstanding option contracts that have not been closed or exercised.</p>
-                    <p>Compares <span className="text-zinc-100 font-bold">put OI ÷ call OI</span>. Below <span className="text-zinc-100 font-bold">1.00</span> means more open calls; above <span className="text-zinc-100 font-bold">1.00</span> means more open puts.</p>
-                    <p>Unlike trading volume, OI reflects accumulated open positions rather than today’s trading activity.</p>
-                    <p>Included: <span className="text-zinc-100 font-bold">{pco.included_contracts}</span> · Excluded: <span className="text-zinc-100 font-bold">{pco.excluded_contracts}</span></p>
-                    {pco.value === null && (
-                      <p className="text-amber-400">Shown as — because there is no valid call open interest reported.</p>
-                    )}
-                  </div>
-                ) : (
-                  <p>No OI ratio data available.</p>
-                )
-              }
-            />
-          </div>
-        </div>
-      </div>
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
@@ -1000,7 +1015,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             <div className={expandedChartId === 'options-chart-oi' ? 'p-1' : 'p-3'}>
               <OiBarChart
                 data={oiSeries}
-                progress={oiSkewProgress}
+                progress={oiProgress}
                 expanded={expandedChartId === 'options-chart-oi'}
                 spot={data.underlying_spot}
               />
@@ -1026,7 +1041,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             <div className={expandedChartId === 'options-chart-iv-skew' ? 'p-1' : 'p-3'}>
               <IvSkewChart
                 data={skewSeries}
-                progress={oiSkewProgress}
+                progress={skewProgress}
                 expanded={expandedChartId === 'options-chart-iv-skew'}
                 spot={data.underlying_spot}
               />
@@ -1044,10 +1059,12 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             }
             className={expandedChartId === 'options-chart-iv-term' ? '' : 'lg:col-span-2'}
             legend={
-              <div className="flex items-center gap-3 text-xs text-zinc-400">
-                <span><span className="text-sky-400">●</span> ATM IV (provider)</span>
-                <span><span className="text-[#ff9900]">●</span> ATM IV (computed)</span>
-              </div>
+              termSeries.some((d) => d.source === 'computed') ? (
+                <div className="flex items-center gap-3 text-xs text-zinc-400">
+                  <span><span className="text-sky-400">●</span> ATM IV</span>
+                  <span><span className="text-[#ff9900]">●</span> ATM IV (computed)</span>
+                </div>
+              ) : undefined
             }
           >
             <div className={expandedChartId === 'options-chart-iv-term' ? 'p-1' : 'p-3'}>

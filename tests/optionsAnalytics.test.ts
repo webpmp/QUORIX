@@ -92,6 +92,22 @@ describe('optionsAnalytics', () => {
     assert.equal(term[1].source, 'computed');
   });
 
+  it('reports provider vs computed sources for IV term structure legend filtering', () => {
+    const providerOnly = buildIvTermStructureSeries(
+      [makeContract({ expiration_date: '2027-01-15', dte: 16, strike: 100, iv: 0.3, iv_source: 'provider' })],
+      100,
+    );
+    assert.equal(providerOnly.some((d) => d.source === 'provider'), true);
+    assert.equal(providerOnly.some((d) => d.source === 'computed'), false);
+
+    const computedOnly = buildIvTermStructureSeries(
+      [makeContract({ expiration_date: '2027-01-15', dte: 16, strike: 100, iv: 0.3, iv_source: 'computed' })],
+      100,
+    );
+    assert.equal(computedOnly.some((d) => d.source === 'provider'), false);
+    assert.equal(computedOnly.some((d) => d.source === 'computed'), true);
+  });
+
   it('omits strikes with completely null OI in OI chart series', () => {
     const contracts = [
       makeContract({ strike: 95, open_interest: null }),
