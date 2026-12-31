@@ -10,6 +10,9 @@ import {
 
 test('QI_SYSTEM_INSTRUCTION contains key style contract rules', () => {
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('Answer first'), true);
+  assert.equal(QI_SYSTEM_INSTRUCTION.includes('1–3 sentences'), true);
+  assert.equal(QI_SYSTEM_INSTRUCTION.includes('Do not narrate the research process'), true);
+  assert.equal(QI_SYSTEM_INSTRUCTION.includes('Avoid filler introductions'), true);
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('250 words'), true);
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('## headings'), true);
   assert.equal(QI_SYSTEM_INSTRUCTION.includes('No HTML'), true);

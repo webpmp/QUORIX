@@ -245,8 +245,109 @@ const QiSkeleton: React.FC<{ shape: 'generic' | 'table' | 'news' | 'chart' | 'fu
   </div>
 );
 
+const KNOWN_SOURCE_LABEL_PATTERN =
+  '(?:market\\s+snapshot|yahoo(?:\\s+finance)?|reuters|bloomberg|cnbc|wsj|wall\\s+street\\s+journal|ft|financial\\s+times|marketwatch|barron\'?s|sec(?:\\s+edgar)?|edgar|fred|alpaca|newsapi|newsdata|3spread|google(?:\\s+search)?|polymarket|quorix|seeking\\s+alpha|associated\\s+press|ap\\s+news|investopedia|motley\\s+fool|benzinga|zacks|tipranks|morningstar)';
+
 export function stripInlineCitations(text: string): string {
-  return text.replace(/ ?(?:(?:\[\d{1,2}\])|(?:【\d{1,2}】))+/g, '');
+  if (!text) return '';
+  return (
+    text
+      // Numeric bracketed markers: [1], [12], 【4】, [headline 1], [source 3]
+      .replace(/ ?(?:(?:\[(?:(?:headline|source|ref(?:erence)?)\s+)?\d{1,3}\])|(?:【\d{1,3}】))+/gi, '')
+      // Explicit source labels in brackets: [Source: ...], [Sources: ...], [Via: ...]
+      .replace(/ ?\[(?:sources?|via|ref(?:erence)?)\s*:[^\]]*\]/gi, '')
+      // Known publisher / snapshot labels in brackets: [market snapshot], [Reuters], [Yahoo Finance], etc.
+      .replace(new RegExp(` ?\\[${KNOWN_SOURCE_LABEL_PATTERN}\\]`, 'gi'), '')
+      // Explicit source labels in parentheses: (Source: ...), (Sources: ...), (via Reuters)
+      .replace(/ ?\((?:sources?|ref(?:erence)?)\s*:[^)]*\)/gi, '')
+      .replace(new RegExp(` ?\\(via\\s+${KNOWN_SOURCE_LABEL_PATTERN}[^)]*\\)`, 'gi'), '')
+      .replace(new RegExp(` ?\\(${KNOWN_SOURCE_LABEL_PATTERN}\\)`, 'gi'), '')
+      // Clean up any double spaces before punctuation left by removals
+      .replace(/[ \t]+([.,;:!?])/g, '$1')
+  );
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractArticleTitle(rawTitle: string): string {
+  const trimmed = rawTitle.trim();
+  // Strip leading "Publisher: " prefix (e.g. "Biztoc: US closes lower as Fed favors more rate hikes")
+  const colonIdx = trimmed.indexOf(': ');
+  if (colonIdx > 0 && colonIdx <= 40) {
+    return trimmed.slice(colonIdx + 2).trim();
+  }
+  return trimmed;
+}
+
+const UNLINKABLE_AGGREGATOR_HOSTS = new Set(['biztoc.com', 'www.biztoc.com', 'alltoc.com', 'www.alltoc.com']);
+
+export function isLinkableArticleUrl(url: string): boolean {
+  if (!url || !/^https?:\/\//i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (UNLINKABLE_AGGREGATOR_HOSTS.has(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function linkReferencedArticleTitles(
+  text: string,
+  links: Array<{ title: string; url: string }>
+): string {
+  if (!text) return text;
+  // Unwrap any nested markdown link URLs like [Title]([https://...](https://...)) -> [Title](https://...)
+  const normalizedText = text.replace(
+    /\[([^\]]+)\]\(\[\s*(https?:\/\/[^\s\]]+)\s*\]\(\s*(?:https?:\/\/[^\s)]+)\s*\)\)/gi,
+    '[$1]($2)'
+  );
+  if (!links || links.length === 0) return normalizedText;
+
+  // Map normalized title -> unique URL (drop ambiguous titles with conflicting URLs)
+  const titleToUrl = new Map<string, string | null>();
+  const candidates: Array<{ title: string; norm: string; url: string }> = [];
+
+  for (const link of links) {
+    if (!link?.url || !link?.title || !isLinkableArticleUrl(link.url)) continue;
+    const title = extractArticleTitle(link.title);
+    if (title.length < 12) continue;
+    const norm = title.toLowerCase();
+    const existing = titleToUrl.get(norm);
+    if (existing === undefined) {
+      titleToUrl.set(norm, link.url);
+      candidates.push({ title, norm, url: link.url });
+    } else if (existing !== link.url) {
+      titleToUrl.set(norm, null); // ambiguous
+    }
+  }
+
+  // Sort longest titles first so shorter substrings never shadow full titles
+  const unique = candidates
+    .filter((c) => titleToUrl.get(c.norm) === c.url)
+    .sort((a, b) => b.title.length - a.title.length);
+
+  if (unique.length === 0) return normalizedText;
+
+  // Single-pass replacement on plain-text segments only (never inside existing markdown links)
+  const lookup = new Map(unique.map((c) => [c.norm, c.url]));
+  const combinedRe = new RegExp(
+    unique.map((c) => escapeRegExp(c.title)).join('|'),
+    'gi'
+  );
+
+  const parts = normalizedText.split(/(\[[^\]]*\]\([^)]*\))/g);
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i].replace(combinedRe, (match) => {
+      const url = lookup.get(match.toLowerCase());
+      return url ? `[${match}](${url})` : match;
+    });
+  }
+
+  return parts.join('');
 }
 
 export const MessageView: React.FC<MessageViewProps> = ({
@@ -389,8 +490,15 @@ export const MessageView: React.FC<MessageViewProps> = ({
           ) : (answer.payload as QiMarketSessionPayload | undefined)?.kind === 'market_session' ? (
             <>
               {(answer.payload as QiMarketSessionPayload).narrative ? (
-                <div className="mb-3 text-[13px] leading-relaxed text-zinc-200 whitespace-pre-wrap">
-                  {(answer.payload as QiMarketSessionPayload).narrative}
+                <div className="mb-3 text-[13px] leading-relaxed text-zinc-200">
+                  <QiMarkdown
+                    text={linkReferencedArticleTitles(
+                      stripInlineCitations((answer.payload as QiMarketSessionPayload).narrative || ''),
+                      safeLinks
+                    )}
+                    sourceCount={safeLinks.length}
+                    onCitationClick={handleCitationClick}
+                  />
                 </div>
               ) : null}
               <QiMarketSessionBlock
@@ -556,7 +664,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   }}
                 >
                   <QiMarkdown
-                    text={stripInlineCitations(answer.text)}
+                    text={linkReferencedArticleTitles(stripInlineCitations(answer.text), safeLinks)}
                     sourceCount={safeLinks.length}
                     onCitationClick={handleCitationClick}
                   />
