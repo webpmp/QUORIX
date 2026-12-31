@@ -104,13 +104,191 @@ export interface TerminalGlossaryEntry {
   formula?: string;
   interpretation?: readonly string[];
   goodBenchmark?: string;
-  category?: 'PORTFOLIO' | 'DES' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
-  screen?: 'PRM' | 'DES' | 'SCR' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP';
+  category?: 'PORTFOLIO' | 'DES' | 'FUNDAMENTALS' | 'SCREENER' | 'CANDLESTICK' | 'STRUCTURAL' | 'CONCEPT' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP' | 'OPTIONS';
+  screen?: 'PRM' | 'DES' | 'SCR' | 'GP' | 'NEWS' | 'CORR' | 'HP' | 'ANR' | 'UA' | 'INST' | 'CRNC' | 'ECO' | 'POLY' | 'SETT' | 'HELP' | 'OPTIONS';
 }
 
 export type PrmGlossaryEntry = TerminalGlossaryEntry;
 
 export const TERMINAL_GLOSSARY_TERMS: readonly TerminalGlossaryEntry[] = [
+  // OPTIONS terms
+  {
+    id: 'opt-call',
+    term: 'Call Option',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'A contract giving the buyer the right, but not the obligation, to buy 100 shares of the underlying equity at the strike price on or before expiration.',
+  },
+  {
+    id: 'opt-put',
+    term: 'Put Option',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'A contract giving the buyer the right, but not the obligation, to sell 100 shares of the underlying equity at the strike price on or before expiration.',
+  },
+  {
+    id: 'opt-strike',
+    term: 'Strike Price',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'The fixed price per share at which a call or put option can be exercised. Displayed in the center column of the chain table; QUORIX defaults to strikes within ±10% of spot.',
+  },
+  {
+    id: 'opt-expiry',
+    term: 'Expiry (Expiration Date)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'The final date on which an option contract is valid. QUORIX calculates time-to-expiry against 16:00 America/New_York (EST/EDT aware); early-close days and late-closing ETF options (e.g. 16:15 ET) are not adjusted.',
+  },
+  {
+    id: 'opt-dte',
+    term: 'DTE (Days to Expiration)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Calendar days remaining until the option expiration date. The OPTIONS screen defaults to the nearest expiration with DTE ≥ 1.',
+  },
+  {
+    id: 'opt-bid',
+    term: 'Bid',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Highest advertised price a buyer is currently quoting for a contract. Quotes with bid ≤ 0 are treated as unusable and excluded from mid-price, IV/Greeks fallback, and expected move calculations.',
+  },
+  {
+    id: 'opt-ask',
+    term: 'Ask',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Lowest advertised price a seller is currently quoting for a contract. Quotes with ask < bid (crossed) are treated as unusable and excluded from calculations.',
+  },
+  {
+    id: 'opt-mid',
+    term: 'Mid Price',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Midpoint between bid and ask: (bid + ask) / 2. Computed only for usable quotes (bid > 0 and ask ≥ bid); otherwise null (shown as —).',
+    formula: '(bid + ask) / 2',
+  },
+  {
+    id: 'opt-last',
+    term: 'Last Price',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Price of the most recent reported trade for the contract on Alpaca’s indicative feed (15-minute delayed). Shown as — if no trade is reported.',
+  },
+  {
+    id: 'opt-volume',
+    term: 'Volume',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Number of contracts traded during the current Eastern Time session. Prior-session volume bars are flagged stale and displayed as — rather than counted as today’s volume.',
+  },
+  {
+    id: 'opt-open-interest',
+    term: 'Open Interest (OI)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Total number of active, unclosed contracts outstanding as of the latest OCC report date (shown as "OI as of <date>"). Sourced from Alpaca /v2/options/contracts; missing OI stays null (—) and is never plotted or summed as 0.',
+  },
+  {
+    id: 'opt-iv',
+    term: 'Implied Volatility (IV)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Market-implied annualized volatility backed out of the option price. When Alpaca does not supply IV, QUORIX computes a European Black-Scholes-Merton (BSM) fallback from usable mid quotes using hardcoded defaults (r = 4.0%, q = 0.0%) and marks computed values with a "c" superscript.',
+  },
+  {
+    id: 'opt-delta',
+    term: 'Delta',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Approximate change in an option’s price for a $1 move in the underlying stock (0 to 1 for calls, −1 to 0 for puts). Provider delta is used when available; otherwise computed via BSM from usable quotes and marked with a "c" superscript.',
+  },
+  {
+    id: 'opt-gamma',
+    term: 'Gamma',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Rate of change of delta for a $1 move in the underlying stock. Provider gamma is used when available; otherwise computed via BSM from usable quotes.',
+  },
+  {
+    id: 'opt-theta',
+    term: 'Theta',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Time decay of an option’s value. QUORIX expresses computed theta per calendar day (annualized BSM theta ÷ 365).',
+  },
+  {
+    id: 'opt-vega',
+    term: 'Vega',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Sensitivity of an option’s price to a 1 percentage point (0.01) change in implied volatility (BSM vega ÷ 100).',
+  },
+  {
+    id: 'opt-moneyness',
+    term: 'ATM / ITM / OTM',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Moneyness relative to spot price: ATM (At-the-Money) is the strike closest to spot (highlighted in the chain table); ITM (In-the-Money) has intrinsic value (call strike < spot, put strike > spot); OTM (Out-of-the-Money) has no intrinsic value.',
+  },
+  {
+    id: 'opt-expected-move',
+    term: 'Expected Move (Est.)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Approximate ± dollar and % price range implied by the market through expiration. QUORIX uses the ATM straddle mid (call mid + put mid); returns — if either the ATM call or ATM put quote is unusable.',
+    formula: 'call_mid + put_mid',
+  },
+  {
+    id: 'opt-pc-ratios',
+    term: 'Put/Call Ratios (Volume & OI)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Total put volume ÷ call volume (today’s non-stale volume) and total put OI ÷ call OI. Hover or focus the ? tooltip for included/excluded contract counts. QUORIX shows "Low data" when fewer than half of contracts are included.',
+  },
+  {
+    id: 'opt-iv-skew',
+    term: 'IV Skew',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Implied volatility across strikes for a single expiration. QUORIX plots only usable quotes within ±10% of spot and breaks lines where data is missing.',
+  },
+  {
+    id: 'opt-iv-term',
+    term: 'IV Term Structure',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'ATM implied volatility plotted across upcoming expirations to show how expected volatility changes with time. Provider points appear in blue; computed BSM fallback points appear in amber.',
+  },
+  {
+    id: 'opt-indicative-feed',
+    term: 'Indicative Feed & Dashes (—)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'QUORIX uses Alpaca’s free indicative options feed: quotes are indicative/modified and option trades are delayed 15 minutes, while underlying spot is a real-time IEX trade. Missing, stale, or unusable values always render as — (never 0).',
+  },
+  {
+    id: 'opt-unusual-options',
+    term: 'Unusual Options',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Flags tracked-equity option contracts with elevated today’s volume relative to open interest: Volume ≥ 1,000 AND Open Interest ≥ 100 AND Vol/OI ≥ 2.0x. Contracts with reported OI = 0 and Volume ≥ 1,000 are grouped separately as NEW. Missing (null) OI is never flagged and never NEW. Same-day (0DTE) expiries are excluded by default unless "Include 0DTE" is enabled.',
+  },
+  {
+    id: 'opt-strategy-calc',
+    term: 'Strategy Calculator',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Models covered calls, cash-secured puts, and vertical call/put spreads per contract (×100 shares) at expiration. Values exclude commissions, fees, slippage, dividends, and early assignment risk. Prefilled from the active option chain and editable by hand.',
+  },
+  {
+    id: 'opt-expected-move-band',
+    term: 'Expected-Move Band (GP & ASK)',
+    category: 'OPTIONS',
+    screen: 'OPTIONS',
+    definition: 'Shows the market-implied ATM straddle range (spot ± (ATM call mid + ATM put mid)) on GP and in ASK answers. This reflects the size of the move priced in by the options market — it is not a directional forecast or guaranteed range.',
+  },
   {
     id: 'hilo' as any,
     term: 'HILO',
@@ -927,6 +1105,7 @@ export type TerminalGlossaryCode =
   | 'HILO'
   | 'POLY'
   | 'SETT'
+  | 'OPTIONS'
   | 'HELP';
 
 export interface TerminalGlossaryTabConfig {
@@ -946,6 +1125,7 @@ export const TERMINAL_GLOSSARY_TABS: readonly TerminalGlossaryTabConfig[] = ([
   { code: 'ANR', category: 'ANR' },
   { code: 'UA', category: 'UA' },
   { code: 'INST', category: 'INST' },
+  { code: 'OPTIONS', category: 'OPTIONS' },
   { code: 'SCR', category: 'SCREENER' },
   { code: 'CRNC', category: 'CRNC' },
   { code: 'ECO', category: 'ECO' },
@@ -969,6 +1149,8 @@ const SCREEN_TO_GLOSSARY_MAP: Record<string, TerminalGlossaryCode> = {
   ANR: 'ANR',
   UA: 'UA',
   INST: 'INST',
+  OPTIONS: 'OPTIONS',
+  OMON: 'OPTIONS',
   SCR: 'SCR',
   SCREENER: 'SCR',
   CRNC: 'CRNC',
@@ -1110,6 +1292,28 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
 
   // Resolve active category or screen based on activeCode
   const activeTabConfig = TERMINAL_GLOSSARY_TABS.find((tab) => tab.code === activeCode) || TERMINAL_GLOSSARY_TABS[0];
+  const tabListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const rafId = requestAnimationFrame(() => {
+      const list = tabListRef.current;
+      if (!list) return;
+      const btn = list.querySelector<HTMLButtonElement>(`#glossary-tab-${activeCode}`);
+      if (!btn) return;
+      const maxScroll = Math.max(0, list.scrollWidth - list.clientWidth);
+      const rawLeft = btn.offsetLeft - (list.clientWidth - btn.offsetWidth) / 2;
+      const targetLeft = Math.max(0, Math.min(maxScroll, rawLeft));
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      list.scrollTo({
+        left: targetLeft,
+        behavior: prefersReduced ? 'auto' : 'smooth',
+      });
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, [isOpen, activeCode]);
 
   const filteredTerms = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1188,9 +1392,10 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
         {/* Terminal Code Tab Strip */}
         <div className="px-4 py-2 border-b border-[#222] bg-[#050505] shrink-0">
           <div
+            ref={tabListRef}
             role="tablist"
             aria-label="Glossary screen sections"
-            className="flex items-center gap-2 overflow-x-auto scrollbar-none whitespace-nowrap"
+            className="relative flex items-center gap-2 overflow-x-auto scrollbar-none whitespace-nowrap"
           >
             {TERMINAL_GLOSSARY_TABS.map((tab) => {
               const isActive = activeCode === tab.code;
@@ -1298,7 +1503,7 @@ export const TerminalGlossaryModal: React.FC<TerminalGlossaryModalProps> = ({
                         </span>
                       )}
                     </dt>
-                    {(entry.category === 'CANDLESTICK' || entry.category === 'STRUCTURAL') && (
+                    {(entry.category === 'CANDLESTICK' || entry.category === 'STRUCTURAL' || entry.category === 'OPTIONS') && (
                       <GlossaryPatternIllustration entryId={entry.id} />
                     )}
                     <dd className="text-xs text-zinc-200 mt-1 leading-relaxed">

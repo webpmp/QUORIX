@@ -146,11 +146,11 @@ export default function CommandPanel({
         >
           {!isCommandsCollapsed && (
             <>
-              <div className="px-3 pt-3 pb-2 shrink-0 text-xs text-zinc-300 font-bold tracking-widest uppercase">
+              <div className="px-2 pt-3 pb-2 shrink-0 text-xs text-zinc-300 font-bold tracking-widest uppercase">
                 <span>Terminal Commands</span>
               </div>
               
-              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-3 pb-3 space-y-1">
+              <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none px-2 pb-3 space-y-1">
                 {commands.map((cmd) => {
                   const isSelected = activeScreen === cmd.code || (cmd.code === 'SETT' && activeScreen === 'SETTINGS');
                   return (
@@ -158,14 +158,14 @@ export default function CommandPanel({
                       key={cmd.code}
                       onClick={() => onSelectScreen(cmd.code)}
                       title={`${cmd.code} - ${cmd.name}: ${cmd.description}`}
-                      className={`w-full text-left min-h-8 px-2 py-1.5 rounded transition-all flex items-center space-x-2.5 ${
+                      className={`w-full text-left min-h-8 px-1.5 py-1.5 rounded transition-all flex items-center space-x-2 ${
                         isSelected
                           ? 'bg-[#1a1a1a] border border-[#ff9900] text-white'
                           : 'bg-[#010101] hover:bg-[#111] border border-transparent text-zinc-300'
                       }`}
                       id={`cmd-shortcut-${cmd.code}`}
                     >
-                      <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-16 text-center shrink-0">
+                      <div className="bg-black border border-[#3a3a3a] px-1.5 py-0.5 rounded text-xs text-[#ff9900] font-bold w-[68px] text-center shrink-0">
                         {cmd.code}
                       </div>
                       

@@ -22,6 +22,7 @@ import type { StockData } from '../types';
 import StickyScreenHeader from './StickyScreenHeader';
 import CompanyLogo from './CompanyLogo';
 import { TerminalTooltip } from './TerminalTooltip';
+import UnusualOptionsTab from './UnusualOptionsTab';
 
 export interface ScannerCandidate {
   symbol: string;
@@ -477,7 +478,8 @@ export default function UnusualActivityScreen({
   onSelectTicker,
   filterTicker,
 }: UnusualActivityScreenProps) {
-  const [activeTab, setActiveTab] = useState<SignalTab>('PRICE_MOMENTUM');
+  const [activeTab, setActiveTab] = useState<SignalTab | 'UNUSUAL_OPTIONS'>('PRICE_MOMENTUM');
+  const [optionsRefreshSignal, setOptionsRefreshSignal] = useState(0);
   const [scanData, setScanData] = useState<UnusualActivityScannerResponse | null>(() => globalScanCache?.data || null);
   const [isLoading, setIsLoading] = useState<boolean>(() => !globalScanCache?.data);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -593,6 +595,10 @@ export default function UnusualActivityScreen({
   }, [fetchScan]);
 
   const handleRefresh = () => {
+    if (activeTab === 'UNUSUAL_OPTIONS') {
+      setOptionsRefreshSignal((n) => n + 1);
+      return;
+    }
     if (isRefreshing) return;
     fetchScan(true);
   };
@@ -718,6 +724,7 @@ export default function UnusualActivityScreen({
                 { id: 'UNUSUAL_VOLUME', label: 'UNUSUAL VOLUME' },
                 { id: 'TRADE_ACTIVITY', label: 'TRADE ACTIVITY' },
                 { id: 'NEW_HIGHS_LOWS', label: 'NEW HIGHS / LOWS' },
+                { id: 'UNUSUAL_OPTIONS', label: 'UNUSUAL OPTIONS' },
               ] as const
             ).map((tab) => (
               <button
@@ -777,6 +784,15 @@ export default function UnusualActivityScreen({
       </StickyScreenHeader>
 
       {/* Main Table Area */}
+      {activeTab === 'UNUSUAL_OPTIONS' ? (
+        <UnusualOptionsTab
+          stocks={stocks}
+          onSelectTicker={onSelectTicker}
+          tickerQuery={tickerQuery}
+          minPrice={minPrice}
+          refreshSignal={optionsRefreshSignal}
+        />
+      ) : (
       <div className="flex-1 overflow-auto min-h-0 border border-[#222] rounded bg-black mt-1">
         {isLoading && !scanData ? (
           <div className="p-3 space-y-2.5" aria-busy="true" aria-label="Loading unusual activity">
@@ -1063,6 +1079,7 @@ export default function UnusualActivityScreen({
           </table>
         )}
       </div>
+      )}
 
     </div>
   );

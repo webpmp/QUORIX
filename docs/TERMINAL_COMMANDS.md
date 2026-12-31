@@ -26,6 +26,7 @@
 | `UA` | UNUSUAL, ACTIVITY SCANNER, SCANNER | Market momentum & vol scanner | `optional_ticker` | UA (Under Armour Inc., NYSE) |
 | `HILO` | HIGHS, LOWS, BREADTH | 52-week highs, lows & breadth | `none` | — |
 | `INST` | 13F, INSTITUTIONAL, ACTIVITY | 13F Holdings & Accumulation | `optional_ticker` | — |
+| `OPTIONS` | OMON | Option chain, IV skew & term structure | `optional_ticker` | — |
 | `CON` | — | House member trades filter | `free_text` | Use $CON for CON |
 | `FND` | FUNDAMENTALS | DES Financial Health & Cash Flow | `optional_ticker` | Use $FND for FND |
 | `SCR` | SCREENER | Quality Growth stock screener rankings | `none` | — |

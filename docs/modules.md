@@ -177,6 +177,27 @@ The News Hub provides a consolidated, real-time stream of financial and market n
 
 ---
 
+### Options Chain (`OPTIONS`)
+
+Options Chain (`OPTIONS`, hidden alias `OMON`) displays equity option chains, implied volatility curves, and positioning analytics powered by Alpaca's indicative options snapshots and `/v2/options/contracts` open interest data.
+
+- **Chain Table & Expiry Selector**: Calls left, strike center, puts right, defaulting to the nearest expiration at least 1 day out and strikes within ±10% of spot (with a toggle to show all strikes). Highlights the at-the-money strike, marks missing or stale values as `—`, and flags computed Black-Scholes-Merton IV and delta fallbacks with a `c` superscript.
+- **Summary Metrics**: Expected Move (`ATM call mid + ATM put mid`, matching `GP` and `ASK`), Put/Call Volume ratio (today's non-stale volume), and Put/Call OI ratio with included/excluded contract counts and low-data qualifications in tooltips.
+- **Interactive Charts**: Expandable OI by Strike, IV Skew (±10% of spot), and IV Term Structure charts with load animations, hover/keyboard crosshairs, and spot price markers.
+- **Strategy Calculator (`STRATEGY CALC` tab)**: Covered calls, cash-secured puts, and bull and bear call and put verticals, prefilled from the selected expiry and editable. Shows breakeven, max gain, max loss, and a payoff chart at expiration, excluding fees and early assignment.
+- **Unusual Options (`UA` → Unusual Options)**:
+  - Scans tracked equities for expiries within 60 days. Flags volume of at least 1,000 with open interest of at least 100 and volume/OI of at least 2.0x. Contracts with zero reported OI and at least 1,000 volume are marked `NEW`; unknown OI is never flagged.
+  - Same-day expiries are hidden unless `INCLUDE 0DTE` is on. Supports ticker and minimum underlying price filters.
+- **Expected Move (`GP` and `ASK`)**:
+  - `GP`: The `STUDIES` menu adds an expected-move cone on daily views (3M, 6M, 1Y), defaulting to the first expiry at least 30 days out.
+  - `ASK`: Answers questions such as "What move is priced into NVDA by Friday?" from calculated values, adjusting for market holidays. It does not predict direction.
+  - The estimate is the at-the-money call mid plus put mid, using indicative, delayed option quotes.
+- **Data Disclosure**: Labels indicative quotes and 15-minute delayed option data alongside the real-time IEX spot price and open interest date.
+
+<img src="screenshots/options.png" alt="QUORIX Options Chain (OPTIONS)" width="800">
+
+---
+
 ### Polymarket Screener (`POLY`)
 
 The Polymarket Screener surfaces live predictive market odds, trading volume, liquidity, and probability spreads powered by the decentralized Polymarket Gamma API.

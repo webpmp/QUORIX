@@ -247,6 +247,7 @@ test('resolveSidebarScreenTarget maps QTV, INST, CON, and FND to renderable Work
     'UA',
     'HILO',
     'INST',
+    'OPTIONS',
     'SCR',
     'CRNC',
     'ECO',

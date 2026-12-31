@@ -121,6 +121,14 @@ export const TERMINAL_COMMANDS: TerminalCommandEntry[] = [
     argumentSpec: 'optional_ticker',
   },
   {
+    code: 'OPTIONS',
+    name: 'OPTIONS CHAIN',
+    description: 'Option chain, IV skew & term structure',
+    category: 'Equities',
+    aliases: ['OMON'],
+    argumentSpec: 'optional_ticker',
+  },
+  {
     code: 'CON',
     name: 'CONGRESSIONAL TRADING',
     description: 'House member trades filter',
