@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { parseFundamentalsQuery, parseChartQuery, classifyVisualIntent } from '../src/utils/qiQueryClassifier';
+import { parseFundamentalsQuery, parseChartQuery, classifyVisualIntent, MAX_QUERY_LENGTH } from '../src/utils/qiQueryClassifier';
 import { resolveQueryTickers } from '../src/utils/qiConversationContext';
 import { buildQiFundamentalsPayload } from '../src/utils/qiFundamentals';
 import { loadQiFundamentals } from '../src/server/qiFundamentals';
@@ -207,4 +207,11 @@ test('classifyVisualIntent table-driven matrix: metric words win over generic ch
   assert.equal(resolveQueryTickers('show me the revenue chart', [], []).tickers.length, 0);
   assert.deepEqual(resolveQueryTickers('show me their revenue', [], ['NVDA']).tickers, ['NVDA']);
   assert.deepEqual(resolveQueryTickers('and their price chart', [], ['NVDA']).tickers, ['NVDA']);
+});
+
+test('classifyVisualIntent enforces MAX_QUERY_LENGTH and handles pathological whitespace safely', () => {
+  assert.equal(classifyVisualIntent('when does AAPL report earnings?').kind, 'none');
+  assert.equal(classifyVisualIntent('when does ' + '\t'.repeat(500) + 'report').kind, 'none');
+  assert.equal(classifyVisualIntent('chart ' + ' '.repeat(500) + 'market share').kind, 'unsupported');
+  assert.equal(classifyVisualIntent('show me revenue chart for NVDA ' + 'x'.repeat(MAX_QUERY_LENGTH)).kind, 'none');
 });
