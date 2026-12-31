@@ -3,7 +3,6 @@ import { QiBlockButton } from './QiBlockButton';
 import {
   AnrMetricBox,
   AnrBoxFooter,
-  RATING_CATEGORIES,
 } from '../utils/reportFormatting';
 import type { QiAnalystBlockItem, QiAnalystPayload } from '../utils/qiAnalyst';
 
@@ -158,46 +157,6 @@ const QiAnalystCard: React.FC<{
             />
           }
         />
-      </div>
-
-      {/* CURRENT Rating Breakdown Bars */}
-      <div className="p-3 rounded bg-zinc-900/30 border border-[#2a2a2a] space-y-2">
-        <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400 border-b border-[#2a2a2a] pb-1">
-          CURRENT ({item.total} {item.total === 1 ? 'ANALYST' : 'ANALYSTS'})
-        </div>
-        {RATING_CATEGORIES.map((cat, cIdx) => {
-          const count = item.counts[cat.key];
-          const pct = distTotal > 0 ? (count / distTotal) * 100 : 0;
-          return (
-            <div key={cat.key} className="space-y-1">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-xs font-medium text-zinc-300 uppercase tracking-wide">
-                  {cat.label}
-                </span>
-                <span
-                  className={`text-sm font-bold font-mono tabular-nums ${
-                    count > 0 ? cat.textClass : 'text-zinc-400'
-                  }`}
-                >
-                  {count}
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-xs bg-zinc-900 overflow-hidden">
-                {count > 0 && (
-                  <div
-                    style={
-                      {
-                        width: `${pct}%`,
-                        '--anr-delay': `${cIdx * 80}ms`,
-                      } as React.CSSProperties
-                    }
-                    className={`h-full anr-grow ${cat.barClass}`}
-                  />
-                )}
-              </div>
-            </div>
-          );
-        })}
       </div>
 
       <p className="text-xs font-sans text-zinc-300 leading-relaxed">

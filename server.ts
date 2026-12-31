@@ -77,6 +77,7 @@ import {
   parseChartQuery,
   parseFundamentalsQuery,
   shouldRouteToNews,
+  extractNewsSearchTopic,
   classifyMarketSessionQuery,
   classifyMarketBreadthQuery,
   isSingleStockHiloQuery,
@@ -88,6 +89,38 @@ import {
   buildDeterministicMarketSummary,
   type RawYahooQuote,
 } from "./src/server/marketSessionSnapshot";
+import {
+  fetchMultiSourceHeadlines,
+  detectMarketPremiseCorrection,
+  formatMarketNewsFallback,
+  formatWorstSectorsAnswer,
+} from "./src/server/qiNewsFetcher";
+
+async function fetchAlpacaNewsArticles(symbols: string[], limit = 10): Promise<any[]> {
+  const keyId = (process.env.APCA_API_KEY_ID || process.env.ALPACA_API_KEY || "").trim();
+  const secretKey = (process.env.APCA_API_SECRET_KEY || process.env.ALPACA_API_SECRET || "").trim();
+  if (!keyId || !secretKey || symbols.length === 0) return [];
+  try {
+    const startIso = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const params = new URLSearchParams({
+      symbols: symbols.join(","),
+      start: startIso,
+      sort: "desc",
+      limit: String(limit),
+    });
+    const r = await fetch(`https://data.alpaca.markets/v1beta1/news?${params.toString()}`, {
+      headers: {
+        "APCA-API-KEY-ID": keyId,
+        "APCA-API-SECRET-KEY": secretKey,
+      },
+    });
+    if (!r.ok) return [];
+    const data = (await r.json()) as any;
+    return Array.isArray(data?.news) ? data.news : [];
+  } catch {
+    return [];
+  }
+}
 import { parseMarketSessionDate } from "./src/utils/marketSessionDateParser";
 import { loadQiFundamentals } from "./src/server/qiFundamentals";
 import {
@@ -1559,34 +1592,68 @@ export async function runExistingApiFallback(params: {
     }
   }
 
-  // 4. News / Web Headlines via Yahoo Finance Search News (structured payload)
+  // 4. News / Web Headlines via Alpaca (primary) + multi-source fallback (NewsAPI, NewsData, Yahoo Finance)
   if (isNewsQuery) {
     const primaryTicker = tickers.length > 0 ? tickers[0].toUpperCase() : undefined;
-    const topic =
-      primaryTicker ||
-      command.replace(/\b(latest|news|on|for|search the web|today's|recent|headlines|headline|movers)\b/gi, "").trim() ||
-      "stock market";
-    const searchTopic = tickers.length > 0 ? tickers.join(" ") : topic;
-    const searchRes = await fetchYahooSearch(searchTopic, 3, 8);
+    const cleanTopic = extractNewsSearchTopic(command, tickers);
+    const topicLabel = cleanTopic || "stock market";
+
+    const newsApiKey = getActiveApiKey("NEWS_API_KEY");
+    const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
+    const alpacaSymbols =
+      tickers.length > 0 ? tickers.map((t) => t.toUpperCase()) : ["SPY", "QQQ", "DIA"];
+
+    const newsResult = await fetchMultiSourceHeadlines(cleanTopic, {
+      fetchAlpaca: (syms) => fetchAlpacaNewsArticles(syms, 10),
+      alpacaSymbols,
+      fetchYahoo: (q, qCount, nCount) => fetchYahooSearch(q, qCount, nCount),
+      fetchNewsApi: newsApiKey
+        ? async (q) => {
+            const url = q
+              ? `https://newsapi.org/v2/everything?q=${encodeURIComponent(q)}&language=en&sortBy=publishedAt&pageSize=8`
+              : `https://newsapi.org/v2/top-headlines?category=business&country=us&pageSize=8`;
+            const r = await fetch(url, { headers: { "X-Api-Key": newsApiKey } });
+            if (!r.ok) return [];
+            const data = (await r.json()) as any;
+            return Array.isArray(data?.articles) ? data.articles : [];
+          }
+        : undefined,
+      fetchNewsData: newsdataKey
+        ? async (q) => {
+            const url = q
+              ? `https://newsdata.io/api/1/news?apikey=${encodeURIComponent(newsdataKey)}&q=${encodeURIComponent(q)}&language=en`
+              : `https://newsdata.io/api/1/news?apikey=${encodeURIComponent(newsdataKey)}&category=business&language=en`;
+            const r = await fetch(url);
+            if (!r.ok) return [];
+            const data = (await r.json()) as any;
+            return Array.isArray(data?.results) ? data.results : [];
+          }
+        : undefined,
+    });
+
     const lines: string[] = [];
     const links: Array<{ title: string; url: string }> = [];
-    const fetchedAt = new Date().toISOString();
+    const fetchedAt = newsResult.fetchedAt;
 
-    lines.push(`LIVE MARKET NEWS DISPATCH — QUERY: "${searchTopic.toUpperCase()}"`);
+    lines.push(`LIVE MARKET NEWS DISPATCH — QUERY: "${topicLabel.toUpperCase()}"`);
     lines.push(`${"=".repeat(72)}`);
+    if (newsResult.topicEmptyNote) {
+      lines.push(newsResult.topicEmptyNote);
+      lines.push("");
+    }
 
     const rawItems: QiNewsItem[] = [];
-    if (searchRes.news.length === 0) {
+    if (newsResult.items.length === 0) {
       lines.push("No live headlines matched this exact query. Try the NEWS tab for the full multi-source feed.");
     } else {
-      for (const item of searchRes.news) {
-        const dt = item.providerPublishTime
-          ? new Date(item.providerPublishTime * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC"
+      for (const item of newsResult.items) {
+        const dt = item.publishedAt
+          ? item.publishedAt.replace("T", " ").slice(0, 16) + " UTC"
           : "LIVE";
-        lines.push(`[${dt}] ${item.publisher || "MarketWire"}`);
+        lines.push(`[${dt}] ${item.publisher}`);
         lines.push(`  ${item.title}`);
         lines.push("");
-        if (item.link) links.push({ title: `${item.publisher || "Source"}: ${item.title}`, url: item.link });
+        if (item.url) links.push({ title: `${item.publisher}: ${item.title}`, url: item.url });
 
         let relevance: QiNewsItem["relevance"] = "general";
         if (primaryTicker) {
@@ -1595,7 +1662,7 @@ export async function runExistingApiFallback(params: {
               title: item.title,
               source: item.publisher,
               relatedTickers: item.relatedTickers,
-              url: item.link,
+              url: item.url,
             },
             primaryTicker
           );
@@ -1603,28 +1670,30 @@ export async function runExistingApiFallback(params: {
         }
 
         rawItems.push({
-          headline: item.title || "",
-          publisher: item.publisher || "MarketWire",
-          publishedAt: item.providerPublishTime
-            ? new Date(item.providerPublishTime * 1000).toISOString()
-            : fetchedAt,
-          url: item.link || "",
+          headline: item.title,
+          publisher: item.publisher,
+          publishedAt: item.publishedAt || fetchedAt,
+          url: item.url,
           relevance,
         });
       }
     }
-    lines.push(`SOURCE: YAHOO FINANCE LIVE NEWS STREAM`);
+    const providerLabel =
+      newsResult.providersUsed.length > 0
+        ? newsResult.providersUsed.join(", ")
+        : "Yahoo Finance live news stream";
+    lines.push(`SOURCE: ${providerLabel.toUpperCase()}`);
 
     const items = dedupeNewsItems(rawItems);
     const payload: QiNewsPayload = {
       type: "news",
       query: command,
       ...(primaryTicker ? { ticker: primaryTicker } : {}),
-      topic,
+      topic: topicLabel,
       fetchedAt,
-      provider: "Yahoo Finance live news stream",
+      provider: providerLabel,
       summary: {
-        text: buildDeterministicNewsSummary(items, primaryTicker, topic),
+        text: buildDeterministicNewsSummary(items, primaryTicker, topicLabel),
         source: "fallback",
       },
       items,
@@ -2106,9 +2175,166 @@ app.post("/api/terminal/analyze", async (req, res) => {
       });
     }
 
+    const isWorstSectorsQuery =
+      /\b(?:which|what)\s+sectors?\s+(?:are|were)\s+(?:hit\s+hardest|down|falling|dropping|lagging|worst|most\s+affected)\b/i.test(
+        cmdStr
+      );
+    if (isWorstSectorsQuery) {
+      const worstSummary = formatWorstSectorsAnswer(snapshotResult.snapshot, 5);
+      console.log(
+        `[QI ANALYZE] route=market_session_sectors provider=deterministic cacheHit=${snapshotResult.cacheHit} elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: worstSummary,
+        format: "markdown",
+        links: [{ title: "Yahoo Finance", url: "https://finance.yahoo.com" }],
+        headlines: [],
+        provider: "deterministic",
+        modelId: "DETERMINISTIC (NO LLM)",
+        dataProviders: ["YAHOO"],
+        grounded: true,
+        modelUsed: "market-session-sectors",
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    const isCausalOrSummaryMarket =
+      marketSessionIntent.isCausal || /\b(summari[sz]e|what\s+happened)\b/i.test(cmdStr);
+    if (isCausalOrSummaryMarket) {
+      const newsApiKey = getActiveApiKey("NEWS_API_KEY");
+      const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
+      const newsResult = await fetchMultiSourceHeadlines("stock market today", {
+        fetchAlpaca: (syms) => fetchAlpacaNewsArticles(syms, 10),
+        alpacaSymbols: ["SPY", "QQQ", "DIA"],
+        fetchYahoo: (q, qCount, nCount) => fetchYahooSearch(q, qCount, nCount),
+        fetchNewsApi: newsApiKey
+          ? async () => {
+              const r = await fetch(
+                `https://newsapi.org/v2/everything?q=${encodeURIComponent('"S&P 500" OR "stock market" OR "Wall Street"')}&language=en&sortBy=publishedAt&pageSize=8`,
+                { headers: { "X-Api-Key": newsApiKey } }
+              );
+              if (!r.ok) return [];
+              const data = (await r.json()) as any;
+              return Array.isArray(data?.articles) ? data.articles : [];
+            }
+          : undefined,
+        fetchNewsData: newsdataKey
+          ? async () => {
+              const r = await fetch(
+                `https://newsdata.io/api/1/news?apikey=${encodeURIComponent(newsdataKey)}&q=${encodeURIComponent('"S&P 500" OR "stock market" OR "Wall Street"')}&language=en`
+              );
+              if (!r.ok) return [];
+              const data = (await r.json()) as any;
+              return Array.isArray(data?.results) ? data.results : [];
+            }
+          : undefined,
+      });
+
+      const sp = snapshotResult.snapshot.indexes.find((i) => i.symbol === "^GSPC");
+      const premiseNote = detectMarketPremiseCorrection(cmdStr, sp?.changePercent);
+      const dataSummary = buildDeterministicMarketSummary(snapshotResult.snapshot, {
+        focus: marketSessionIntent.focus,
+        isCausal: false,
+      });
+      const numberedHeadlines = newsResult.items.slice(0, 8);
+      const headlineLines = numberedHeadlines
+        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}`)
+        .join("\n");
+      const marketPrompt = [
+        `Answer "${cmdStr}" concisely (2-3 sentences) using ONLY the data and numbered headlines below.`,
+        premiseNote ? `Premise check: ${premiseNote}` : "",
+        `Do NOT repeat the S&P 500 price or percent change line—that is already shown in the MARKET SESSION block below.`,
+        `Cite every cause with its [n] marker. If no headline explains the drop, state that plainly and briefly summarize what the top market headlines do report.`,
+        `Market data:\n${dataSummary}`,
+        headlineLines ? `Headlines:\n${headlineLines}` : `Headlines: none retrieved.`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      let writtenAnswer: string | null = null;
+      let usedProvider = "fallback";
+      let usedModelId = "DETERMINISTIC (NO LLM)";
+      if (eff.mode !== "none") {
+        const localSources = numberedHeadlines
+          .filter((h) => h.url)
+          .map((h) => ({ title: h.title, publisher: h.publisher, domain: h.publisher, url: h.url }));
+        const marketSystem =
+          "Be concise, factual, and strictly grounded. Attribute every stated cause to a numbered [n] headline. If no headline explains the move, say so plainly.";
+        const marketChain = await runQiProviderChain({
+          providers: {
+            gemini: createGeminiProvider(ai),
+            local: createLocalProvider(),
+          },
+          breaker: qiQuotaBreaker,
+          providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+          providerOrder: eff.order,
+          groundingSetting: "off",
+          geminiModel: eff.geminiModel,
+          localModel: eff.localModel,
+          wantGrounding: false,
+          geminiSystem: marketSystem,
+          localSystem: marketSystem,
+          geminiPrompt: marketPrompt,
+          localPrompt: marketPrompt,
+          localSources,
+          temperature: 0.1,
+        });
+        if (marketChain?.result?.text) {
+          writtenAnswer = marketChain.result.text.trim();
+          usedProvider = marketChain.result.providerId;
+          usedModelId = marketChain.result.modelId || marketChain.result.providerId;
+        }
+      }
+
+      const combinedOutput = writtenAnswer
+        ? `${premiseNote ? premiseNote + "\n\n" : ""}${writtenAnswer}\n\n${dataSummary}`
+        : formatMarketNewsFallback({
+            command: cmdStr,
+            snapshot: snapshotResult.snapshot,
+            headlines: newsResult,
+          });
+
+      const links = numberedHeadlines
+        .filter((h) => h.url)
+        .map((h) => ({ title: `${h.publisher}: ${h.title}`, url: h.url }));
+
+      console.log(
+        `[QI ANALYZE] route=market_session_causal provider=${usedProvider} headlines=${numberedHeadlines.length} cacheHit=${snapshotResult.cacheHit} elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output: combinedOutput,
+        format: "markdown",
+        payload: {
+          kind: "market_session",
+          snapshot: snapshotResult.snapshot,
+          summary: dataSummary,
+          narrative: writtenAnswer
+            ? `${premiseNote ? premiseNote + "\n\n" : ""}${writtenAnswer}`
+            : premiseNote || undefined,
+          focus: marketSessionIntent.focus,
+          isCausal: true,
+          cacheHit: snapshotResult.cacheHit,
+        },
+        links,
+        headlines: numberedHeadlines.map((h) => ({
+          title: h.title,
+          source: h.publisher,
+          url: h.url,
+        })),
+        provider: usedProvider,
+        modelId: usedModelId,
+        dataProviders: ["YAHOO", ...newsResult.providersUsed.map((p) => p.toUpperCase())],
+        grounded: true,
+        modelUsed: usedModelId,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
     const summary = buildDeterministicMarketSummary(snapshotResult.snapshot, {
       focus: marketSessionIntent.focus,
-      isCausal: marketSessionIntent.isCausal,
+      isCausal: false,
     });
     console.log(
       `[QI ANALYZE] route=market_session provider=deterministic cacheHit=${snapshotResult.cacheHit} state=${snapshotResult.snapshot.session.state} elapsed=${Date.now() - startedAt}ms`
@@ -2134,6 +2360,199 @@ app.post("/api/terminal/analyze", async (req, res) => {
       modelUsed: "market-session-deterministic",
       timestamp: new Date().toISOString(),
     });
+  }
+
+  // 1c. Single-ticker causal / move queries (e.g. "aapl down why?", "why did apple drop", "what is aapl down today?")
+  const isTickerCausalMove =
+    screen !== "DES" &&
+    screen !== "ANR" &&
+    /\b(why|down|up|drop(?:ped|ping)?|fall(?:ing)?|fell|rally(?:ing)?|surge[sd]?|sell[- ]?off)\b/i.test(
+      cmdStr
+    ) &&
+    !/\b(compare|vs\.?|versus|analyst|consensus|rating|target|dividend|chart|graph|plot)\b/i.test(
+      cmdStr
+    );
+  if (isTickerCausalMove) {
+    const moveTickers = await resolveTickersWithLowercaseSearch(cmdStr, ticker);
+    if (moveTickers.length === 1) {
+      const sym = moveTickers[0].toUpperCase();
+      const SECTOR_TO_ETF: Record<string, string> = {
+        technology: "XLK",
+        "information technology": "XLK",
+        financials: "XLF",
+        "financial services": "XLF",
+        energy: "XLE",
+        healthcare: "XLV",
+        "health care": "XLV",
+        "consumer cyclical": "XLY",
+        "consumer discretionary": "XLY",
+        "consumer defensive": "XLP",
+        "consumer staples": "XLP",
+        industrials: "XLI",
+        "basic materials": "XLB",
+        materials: "XLB",
+        utilities: "XLU",
+        "real estate": "XLRE",
+        "communication services": "XLC",
+      };
+
+      const newsApiKey = getActiveApiKey("NEWS_API_KEY");
+      const newsdataKey = getActiveApiKey("NEWSDATA_API_KEY");
+
+      const [stockSummary, stockChart, spChart, tickerNews] = await Promise.all([
+        fetchYahooQuoteSummary(sym).catch(() => null),
+        fetchYahooChartSnapshot(sym).catch(() => null),
+        fetchYahooChartSnapshot("^GSPC").catch(() => null),
+        fetchMultiSourceHeadlines(sym, {
+          fetchAlpaca: (syms) => fetchAlpacaNewsArticles(syms, 10),
+          alpacaSymbols: [sym],
+          fetchYahoo: (q, qCount, nCount) => fetchYahooSearch(q, qCount, nCount),
+          fetchNewsApi: newsApiKey
+            ? async (q) => {
+                const r = await fetch(
+                  `https://newsapi.org/v2/everything?q=${encodeURIComponent(q || sym)}&language=en&sortBy=publishedAt&pageSize=8`,
+                  { headers: { "X-Api-Key": newsApiKey } }
+                );
+                if (!r.ok) return [];
+                const data = (await r.json()) as any;
+                return Array.isArray(data?.articles) ? data.articles : [];
+              }
+            : undefined,
+          fetchNewsData: newsdataKey
+            ? async (q) => {
+                const r = await fetch(
+                  `https://newsdata.io/api/1/news?apikey=${encodeURIComponent(newsdataKey)}&q=${encodeURIComponent(q || sym)}&language=en`
+                );
+                if (!r.ok) return [];
+                const data = (await r.json()) as any;
+                return Array.isArray(data?.results) ? data.results : [];
+              }
+            : undefined,
+        }),
+      ]);
+
+      const rawSector = String(stockSummary?.assetProfile?.sector || "").trim();
+      const sectorEtf =
+        SECTOR_TO_ETF[rawSector.toLowerCase()] || (sym === "AAPL" ? "XLK" : "SPY");
+      const sectorChart = await fetchYahooChartSnapshot(sectorEtf).catch(() => null);
+
+      const stockPrice = stockChart?.price;
+      const stockPct = stockChart?.changePercent;
+      const spPct = spChart?.changePercent;
+      const sectorPct = sectorChart?.changePercent;
+
+      const missing: string[] = [];
+      if (typeof stockPct !== "number") missing.push(`${sym} quote`);
+      if (typeof spPct !== "number") missing.push("S&P 500 quote");
+      if (typeof sectorPct !== "number") missing.push(`${sectorEtf} sector ETF quote`);
+      if (tickerNews.items.length === 0) missing.push(`${sym} headlines`);
+
+      const dataLines: string[] = [];
+      if (typeof stockPrice === "number" && typeof stockPct === "number") {
+        dataLines.push(
+          `${sym}: $${stockPrice.toFixed(2)} (${stockPct >= 0 ? "+" : ""}${stockPct.toFixed(2)}%)`
+        );
+      }
+      if (typeof spPct === "number") {
+        dataLines.push(`S&P 500 (^GSPC): ${spPct >= 0 ? "+" : ""}${spPct.toFixed(2)}%`);
+      }
+      if (typeof sectorPct === "number") {
+        dataLines.push(
+          `Sector ETF (${sectorEtf}${rawSector ? ` - ${rawSector}` : ""}): ${sectorPct >= 0 ? "+" : ""}${sectorPct.toFixed(2)}%`
+        );
+      }
+
+      const numberedHeadlines = tickerNews.items.slice(0, 8);
+      const headlineLines = numberedHeadlines
+        .map((h, i) => `[${i + 1}] ${h.publisher}: ${h.title}`)
+        .join("\n");
+
+      const premiseNote = detectMarketPremiseCorrection(cmdStr, stockPct);
+      const tickerPrompt = [
+        `Answer "${cmdStr}" concisely (2-4 sentences) using ONLY the data and numbered headlines below.`,
+        premiseNote ? `Premise check: ${premiseNote}` : "",
+        `Compare ${sym}'s move to the S&P 500 and its sector ETF (${sectorEtf}). Never describe ${sym} itself as a sector.`,
+        `Cite every cause with its [n] marker. If data or headlines are missing, state plainly what is missing — never guess or invent causes.`,
+        dataLines.length > 0 ? `Market data:\n${dataLines.join("\n")}` : "Market data: unavailable.",
+        missing.length > 0 ? `Missing data: ${missing.join(", ")}` : "",
+        headlineLines ? `Headlines:\n${headlineLines}` : "Headlines: none retrieved.",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      let writtenAnswer: string | null = null;
+      let usedProvider = "fallback";
+      let usedModelId = "DETERMINISTIC (NO LLM)";
+      if (eff.mode !== "none") {
+        const localSources = numberedHeadlines
+          .filter((h) => h.url)
+          .map((h) => ({ title: h.title, publisher: h.publisher, domain: h.publisher, url: h.url }));
+        const tickerSystem =
+          `Be concise, factual, and strictly grounded. Compare ${sym} to the S&P 500 and its sector ETF (${sectorEtf}). Cite every cause with [n]. Say plainly what is missing; never guess causes.`;
+        const tickerChain = await runQiProviderChain({
+          providers: {
+            gemini: createGeminiProvider(ai),
+            local: createLocalProvider(),
+          },
+          breaker: qiQuotaBreaker,
+          providerOverride: eff.mode === "auto" ? undefined : eff.mode,
+          providerOrder: eff.order,
+          groundingSetting: "off",
+          geminiModel: eff.geminiModel,
+          localModel: eff.localModel,
+          wantGrounding: false,
+          geminiSystem: tickerSystem,
+          localSystem: tickerSystem,
+          geminiPrompt: tickerPrompt,
+          localPrompt: tickerPrompt,
+          localSources,
+          temperature: 0.1,
+        });
+        if (tickerChain?.result?.text) {
+          writtenAnswer = tickerChain.result.text.trim();
+          usedProvider = tickerChain.result.providerId;
+          usedModelId = tickerChain.result.modelId || tickerChain.result.providerId;
+        }
+      }
+
+      const fallbackText = [
+        premiseNote || "",
+        dataLines.length > 0 ? `**Snapshot**\n${dataLines.map((l) => `- ${l}`).join("\n")}` : "",
+        missing.length > 0 ? `*Missing:* ${missing.join(", ")}` : "",
+        numberedHeadlines.length > 0
+          ? `**Headlines**\n${numberedHeadlines.map((h, i) => `- [${i + 1}] [${h.publisher}] ${h.title}`).join("\n")}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const output = writtenAnswer || fallbackText;
+      const links = numberedHeadlines
+        .filter((h) => h.url)
+        .map((h) => ({ title: `${h.publisher}: ${h.title}`, url: h.url }));
+
+      console.log(
+        `[QI ANALYZE] route=ticker_causal ticker=${sym} sectorEtf=${sectorEtf} provider=${usedProvider} headlines=${numberedHeadlines.length} elapsed=${Date.now() - startedAt}ms`
+      );
+      return res.json({
+        success: true,
+        output,
+        format: "markdown",
+        links,
+        headlines: numberedHeadlines.map((h) => ({
+          title: h.title,
+          source: h.publisher,
+          url: h.url,
+        })),
+        resolvedTickers: [sym],
+        provider: usedProvider,
+        modelId: usedModelId,
+        dataProviders: ["YAHOO", ...tickerNews.providersUsed.map((p) => p.toUpperCase())],
+        grounded: numberedHeadlines.length > 0 || dataLines.length > 0,
+        modelUsed: usedModelId,
+        timestamp: new Date().toISOString(),
+      });
+    }
   }
 
   // 1b. DES and ANR screens: default to Yahoo Finance first (fast deterministic report)
@@ -2632,7 +3051,9 @@ app.post("/api/terminal/analyze", async (req, res) => {
         if (askCtx.promptBlock) {
           const asOfDate = new Date().toLocaleDateString("en-CA");
           const analystRules = dataPlan.includes("analyst")
-            ? `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+            ? cmdTickers.length === 1
+              ? `\n\nANALYST ANSWER RULES:\n- The ANR visual cards above your response already display the consensus rating (BUY/HOLD/SELL), mean rating score, analyst count, and rating distribution.\n- Do NOT repeat the consensus rating, mean score, analyst count, or rating breakdown in your prose.\n- Do NOT include standalone "Consensus Rating" or "Analyst Breakdown" sections, and omit any duplicate "Consensus Rating" entry from "Analyst Consensus".\n- DO preserve the Mean Price Target and any associated upside/downside calculation, plus Key Financial Highlights, TTM Snapshot, Market Metrics, and company commentary.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+              : `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
             : "";
           const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}${analystRules}`;
           localPrompt += dataSection;
@@ -2851,6 +3272,28 @@ app.post("/api/terminal/analyze", async (req, res) => {
       }
     }
 
+    let inlineAnalyst: { type: "analyst"; items: NonNullable<ReturnType<typeof buildQiAnalystBlockItem>>[] } | undefined;
+    if (dataPlan.includes("analyst") && cmdTickers.length === 1) {
+      try {
+        const sym = cmdTickers[0].toUpperCase();
+        const [summary, chart] = await Promise.all([
+          fetchYahooQuoteSummary(sym),
+          fetchYahooChartSnapshot(sym),
+        ]);
+        const analystItem = buildQiAnalystBlockItem({
+          ticker: sym,
+          summary,
+          chart,
+          isBuyAdviceQuery: BUY_ADVICE_QUERY_RE.test(cmdStr),
+        });
+        if (analystItem) {
+          inlineAnalyst = { type: "analyst", items: [analystItem] };
+        }
+      } catch {
+        // Leave inlineAnalyst undefined if Yahoo data is unavailable
+      }
+    }
+
     const tier = dataPlan.length > 0 ? (chainRes.providerId === "gemini" ? 1 : 2) : 3;
     console.log(
       `[QI ANALYZE] route=ai plan=${dataPlan.join(",") || "none"} provider=${chainRes.providerId} model=${chainRes.modelId || "unknown"} tier=${tier} fallbacks=${limitReached ? "gemini-limit" : "none"} breaker=${qiQuotaBreaker.getStatus()} elapsed=${Date.now() - startedAt}ms`
@@ -2861,6 +3304,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
       format: "markdown",
       links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
       headlines: [],
+      ...(inlineAnalyst ? { analyst: inlineAnalyst } : {}),
       provider: chainRes.providerId,
       modelId: chainRes.modelId,
       dataProviders,

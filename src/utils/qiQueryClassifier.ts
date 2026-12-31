@@ -14,6 +14,12 @@ export const EXPLICIT_NEWS_CUE_RE = /\b(news|headlines?|search the web|latest ne
 export const ANALYSIS_INTENT_RE =
   /\b(explain|analy[sz]e|compare|summari[sz]e|describe|why|how\s+(?:do|does|would|will)|what\s+(?:is|are)|impact|affects?)\b/i;
 
+// Narrower intent check for explicit news lookups: do NOT treat "what", "how", or "?"
+// alone as analysis intent so "What's the latest news on AAPL?" and "any news on TSLA?"
+// stay in the news block. Only strong synthesis/causal cues go to the model.
+export const NEWS_MODEL_INTENT_RE =
+  /\b(why|summari[sz]e|explain|compare|analy[sz]e|vs\.?|versus|impact|affects?)\b/i;
+
 const FINANCIAL_METRIC_CUE_RE =
   /\b(revenue|sales|net\s+income|operating\s+income|gross\s+profit|ebitda|eps|margin|margins|cash\s+flow|fcf|free\s+cash\s+flow|market\s+cap|p\/e|pe\s+ratio|dividend|roe|roa|debt|balance\s+sheet|income\s+statement|earnings|valuation|fundamentals|financials)\b/i;
 
@@ -21,13 +27,77 @@ export function shouldRouteToNews(command: string, screen?: string): boolean {
   if (screen === 'NEWS') return true;
   const cmd = (command || '').trim();
   if (!cmd) return false;
-  if (EXPLICIT_NEWS_CUE_RE.test(cmd)) return true;
+  if (EXPLICIT_NEWS_CUE_RE.test(cmd)) {
+    if (NEWS_MODEL_INTENT_RE.test(cmd)) return false;
+    return true;
+  }
   if (!NEWS_QUERY_RE.test(cmd)) return false;
   // Broad news match (e.g. "latest", "movers") without explicit news cue:
   // if it has financial-metric or analysis intent, route to data-first analysis instead.
   if (FINANCIAL_METRIC_CUE_RE.test(cmd)) return false;
   if (ANALYSIS_INTENT_RE.test(cmd)) return false;
   return true;
+}
+
+const GENERIC_NEWS_TOPIC_WORDS = new Set([
+  'market', 'markets', 'stock', 'stocks', 'stock market', 'today', "today's", 'tonight',
+  'yesterday', 'this week', 'this morning', 'latest', 'recent', 'breaking', 'top',
+  'general', 'business', 'financial', 'economy', 'equities', 'wall street', 'us', 'u.s.',
+  'the', 'a', 'an', 'any', 'some', 'all', 'me', 'my', 'more', 'please', 'can', 'you',
+  'could', 'would', 'should', 'give', 'show', 'tell', 'find', 'get', 'search', 'web',
+  'what', "what's", 'whats', 'is', 'are', 'was', 'were', 'do', 'does', 'did',
+  'news', 'headline', 'headlines', 'story', 'stories', 'update', 'updates', 'movers',
+  'about', 'on', 'for', 'of', 'in', 'with', 'from', 'around', 'regarding',
+]);
+
+/**
+ * Extracts a clean topic query for news search without ever returning raw
+ * conversational prose. Returns `undefined` when there is no specific topic
+ * (caller should fetch general market headlines instead).
+ */
+export function extractNewsSearchTopic(command: string, tickers: string[] = []): string | undefined {
+  if (tickers.length > 0) {
+    return tickers.map((t) => t.toUpperCase()).join(' ');
+  }
+  const cmd = (command || '').trim();
+  if (!cmd) return undefined;
+
+  // Reject multi-clause questions (e.g. "can you summarize the news today? Why is the market down?")
+  // as raw topic strings; treat them as general market queries.
+  const firstClause = cmd.split(/[.?!]/)[0] || '';
+  const hasMultipleClauses = cmd.split(/[.?!]/).filter((s) => s.trim().length > 0).length > 1;
+  if (hasMultipleClauses && NEWS_MODEL_INTENT_RE.test(cmd)) {
+    return undefined;
+  }
+
+  // Prefer explicit topic after "about / on / for / regarding"
+  const prepMatch = firstClause.match(
+    /\b(?:news|headlines?|updates?|stories?|latest)\s+(?:about|on|for|regarding|around)\s+([^?!.]+)/i
+  );
+  let candidate = prepMatch ? prepMatch[1] : firstClause;
+
+  // Strip leading/trailing filler & news cue words
+  candidate = candidate
+    .replace(/\b(can\s+you|could\s+you|would\s+you|please|give\s+me|show\s+me|tell\s+me|search\s+the\s+web\s+for|search\s+the\s+web|find\s+me|what'?s|what\s+is|what\s+are|any|some|the\s+latest|latest|recent|breaking|today'?s?|today|tonight|yesterday|this\s+morning|this\s+week|news|headlines?|movers|stories?|updates?)\b/gi, ' ')
+    .replace(/\b(why|summari[sz]e|explain|compare|analy[sz]e)\b/gi, ' ')
+    .replace(/^[\s,:;\-–—"'()]+|[\s,:;\-–—"'()]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  if (!candidate) return undefined;
+
+  const lower = candidate.toLowerCase();
+  if (GENERIC_NEWS_TOPIC_WORDS.has(lower)) return undefined;
+
+  // If every remaining word is generic filler, there is no specific topic.
+  const words = lower.split(/\s+/).filter(Boolean);
+  if (words.length === 0 || words.every((w) => GENERIC_NEWS_TOPIC_WORDS.has(w))) {
+    return undefined;
+  }
+  // Guard against overly long conversational strings leaking into search providers.
+  if (words.length > 5) return undefined;
+
+  return candidate;
 }
 
 export const ANR_QUERY_RE =
@@ -259,7 +329,7 @@ const MARKET_SESSION_SECTOR_ALIASES: Array<{ re: RegExp; symbol: string }> = [
 ];
 
 const MARKET_SESSION_GENERAL_RE =
-  /\b(?:what\s+happened\s+(?:today|yesterday|tomorrow|this\s+morning|tonight|on\s+\w+|last\s+\w+|this\s+\w+|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|(?:the\s+day\s+before(?:\s+yesterday)?)|in\s+the\s+market(?:\s+(?:today|yesterday))?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|how(?:'s|\s+is|\s+are|\s+did)\s+(?:the\s+)?(?:market|stocks?|equities)(?:\s+(?:doing|do|perform(?:ing)?))?(?:\s+(?:today|yesterday|on\s+\w+|last\s+\w+))?|market\s+(?:recap|summary|wrap)|why\s+(?:is|did)\s+(?:the\s+)?market\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
+  /\b(?:what\s+happened\s+(?:today|yesterday|tomorrow|this\s+morning|tonight|on\s+\w+|last\s+\w+|this\s+\w+|\d{1,2}\/\d{1,2}(?:\/\d{4})?|\d{4}-\d{2}-\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}|(?:the\s+day\s+before(?:\s+yesterday)?)|in\s+the\s+(?:stock\s+)?market(?:\s+(?:today|yesterday))?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|what(?:'s|\s+is)\s+going\s+on\s+with\s+(?:the\s+)?(?:stock\s+)?(?:market|stocks?|equities)|how(?:'s|\s+is|\s+are|\s+did)\s+(?:the\s+)?(?:stock\s+)?(?:market|stocks?|equities)(?:\s+(?:doing|do|perform(?:ing)?))?(?:\s+(?:today|yesterday|on\s+\w+|last\s+\w+))?|market\s+(?:recap|summary|wrap)|(?:why|what)\s+(?:is|did)\s+(?:the\s+)?(?:stock\s+|u\.?s\.?\s+)?(?:market|stocks?|equities)\s+(?:down|up|fall(?:ing)?|drop(?:ping)?|sell(?:ing)?\s+off|rally(?:ing)?|ris(?:e|ing))|which\s+sectors?\s+(?:are|were)\s+(?:hit\s+hardest|down|up|falling|dropping|leading|lagging|worst|best|most\s+affected)|what\s+sectors?\s+(?:are|were)\s+(?:hit\s+hardest|down|up|leading|lagging))\b/i;
 
 const MARKET_SESSION_FOCUSED_RE =
   /\b(?:how\s+(?:did|is|are)\s+(?:\S+\s+){1,12}(?:do|doing|perform(?:ing)?)|why\s+(?:is|did)\s+(?:\S+\s+){1,12}(?:down|up|fall(?:ing)?|drop(?:ping)?|rally(?:ing)?|ris(?:e|ing)))\b/i;
@@ -277,8 +347,12 @@ export function classifyMarketSessionQuery(
   const cmd = (command || '').trim();
   if (!cmd || cmd.length > MAX_QUERY_LENGTH) return { isMarketSession: false, isCausal: false };
 
-  // Never intercept status, explicit news, or compare queries
-  if (isStatusQuery(cmd) || EXPLICIT_NEWS_CUE_RE.test(cmd) || COMPARE_QUERY_RE.test(cmd)) {
+  // Never intercept status or compare queries; allow explicit news queries ONLY when they
+  // carry model/analysis intent (e.g. "summarize the news today? Why is the market down?").
+  if (isStatusQuery(cmd) || COMPARE_QUERY_RE.test(cmd)) {
+    return { isMarketSession: false, isCausal: false };
+  }
+  if (EXPLICIT_NEWS_CUE_RE.test(cmd) && !NEWS_MODEL_INTENT_RE.test(cmd)) {
     return { isMarketSession: false, isCausal: false };
   }
 

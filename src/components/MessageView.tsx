@@ -26,6 +26,7 @@ export interface QIMessage {
   format?: 'markdown' | 'plain';
   links?: QILink[];
   payload?: unknown;
+  analyst?: QiAnalystPayload;
   provider?: 'gemini' | 'local' | 'fallback';
   modelId?: string;
   dataProviders?: string[];
@@ -387,9 +388,15 @@ export const MessageView: React.FC<MessageViewProps> = ({
             />
           ) : (answer.payload as QiMarketSessionPayload | undefined)?.kind === 'market_session' ? (
             <>
+              {(answer.payload as QiMarketSessionPayload).narrative ? (
+                <div className="mb-3 text-[13px] leading-relaxed text-zinc-200 whitespace-pre-wrap">
+                  {(answer.payload as QiMarketSessionPayload).narrative}
+                </div>
+              ) : null}
               <QiMarketSessionBlock
                 payload={answer.payload as QiMarketSessionPayload}
                 onRefresh={onRefreshMarketSession}
+                onOpenCommand={onOpenCommand}
               />
               <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
@@ -526,6 +533,14 @@ export const MessageView: React.FC<MessageViewProps> = ({
             </>
           ) : (
             <>
+              {answer.analyst && answer.analyst.items?.length > 0 && (
+                <div className="mb-3">
+                  <QiAnalystBlock
+                    payload={answer.analyst}
+                    onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                  />
+                </div>
+              )}
               {answer.format === 'markdown' ? (
                 <div
                   onClick={(e) => {
