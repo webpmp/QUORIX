@@ -994,6 +994,10 @@ export const TICKER_STOP_WORDS: Set<string> = new Set([
   "YIELD", "YIELDS",
 ]);
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export function extractTickersFromCommand(command: string, fallbackTicker?: string): string[] {
   const found: string[] = [];
   const add = (sym: string) => {
@@ -1006,7 +1010,7 @@ export function extractTickersFromCommand(command: string, fallbackTicker?: stri
 
   // 1. Named company/index keywords
   for (const [name, sym] of Object.entries(COMPANY_NAME_TO_TICKER)) {
-    const re = new RegExp(`(^|[^A-Z0-9])${name.replace("&", "\\&")}([^A-Z0-9]|$)`);
+    const re = new RegExp(`(^|[^A-Z0-9])${escapeRegExp(name)}([^A-Z0-9]|$)`);
     if (re.test(upper)) add(sym);
   }
 
@@ -1098,7 +1102,7 @@ export async function resolveTickersWithLowercaseSearch(
     if (
       Object.values(COMPANY_NAME_TO_TICKER).includes(sym) ||
       (fallbackTicker && sym === fallbackTicker.toUpperCase()) ||
-      new RegExp(`\\$${sym}\\b`, "i").test(command) ||
+      new RegExp(`\\$${escapeRegExp(sym)}\\b`, "i").test(command) ||
       KNOWN_EQUITY_TICKERS.has(sym)
     ) {
       confirmedDirect.push(sym);
