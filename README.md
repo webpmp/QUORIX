@@ -99,6 +99,7 @@ The QUORIX terminal provides 17 commands covering financial research, market ana
   - `NEWS META` sets the active ticker to Meta and displays Meta-filtered news.
   - `ANR GOOG` sets the active ticker to Alphabet and displays Analyst Recommendations.
   - `POLY TSLA` sets the active ticker to Tesla and displays related prediction markets.
+  - `OPTIONS SPY` sets the active ticker to SPY and displays the Options Chain.
 - **Subcommands with Arguments**:
   - `QTV [TICKER]` (e.g., `QTV`, `QTV AAPL`, `QTVAAPL`, `QTV TSLA`) opens QUORIX TV, optionally filtering financial news videos by ticker (supports both spaced and unspaced syntax).
   - `CON [politician name]` (e.g., `CON Pelosi`, `CON Nancy Pelosi`, `CON Schumer`) directly opens the Institutional Activity Monitor to its `CONGRESS` tab and filters congressional trading records by politician name.
