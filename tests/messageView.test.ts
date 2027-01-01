@@ -82,7 +82,10 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   );
 
   assert.equal(standaloneHtml.includes('USER'), false);
-  assert.equal(pairedHtml.includes('USER'), true);
+  assert.equal(pairedHtml.includes('USER'), false);
+  assert.equal(standaloneHtml.includes('User query:'), false);
+  assert.equal(pairedHtml.includes('<span class="sr-only">User query:</span>'), true);
+  assert.equal(pairedHtml.includes('aria-hidden="true">&gt;</span>'), true);
   assert.equal(pairedHtml.includes('Latest news on AAPL'), true);
 
   // Both contain the exact same QI inner block

@@ -449,11 +449,10 @@ export const MessageView: React.FC<MessageViewProps> = ({
     >
       {question && (
         <div className="bg-[#222] text-[#ff9900] p-3 border-b border-[#ff9900]/30">
-          <span className="text-xs block text-zinc-300 font-bold mb-1 uppercase tracking-wider">
-            USER
-          </span>
-          <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px]">
-            {question.text}
+          <span className="sr-only">User query:</span>
+          <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px] flex gap-2">
+            <span className="opacity-70 select-none" aria-hidden="true">&gt;</span>
+            <span>{question.text}</span>
           </div>
         </div>
       )}
