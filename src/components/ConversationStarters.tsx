@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import { classifyQiQuery, QiQueryRoute } from '../utils/qiQueryClassifier';
 
 export interface StarterContext {
@@ -250,16 +249,11 @@ export const ConversationStarters: React.FC<ConversationStartersProps> = ({
       <button
         type="button"
         onClick={onToggle}
-        className="w-full px-4 py-2.5 flex items-center justify-between hover:bg-[#0c0c0c] transition-colors cursor-pointer select-none"
+        className="w-full px-4 py-2.5 flex items-center justify-end gap-1.5 hover:bg-[#0c0c0c] transition-colors cursor-pointer select-none"
         aria-expanded={expanded}
       >
-        <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
-          {expanded ? (
-            <ChevronDown size={13} className="text-[#ff9900]" />
-          ) : (
-            <ChevronRight size={13} className="text-[#ff9900]" />
-          )}
-          QI — ASK COMMAND EXAMPLES
+        <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
+          EXAMPLES
         </span>
         <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
           {expanded ? '[-]' : '[+]'}

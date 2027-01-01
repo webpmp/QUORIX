@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { MessageView, QIMessage, TraceStep } from './MessageView';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
-import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
+import { ModelSwitcher, ModelSwitcherDrawer, loadQiModelPrefs } from './ModelSwitcher';
 import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
 import { RESERVED_COMMAND_TOKENS } from '../utils/terminalCommands';
 import { fetchFndFundamentals } from '../utils/fundamentalsClient';
@@ -339,6 +339,7 @@ export default function Workspace({
   const [userInput, setUserInput] = useState(() => askPrefillPrompt?.text || '');
   const [isAiLoading, setIsAiLoading] = useState(false);
   const [examplesExpanded, setExamplesExpanded] = useState(true);
+  const [modelPanelOpen, setModelPanelOpen] = useState(false);
   const [releaseSearch, setReleaseSearch] = useState(() => selectedEcoCategory || '');
   const [pressReleasesOnly, setPressReleasesOnly] = useState(false);
 
@@ -349,6 +350,8 @@ export default function Workspace({
   const lastProcessedQueryIdRef = useRef<number | null>(null);
   const lastProcessedPrefillIdRef = useRef<number | null>(null);
   const lastPrefillTextRef = useRef<string | null>(askPrefillPrompt?.text || null);
+  const askScrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const shouldAutoScrollRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastMessageRef = useRef<HTMLDivElement | null>(null);
   const prevMessagesLenRef = useRef<number>(0);
@@ -378,9 +381,9 @@ export default function Workspace({
   const [qiModelPrefs, setQiModelPrefs] = useState<QiModelPrefs>(() => loadQiModelPrefs());
   const [qiModelsData, setQiModelsData] = useState<QiModelsResponse | null>(null);
   const [activeTickers, setActiveTickers] = useState<string[]>([]);
-  const [qiPendingStatus, setQiPendingStatus] = useState<string>('STARTING');
+  const [qiPendingStatus, setQiPendingStatus] = useState<string>('CONNECTING TO MODEL');
   const [qiTraceSteps, setQiTraceSteps] = useState<TraceStep[]>([]);
-  const qiStatusQueueRef = useRef<{ current: string; lastShownAt: number }>({ current: 'STARTING', lastShownAt: 0 });
+  const qiStatusQueueRef = useRef<{ current: string; lastShownAt: number }>({ current: 'CONNECTING TO MODEL', lastShownAt: 0 });
   const chartSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
   const fndSwitchSeqRef = useRef<WeakMap<object, number>>(new WeakMap());
   const chartPeriodCacheRef = useRef<Map<string, QiChartPayload>>(new Map());
@@ -2478,14 +2481,14 @@ export default function Workspace({
     setExamplesExpanded(false);
     setMessages((prev) => [...prev, { sender: 'user', text: trimmed }]);
     setIsAiLoading(true);
-    setQiPendingStatus('STARTING');
+    setQiPendingStatus('CONNECTING TO MODEL');
     setQiTraceSteps([]);
     let latestTraceSteps: Array<{ label: string; at: number }> = [];
     const requestStartedAt = Date.now();
-    qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: requestStartedAt };
+    qiStatusQueueRef.current = { current: 'CONNECTING TO MODEL', lastShownAt: requestStartedAt };
     const reqId = `qi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const warnTimer = setTimeout(() => {
-      if (qiStatusQueueRef.current.current === 'STARTING') {
+      if (qiStatusQueueRef.current.current === 'CONNECTING TO MODEL') {
         console.warn(`[QI STATUS] no steps received for ${reqId}`);
       }
     }, 3000);
@@ -2569,6 +2572,7 @@ export default function Workspace({
       clearInterval(pollTimer);
       clearTimeout(warnTimer);
       setIsAiLoading(false);
+      requestAnimationFrame(() => bwriteInputRef.current?.focus({ preventScroll: true }));
     }
   };
 
@@ -2598,7 +2602,7 @@ export default function Workspace({
       onClearAskPrefillPrompt?.();
       const id = requestAnimationFrame(() => {
         if (bwriteInputRef.current) {
-          bwriteInputRef.current.focus();
+          bwriteInputRef.current.focus({ preventScroll: true });
           const len = askPrefillPrompt.text.length;
           bwriteInputRef.current.setSelectionRange(len, len);
         }
@@ -2618,8 +2622,11 @@ export default function Workspace({
   }, [activeScreen, userInput]);
 
   useEffect(() => {
+    const container = askScrollContainerRef.current;
     if (activeScreen === 'BWRITE') {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      if (container) {
+        container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+      }
       prevMessagesLenRef.current = messages.length;
       return;
     }
@@ -2627,19 +2634,54 @@ export default function Workspace({
       const lenIncreased = messages.length > prevMessagesLenRef.current;
       prevMessagesLenRef.current = messages.length;
       const lastMsg = messages[messages.length - 1];
-      if (isAiLoading || lastMsg?.sender === 'user') {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      } else if (lenIncreased && lastMsg?.sender === 'terminal') {
-        lastMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (lenIncreased || isAiLoading) {
+        shouldAutoScrollRef.current = true;
       }
+      const scrollEl = askScrollContainerRef.current;
+      if (!scrollEl) return;
+
+      const scrollToLatest = () => {
+        if (!shouldAutoScrollRef.current) return;
+        const card = lastMessageRef.current;
+        if (card && card.offsetHeight > scrollEl.clientHeight) {
+          scrollEl.scrollTop = Math.max(0, card.offsetTop - 12);
+        } else {
+          scrollEl.scrollTop = scrollEl.scrollHeight;
+        }
+      };
+
+      const onScroll = () => {
+        const distanceFromBottom =
+          scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+        shouldAutoScrollRef.current = distanceFromBottom <= 64;
+      };
+
+      scrollEl.addEventListener('scroll', onScroll, { passive: true });
+      const observer = new MutationObserver(() => {
+        if (shouldAutoScrollRef.current) {
+          requestAnimationFrame(scrollToLatest);
+        }
+      });
+      observer.observe(scrollEl, { childList: true, subtree: true });
+
+      let rafId: number | undefined;
+      if (lenIncreased || isAiLoading || lastMsg?.sender === 'terminal') {
+        rafId = requestAnimationFrame(scrollToLatest);
+      }
+
+      return () => {
+        if (rafId !== undefined) cancelAnimationFrame(rafId);
+        observer.disconnect();
+        scrollEl.removeEventListener('scroll', onScroll);
+      };
     }
-  }, [messages, isAiLoading, activeScreen]);
+  }, [messages, isAiLoading, activeScreen, examplesExpanded]);
 
   useEffect(() => {
     if (activeScreen === 'ASK' || activeScreen === 'BWRITE') {
       const id = requestAnimationFrame(() => {
         if (bwriteInputRef.current) {
-          bwriteInputRef.current.focus();
+          bwriteInputRef.current.focus({ preventScroll: true });
           const len = bwriteInputRef.current.value.length;
           bwriteInputRef.current.setSelectionRange(len, len);
         }
@@ -5199,42 +5241,53 @@ export default function Workspace({
       {(activeScreen === 'ASK' || activeScreen === 'BWRITE') && (
         <div className="bg-[#050505] border border-[#333] rounded flex flex-col flex-1 min-h-0 animate-fade-in shadow-xl overflow-hidden">
           
-          <div className="border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
+          <div className="relative z-20 shrink-0 border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
             <span className="text-white text-base font-bold uppercase tracking-wider">
               QUORIX INTELLIGENCE
             </span>
-            <ModelSwitcher
-              prefs={qiModelPrefs}
-              onChangePrefs={setQiModelPrefs}
-              modelsData={qiModelsData}
-              onRefreshLists={() => fetchQiModels(true)}
-            />
-          </div>
-
-          {/* Messages window area */}
-          <div className="flex-1 p-3 overflow-y-auto space-y-4 bg-black/95">
-            <div className="w-full rounded border border-[#333] bg-black text-zinc-300 text-[13px] font-mono shadow-sm text-left overflow-hidden">
+            <div className="flex items-center gap-4">
               <button
                 type="button"
-                onClick={() => setExamplesExpanded((prev) => !prev)}
-                className="w-full px-4 py-2.5 flex items-center justify-between hover:bg-[#0c0c0c] transition-colors cursor-pointer select-none"
+                onClick={() => {
+                  setExamplesExpanded((prev) => {
+                    const next = !prev;
+                    if (next) setModelPanelOpen(false);
+                    return next;
+                  });
+                }}
+                className="text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer select-none"
                 aria-expanded={examplesExpanded}
               >
-                <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider flex items-center gap-1.5">
-                  {examplesExpanded ? (
-                    <ChevronDown size={13} className="text-[#ff9900]" />
-                  ) : (
-                    <ChevronRight size={13} className="text-[#ff9900]" />
-                  )}
-                  QI — ASK COMMAND EXAMPLES
-                </span>
-                <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider">
-                  {examplesExpanded ? '[-]' : '[+]'}
-                </span>
+                <span>EXAMPLES</span>
+                <span>{examplesExpanded ? '[-]' : '[+]'}</span>
               </button>
+              <ModelSwitcher
+                prefs={qiModelPrefs}
+                onChangePrefs={setQiModelPrefs}
+                modelsData={qiModelsData}
+                onRefreshLists={() => fetchQiModels(true)}
+                open={modelPanelOpen}
+                onOpenChange={(next) => {
+                  setModelPanelOpen(next);
+                  if (next) setExamplesExpanded(false);
+                }}
+              />
+            </div>
 
-              {examplesExpanded && (
-                <div className="p-4 pt-3 border-t border-[#3a3a3a] grid grid-cols-1 md:grid-cols-2 gap-5">
+            {modelPanelOpen && (
+              <div className="absolute top-full left-0 right-0 z-40 shadow-2xl">
+                <ModelSwitcherDrawer
+                  prefs={qiModelPrefs}
+                  onChangePrefs={setQiModelPrefs}
+                  modelsData={qiModelsData}
+                  onRefreshLists={() => fetchQiModels(true)}
+                />
+              </div>
+            )}
+
+            {examplesExpanded && (
+              <div className="absolute top-full left-0 right-0 z-30 border-b border-[#333] bg-black/98 text-zinc-300 text-[13px] font-mono shadow-2xl text-left overflow-y-auto max-h-[50vh]">
+                <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-5">
                   {/* Left Column */}
                   <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
@@ -5329,8 +5382,16 @@ export default function Workspace({
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
+            )}
+          </div>
+
+          {/* Messages window area */}
+          <div
+            ref={askScrollContainerRef}
+            style={{ overflowAnchor: 'none' }}
+            className="relative flex-1 min-h-0 p-3 overflow-y-auto space-y-4 bg-black/95"
+          >
             {(() => {
               type QiMsgShape = {
                 sender: 'user' | 'terminal';
@@ -5495,8 +5556,10 @@ export default function Workspace({
         : undefined;
 
       return (
-        <React.Fragment key={idx}>
-          {idx === entries.length - 1 && <div ref={lastMessageRef} />}
+        <div
+          key={idx}
+          ref={idx === entries.length - 1 ? lastMessageRef : undefined}
+        >
           <MessageView
             question={questionMsg}
           answer={answerMsg}
@@ -5532,11 +5595,10 @@ export default function Workspace({
             }
           }}
         />
-        </React.Fragment>
+        </div>
       );
     });
   })()}
-            <div ref={messagesEndRef} />
           </div>
 
           {/* Dialog prompt submit form */}
@@ -5545,7 +5607,7 @@ export default function Workspace({
               shouldRefocusAskRef.current = true;
               handleAiSubmit(e);
             }}
-            className="p-2 border-t border-[#333] bg-[#0c0c0c] flex items-center gap-2"
+            className="shrink-0 p-2 border-t border-[#333] bg-[#0c0c0c] flex items-center gap-2"
           >
             <div className="relative flex-1 flex items-center">
               <input

@@ -114,6 +114,53 @@ test('QiMarkdown renders matching [n] citations as buttons and non-matching as p
   assert.equal(html.includes('Jump to source [9]'), false);
 });
 
+test('QiMarkdown renders standalone bold subheaders as amber uppercase h3 while keeping inline bold unchanged', () => {
+  const md = [
+    '**Free Cash Flow Trend**',
+    '',
+    '- **Gross margin** dipped slightly.',
+    '',
+    '**Margin Trend**',
+    '',
+    'Operating leverage improved with **strong growth** in cloud.',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(React.createElement(QiMarkdown, { text: md }));
+
+  assert.equal(
+    html.includes(
+      '<h3 class="mt-5 first:mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">Free Cash Flow Trend</h3>'
+    ),
+    true
+  );
+  assert.equal(
+    html.includes(
+      '<h3 class="mt-5 first:mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">Margin Trend</h3>'
+    ),
+    true
+  );
+  assert.equal(html.includes('<strong class="text-white font-bold">Gross margin</strong>'), true);
+  assert.equal(html.includes('<strong class="text-white font-bold">strong growth</strong>'), true);
+});
+
+test('QiMarkdown strips stray standalone hyphen paragraphs', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(QiMarkdown, { text: 'Summary line.\n\n-\n\nNext line.' })
+  );
+  assert.equal(html.includes('>-<'), false);
+  assert.equal(html.includes('Summary line.'), true);
+  assert.equal(html.includes('Next line.'), true);
+});
+
+test('QiMarkdown unescapes backslash-escaped markdown punctuation without triggering emphasis', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(QiMarkdown, { text: '\\*Market cap as of 2026-12-31.' })
+  );
+  assert.equal(html.includes('*Market cap as of 2026-12-31.'), true);
+  assert.equal(html.includes('\\*'), false);
+  assert.equal(html.includes('<em'), false);
+});
+
 test('SourcesSection numbers rows [1]..[N] when expanded', () => {
   const html = renderToStaticMarkup(
     React.createElement(SourcesSection, {

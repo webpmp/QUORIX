@@ -40,16 +40,26 @@ function renderInline(
   let match: RegExpExecArray | null;
   let partIdx = 0;
 
-  // Pre-normalize nested-bracket link constructs like [[1]text](url) -> [text](url)
-  // and strip $...$ / $$...$$ LaTeX delimiters
+  // Pre-normalize nested-bracket link constructs like [[1]text](url) -> [text](url),
+  // strip $...$ / $$...$$ LaTeX delimiters, and protect backslash-escaped markdown punctuation.
+  const escapedChars: string[] = [];
   const normalizedText = text
     .replace(/\[\[(\d+)\]([^\]\n]+)\]\(([^)\s]+)\)/g, '[$2]($3)')
     .replace(/\$\$([^$]+)\$\$/g, '$1')
-    .replace(/\$([^$\n]+?)\$(?!\d)/g, '$1');
+    .replace(/\$([^$\n]+?)\$(?!\d)/g, '$1')
+    .replace(/\\([\\*_`\[\]()#+\-.!|])/g, (_m, ch: string) => {
+      const idx = escapedChars.push(ch) - 1;
+      return `\uE000${idx}\uE001`;
+    });
+
+  const restoreEscapes = (s: string) =>
+    escapedChars.length === 0
+      ? s
+      : s.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => escapedChars[Number(i)] ?? '');
 
   while ((match = tokenRe.exec(normalizedText)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(normalizedText.slice(lastIndex, match.index));
+      nodes.push(restoreEscapes(normalizedText.slice(lastIndex, match.index)));
     }
 
     const key = `${keyPrefix}-${partIdx++}`;
@@ -186,7 +196,7 @@ function renderInline(
   }
 
   if (lastIndex < normalizedText.length) {
-    nodes.push(normalizedText.slice(lastIndex));
+    nodes.push(restoreEscapes(normalizedText.slice(lastIndex)));
   }
 
   return nodes;
@@ -321,7 +331,7 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       blocks.push(
         <div
           key={`b-${blockKey++}`}
-          className="mt-4 mb-1.5 first:mt-0 pb-1 border-b border-[#3a3a3a] text-sm font-bold uppercase tracking-wider text-[#ff9900]"
+          className="mt-5 first:mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]"
         >
           {renderInline(headingMatch[2], sourceCount, onCitationClick, `h-${blockKey}`)}
         </div>
@@ -462,23 +472,39 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       i++;
     }
 
-    blocks.push(
-      <p
-        key={`b-${blockKey++}`}
-        className={
-          paraLines.length === 1 && /^\*\*[^*]+\*\*:?\s*$/.test(paraLines[0].trim())
-            ? 'mt-4 mb-1.5 first:mt-0 font-bold text-zinc-100 text-[13px] leading-relaxed break-words'
-            : 'my-2 first:mt-0 leading-relaxed text-[13px] break-words'
-        }
-      >
-        {paraLines.map((pl, idx) => (
-          <React.Fragment key={idx}>
-            {idx > 0 && <br />}
-            {renderInline(pl, sourceCount, onCitationClick, `p-${blockKey}-${idx}`)}
-          </React.Fragment>
-        ))}
-      </p>
-    );
+    if (paraLines.length === 1 && paraLines[0].trim() === '-') {
+      continue;
+    }
+
+    const standaloneBoldMatch =
+      paraLines.length === 1
+        ? paraLines[0].trim().match(/^\*\*([^*]+)\*\*:?\s*$/)
+        : null;
+
+    if (standaloneBoldMatch) {
+      blocks.push(
+        <h3
+          key={`b-${blockKey++}`}
+          className="mt-5 first:mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]"
+        >
+          {standaloneBoldMatch[1].trim()}
+        </h3>
+      );
+    } else {
+      blocks.push(
+        <p
+          key={`b-${blockKey++}`}
+          className="my-2 first:mt-0 leading-relaxed text-[13px] break-words"
+        >
+          {paraLines.map((pl, idx) => (
+            <React.Fragment key={idx}>
+              {idx > 0 && <br />}
+              {renderInline(pl, sourceCount, onCitationClick, `p-${blockKey}-${idx}`)}
+            </React.Fragment>
+          ))}
+        </p>
+      );
+    }
   }
 
   return <div className="space-y-1 select-text font-mono text-[13px]">{blocks}</div>;

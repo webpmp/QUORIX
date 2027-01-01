@@ -202,6 +202,31 @@ test('QiTickerBlockHeader renders 32px logo and dispatches all 6 commands with t
   }
 });
 
+test('QiTickerBlockHeader renders multi-ticker VS comparison without command buttons and hides when empty', async () => {
+  const { QiTickerBlockHeader, QI_TICKER_COMMANDS } = await import(
+    '../src/components/QiTickerBlockHeader'
+  );
+  const compareHtml = renderToStaticMarkup(
+    React.createElement(QiTickerBlockHeader, {
+      tickers: ['AAPL', 'NVDA'],
+      onOpenCommand: () => {},
+    })
+  );
+  assert.match(compareHtml, />AAPL</);
+  assert.match(compareHtml, />NVDA</);
+  assert.match(compareHtml, />VS</);
+  assert.equal(compareHtml.includes('>COMPARE<'), false);
+  assert.equal((compareHtml.match(/width:32px;height:32px/g) || []).length, 2);
+  for (const cmd of QI_TICKER_COMMANDS) {
+    assert.equal(compareHtml.includes(`>${cmd}<`), false);
+  }
+
+  const emptyHtml = renderToStaticMarkup(
+    React.createElement(QiTickerBlockHeader, { tickers: [] })
+  );
+  assert.equal(emptyHtml, '');
+});
+
 test('GeminiQuotaBreaker opens on 429 per model, honors retryAfter, and enforces daily budget per model', () => {
   const breaker = new GeminiQuotaBreaker(60_000, 2);
   const t0 = Date.UTC(2026, 11, 8, 18, 0, 0);

@@ -27,6 +27,13 @@ export function shouldRouteToNews(command: string, screen?: string): boolean {
   if (screen === 'NEWS') return true;
   const cmd = (command || '').trim();
   if (!cmd) return false;
+  if (/\bsearch\s+the\s+web\b/i.test(cmd)) return false;
+  if (
+    /\b(fed|federal\s+reserve|fomc|powell|treasury\s+yields?|interest\s+rates?|cpi|inflation)\b/i.test(cmd) &&
+    !/\b[A-Z]{2,5}\b/.test(cmd.replace(/\b(FED|FOMC|CPI|TREASURY|US|USD|TNX|NEWS|RECENT|LATEST|TODAY)\b/g, ''))
+  ) {
+    return false;
+  }
   if (EXPLICIT_NEWS_CUE_RE.test(cmd)) {
     if (NEWS_MODEL_INTENT_RE.test(cmd)) return false;
     return true;

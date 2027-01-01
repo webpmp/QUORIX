@@ -1,6 +1,7 @@
 import React from 'react';
 import { QiBlockButton } from './QiBlockButton';
 import { QiTickerBlockHeader } from './QiTickerBlockHeader';
+import { CompanyLogo } from './CompanyLogo';
 import {
   AnrMetricBox,
   AnrBoxFooter,
@@ -28,7 +29,8 @@ const QiAnalystCard: React.FC<{
   item: QiAnalystBlockItem;
   onOpenInAnr: (ticker: string) => void;
   onOpenCommand?: (command: string) => void;
-}> = ({ item, onOpenInAnr, onOpenCommand }) => {
+  compact?: boolean;
+}> = ({ item, onOpenInAnr, onOpenCommand, compact = false }) => {
   const colorClass = getTierColorClass(item.label);
   const gaugePct = Math.max(0, Math.min(100, ((item.mean - 1) / 4) * 100));
   const { strongBuy: sb, buy: b, hold: h, sell: s, strongSell: ss } = item.counts;
@@ -54,17 +56,34 @@ const QiAnalystCard: React.FC<{
     : 'CONSENSUS TIER';
 
   return (
-    <div className="space-y-3 font-mono text-[13px]">
-      <QiTickerBlockHeader
-        ticker={item.ticker}
-        name={(item as { name?: string | null }).name}
-        exchange={(item as { exchange?: string | null }).exchange}
-        onOpenCommand={onOpenCommand ?? ((cmd) => {
-          if (cmd.startsWith('ANR ')) onOpenInAnr(item.ticker);
-        })}
-      />
+    <div className={compact ? 'space-y-2.5 font-mono text-[13px]' : 'space-y-3 font-mono text-[13px]'}>
+      {compact ? (
+        <div className="flex items-center gap-2 pb-1.5 border-b border-[#333] min-w-0">
+          <CompanyLogo symbol={item.ticker} size={32} className="shrink-0" />
+          <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#ff9900] shrink-0">
+            {item.ticker}
+          </span>
+          {(item as { name?: string | null }).name && (
+            <>
+              <span className="text-zinc-500 shrink-0">|</span>
+              <span className="text-xs text-zinc-300 truncate">
+                {(item as { name?: string | null }).name}
+              </span>
+            </>
+          )}
+        </div>
+      ) : (
+        <QiTickerBlockHeader
+          ticker={item.ticker}
+          name={(item as { name?: string | null }).name}
+          exchange={(item as { exchange?: string | null }).exchange}
+          onOpenCommand={onOpenCommand ?? ((cmd) => {
+            if (cmd.startsWith('ANR ')) onOpenInAnr(item.ticker);
+          })}
+        />
+      )}
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 w-full">
+      <div className={compact ? 'grid grid-cols-2 gap-2.5 w-full' : 'grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 w-full'}>
         <AnrMetricBox
           label="RECOMMENDATION"
           value={item.label}
@@ -266,9 +285,29 @@ export const QiAnalystBlock: React.FC<{
   onOpenCommand?: (command: string) => void;
 }> = ({ payload, onOpenInAnr, onOpenCommand }) => {
   if (!payload.items || payload.items.length === 0) return null;
+  const items = payload.items.slice(0, 3);
+  if (items.length >= 2) {
+    return (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+        {items.map((item) => (
+          <div
+            key={item.ticker}
+            className="min-w-0 space-y-2.5"
+          >
+            <QiAnalystCard
+              item={item}
+              compact
+              onOpenInAnr={onOpenInAnr}
+              onOpenCommand={onOpenCommand}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
-      {payload.items.slice(0, 3).map((item) => (
+      {items.map((item) => (
         <QiAnalystCard key={item.ticker} item={item} onOpenInAnr={onOpenInAnr} onOpenCommand={onOpenCommand} />
       ))}
     </div>

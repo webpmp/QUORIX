@@ -949,7 +949,7 @@ export const AnrBoxFooter: React.FC<{ bar?: React.ReactNode; caption: string }> 
   bar,
   caption,
 }) => (
-  <div className="mt-2 space-y-1.5">
+  <div className="mt-2 space-y-3">
     <div className="h-2 w-full rounded-xs bg-zinc-900 overflow-hidden">{bar}</div>
     <div className="h-4 text-xs font-mono text-zinc-400 leading-4 truncate" title={caption}>
       {caption}

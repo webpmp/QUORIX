@@ -1,13 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Cpu, Database, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Cpu, Database, ExternalLink, Sparkles, X } from 'lucide-react';
 import { QiMarkdown } from './QiMarkdown';
 import { NewsResponse } from './NewsResponse';
 import { QiMarketSessionBlock, QiMarketSessionPayload } from './QiMarketSessionBlock';
-import { QiNewsPayload } from '../utils/qiNewsUtils';
+import { QiNewsPayload, deriveQuerySubheader } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
 import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
 import { QiAnalystBlock, QiAnalystPayload } from './QiAnalystBlock';
 import QiTickerOverview, { type QiTickerOverviewData } from './QiTickerOverview';
+import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
 import { QiBadge } from './QiBadge';
 
@@ -23,6 +24,105 @@ export type QIMessageRole = 'user' | 'qi';
 export function formatResponseTime(ms: number): string {
   if (ms < 100) return '<0.1s';
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+export interface GitHubIssueUrlParams {
+  question?: string;
+  answer: QIMessage;
+  traceSteps?: TraceStep[];
+}
+
+const MAX_ISSUE_RESPONSE_CHARS = 2500;
+const MAX_ISSUE_TITLE_QUESTION_CHARS = 80;
+
+export function buildGitHubIssueUrl({
+  question,
+  answer,
+  traceSteps = [],
+}: GitHubIssueUrlParams): string {
+  const url = new URL('https://github.com/webpmp/QUORIX/issues/new');
+  url.searchParams.set('labels', 'bug,ask');
+
+  const rawQuestion = (question ?? '').trim();
+  const truncatedQuestion =
+    rawQuestion.length > MAX_ISSUE_TITLE_QUESTION_CHARS
+      ? `${rawQuestion.slice(0, MAX_ISSUE_TITLE_QUESTION_CHARS - 1)}…`
+      : rawQuestion || 'No question recorded';
+  url.searchParams.set('title', `ASK Bug: ${truncatedQuestion}`);
+
+  const modelLines = [
+    `- Provider: ${answer.provider || 'fallback'}`,
+    `- Model ID: ${answer.modelId || 'none'}`,
+    `- Grounded: ${answer.grounded ? 'yes' : 'no'}`,
+  ];
+  if (answer.fallbackReason || answer.limitReached || answer.geminiUnavailable) {
+    modelLines.push(
+      `- Fallback: ${
+        answer.fallbackReason ||
+        (answer.limitReached ? 'GEMINI LIMIT REACHED' : 'GEMINI UNAVAILABLE')
+      }`
+    );
+  }
+  if (answer.elapsedMs !== undefined) {
+    modelLines.push(`- Elapsed: ${formatResponseTime(answer.elapsedMs)}`);
+  }
+
+  const dataSourcesText =
+    answer.dataProviders && answer.dataProviders.length > 0
+      ? answer.dataProviders.join(', ')
+      : 'None';
+
+  const traceLines =
+    traceSteps.length > 0
+      ? traceSteps.map((s, idx) => {
+          const endAt =
+            idx < traceSteps.length - 1
+              ? traceSteps[idx + 1].at
+              : (answer as any)?.completedAt ??
+                (answer?.elapsedMs !== undefined
+                  ? traceSteps[0].at + answer.elapsedMs
+                  : undefined);
+          let dur = 'done';
+          if (endAt !== undefined) {
+            const durMs = Math.max(0, endAt - s.at);
+            dur = durMs < 50 ? '<0.1s' : `${(durMs / 1000).toFixed(1)}s`;
+          }
+          return `- ✓ ${s.label} (${dur})`;
+        })
+      : ['No trace data recorded'];
+
+  const rawResponse = answer.text || '';
+  const responseText =
+    rawResponse.length > MAX_ISSUE_RESPONSE_CHARS
+      ? `${rawResponse.slice(0, MAX_ISSUE_RESPONSE_CHARS)}\n\n...[truncated to fit URL length limit]`
+      : rawResponse || '(empty response)';
+
+  const body = [
+    '### What happened?',
+    '<!-- Please add 1-2 sentences describing the issue. -->',
+    '',
+    '### Question',
+    '```text',
+    rawQuestion || '(none)',
+    '```',
+    '',
+    '### Model Details',
+    ...modelLines,
+    '',
+    '### Data Sources',
+    dataSourcesText,
+    '',
+    '### Execution Trace',
+    ...traceLines,
+    '',
+    '### Response',
+    '```text',
+    responseText,
+    '```',
+  ].join('\n');
+
+  url.searchParams.set('body', body);
+  return url.toString();
 }
 
 export interface QIMessage {
@@ -94,7 +194,17 @@ export interface SourcesSectionProps {
   onToggle?: () => void;
   highlightedIndex?: number | null;
   footerText?: string;
+  dataProviders?: string[];
+  modelId?: string;
 }
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  FRED: 'FRED (Federal Reserve Economic Data)',
+  YAHOO: 'Yahoo Finance',
+  '3SPREAD': '3spread',
+  ALPACA: 'Alpaca',
+  POLYMARKET: 'Polymarket',
+};
 
 export const SourcesSection: React.FC<SourcesSectionProps> = ({
   links,
@@ -102,13 +212,32 @@ export const SourcesSection: React.FC<SourcesSectionProps> = ({
   onToggle,
   highlightedIndex = null,
   footerText,
+  dataProviders,
+  modelId,
 }) => {
   const [internalExpanded, setInternalExpanded] = useState(false);
   const expanded = controlledExpanded !== undefined ? controlledExpanded : internalExpanded;
   const handleToggle = onToggle ?? (() => setInternalExpanded((prev) => !prev));
   const safeLinks = useMemo(() => dedupeLinks(links), [links]);
 
-  if (safeLinks.length === 0) return null;
+  const displayLinks = useMemo(() => {
+    if (safeLinks.length > 0) return safeLinks;
+    if (dataProviders && dataProviders.length > 0) {
+      return dataProviders.map((p) => {
+        const key = p.trim().toUpperCase();
+        const label = PROVIDER_DISPLAY_NAMES[key] || p;
+        return { title: label, publisher: label, domain: '', url: '' };
+      });
+    }
+    return [
+      {
+        title: `Model: ${modelId || 'local'} (no external data sources)`,
+        publisher: 'Model',
+        domain: '',
+        url: '',
+      },
+    ];
+  }, [safeLinks, dataProviders, modelId]);
 
   return (
     <div className="mt-3 border-t border-[#222] pt-2">
@@ -124,7 +253,7 @@ export const SourcesSection: React.FC<SourcesSectionProps> = ({
 
       {expanded && (
         <div className="mt-2 border border-[#222] rounded bg-[#050505] divide-y divide-[#1a1a1a]">
-          {safeLinks.map((link, idx) => {
+          {displayLinks.map((link, idx) => {
             const num = idx + 1;
             const isHighlighted = highlightedIndex === num;
             const rowClass = `flex items-center justify-between gap-3 px-2.5 py-1.5 text-[13px] transition-colors group ${
@@ -357,6 +486,20 @@ export function linkReferencedArticleTitles(
   return parts.join('');
 }
 
+const COMPARE_STOP_WORDS = new Set([
+  'COMPARE', 'AND', 'WITH', 'VS', 'VERSUS', 'TO', 'OR', 'METRICS', 'METRIC',
+  'STOCK', 'STOCKS', 'FOR', 'IN', 'OF', 'THE', 'ON', 'AT', 'BY', 'IS', 'ARE',
+  'HOW', 'WHAT', 'WHICH', 'BETTER', 'BUY', 'NOW', 'TODAY', 'LATEST', 'NEWS',
+]);
+
+function extractCompareTickers(questionText?: string): string[] {
+  if (!questionText || !/\b(compare|vs\.?|versus)\b/i.test(questionText)) {
+    return [];
+  }
+  const matches = questionText.match(/\b[A-Z]{1,5}\b/g) || [];
+  return Array.from(new Set(matches.filter((t) => !COMPARE_STOP_WORDS.has(t))));
+}
+
 export const MessageView: React.FC<MessageViewProps> = ({
   question,
   answer,
@@ -377,9 +520,75 @@ export const MessageView: React.FC<MessageViewProps> = ({
   const [highlightedSource, setHighlightedSource] = useState<number | null>(null);
   const [detailsModalSection, setDetailsModalSection] = useState<'model' | 'data' | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const targetStatus = pendingStatus || 'STARTING';
+  const targetStatus = pendingStatus || 'CONNECTING TO MODEL';
   const [typedStatus, setTypedStatus] = useState(targetStatus);
+  const [erasingText, setErasingText] = useState<string | null>(null);
+  const lastStatusRef = useRef<string>('');
+  const prevPendingRef = useRef<boolean>(isPending);
+  const pendingStartRef = useRef<number | null>(isPending ? Date.now() : null);
   const safeLinks = useMemo(() => dedupeLinks(answer?.links), [answer?.links]);
+
+  const hideAnswerForErase = isPending || erasingText !== null;
+
+  useEffect(() => {
+    if (isPending) {
+      if (pendingStartRef.current === null) {
+        pendingStartRef.current = Date.now();
+      }
+      if (targetStatus) {
+        lastStatusRef.current = targetStatus;
+      }
+    }
+  }, [isPending, targetStatus]);
+
+  useLayoutEffect(() => {
+    const wasPending = prevPendingRef.current;
+    prevPendingRef.current = isPending;
+    if (!wasPending || isPending) return;
+
+    const elapsedMs =
+      answer?.elapsedMs !== undefined
+        ? answer.elapsedMs
+        : pendingStartRef.current !== null
+          ? Date.now() - pendingStartRef.current
+          : 0;
+    pendingStartRef.current = null;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const textToErase = lastStatusRef.current || '';
+    if (prefersReduced || !textToErase || elapsedMs < 1500) {
+      setErasingText(null);
+      return;
+    }
+
+    let remaining = textToErase;
+    setErasingText(remaining);
+    const totalMs = 650;
+    const tickMs = Math.max(16, Math.floor(totalMs / Math.max(1, textToErase.length)));
+    const charsPerTick = textToErase.length > 40 ? Math.ceil(textToErase.length / (totalMs / tickMs)) : 1;
+    let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const timer = setInterval(() => {
+      remaining = remaining.slice(0, Math.max(0, remaining.length - charsPerTick));
+      if (remaining.length === 0) {
+        clearInterval(timer);
+        setErasingText('');
+        pauseTimer = setTimeout(() => {
+          setErasingText(null);
+        }, 250);
+      } else {
+        setErasingText(remaining);
+      }
+    }, tickMs);
+
+    return () => {
+      clearInterval(timer);
+      if (pauseTimer) clearTimeout(pauseTimer);
+    };
+  }, [isPending]);
 
   useEffect(() => {
     if (!detailsModalSection) return;
@@ -448,65 +657,175 @@ export const MessageView: React.FC<MessageViewProps> = ({
       className="w-full rounded border border-[#333] overflow-hidden text-[13px] font-mono shadow-sm text-left bg-black text-zinc-300"
     >
       {question && (
-        <div className="bg-[#222] text-[#ff9900] p-3 border-b border-[#ff9900]/30">
-          <span className="text-xs block text-zinc-300 font-bold mb-1 uppercase tracking-wider">
-            USER
-          </span>
-          <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px]">
-            {question.text}
+        <div className="bg-[#222] text-[#ff9900] p-3 border-b border-[#ff9900]/30 flex items-start justify-between gap-3">
+          <span className="sr-only">User query:</span>
+          <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px] flex gap-2 min-w-0 flex-1">
+            <span className="opacity-70 select-none" aria-hidden="true">&gt;</span>
+            <span>{question.text}</span>
           </div>
+          {isPending ? (
+            <span className="shrink-0 text-xs font-mono text-zinc-400 tabular-nums pt-0.5" title="Response time">
+              {elapsedSec}s
+            </span>
+          ) : (
+            answer?.elapsedMs !== undefined && (
+              <span className="shrink-0 text-xs font-mono text-zinc-400 tabular-nums pt-0.5" title="Response time">
+                {formatResponseTime(answer.elapsedMs)}
+              </span>
+            )
+          )}
         </div>
       )}
 
-      <div className="bg-black text-zinc-300 p-3">
-        <div className="flex items-center justify-between gap-2 mb-2 h-6">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <span
-              role="img"
-              aria-label="QUORIX Intelligence"
-              title="QUORIX Intelligence"
-              className="inline-flex shrink-0"
-            >
-              <QiBadge />
-            </span>
-            {isPending && (
+      <div className="bg-black text-zinc-300 pt-4 px-3 pb-3">
+        {hideAnswerForErase && (
+          <div className="flex items-center justify-between gap-2 mb-2 h-6">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <span
+                role="img"
+                aria-label="QUORIX Intelligence"
+                title="QUORIX Intelligence"
+                className="inline-flex shrink-0"
+              >
+                <QiBadge />
+              </span>
               <span
                 aria-live="polite"
                 className="flex items-center gap-1 text-xs font-mono text-zinc-300 min-w-0 truncate"
               >
                 <span className="text-zinc-400">·</span>
-                <span className="truncate">{typedStatus}</span>
+                <span className="truncate">{erasingText !== null ? erasingText : typedStatus}</span>
                 <span
                   aria-hidden="true"
                   className="qi-cursor-blink shrink-0 inline-block w-px h-[1.2em] align-text-bottom bg-[#3498db]"
                 />
               </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 text-xs font-mono">
-            {isPending ? (
-              <span className="text-zinc-400 tabular-nums" title="Response time">
+            </div>
+            {!question && isPending && (
+              <span className="shrink-0 text-xs font-mono text-zinc-400 tabular-nums" title="Response time">
                 {elapsedSec}s
               </span>
-            ) : (
-              answer?.elapsedMs !== undefined && (
-                <span className="text-zinc-400 tabular-nums" title="Response time">
-                  {formatResponseTime(answer.elapsedMs)}
-                </span>
-              )
             )}
           </div>
-        </div>
+        )}
 
-        {isPending ? (
-          <QiSkeleton shape={skeletonShape} />
-        ) : answer ? (
+        {hideAnswerForErase ? null : answer ? (
           (answer.payload as QiNewsPayload | undefined)?.type === 'news' ? (
-            <NewsResponse
-              payload={answer.payload as QiNewsPayload}
-              onRefresh={onRefreshNews}
-            />
+            <>
+              <NewsResponse
+                payload={answer.payload as QiNewsPayload}
+                onRefresh={onRefreshNews}
+                onOpenCommand={onOpenCommand}
+                query={question?.text}
+              />
+              <div className="relative mt-2.5 pt-2 border-t border-zinc-800/70">
+                <div className="min-w-0 min-h-[18px] [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
+                  <SourcesSection
+                    links={answer.links}
+                    expanded={sourcesExpanded}
+                    onToggle={() => setSourcesExpanded((prev) => !prev)}
+                    highlightedIndex={highlightedSource}
+                    dataProviders={answer.dataProviders}
+                    modelId={answer.modelId}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailsModalSection('model')}
+                  aria-label={`Model & data details: ${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                  title={`${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
+                  className="absolute right-0 top-[7px] shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                >
+                  <Cpu size={12} />
+                </button>
+              </div>
+              {detailsModalSection && (
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+                  onClick={() => setDetailsModalSection(null)}
+                >
+                  <div
+                    className="w-full max-w-md rounded border border-[#333] bg-black p-4 space-y-3 text-[13px] font-mono shadow-xl"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-center justify-between border-b border-[#222] pb-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
+                        MODEL DETAILS
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDetailsModalSection(null)}
+                        aria-label="Close details modal"
+                        className="text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                    <div className="space-y-1 text-xs text-zinc-300">
+                      <div className="text-[#ff9900] font-bold uppercase tracking-wider">MODEL</div>
+                      <div>Provider: {answer.provider || 'fallback'}</div>
+                      <div>Model ID: {answer.modelId || 'none'}</div>
+                      <div>Grounded: {answer.grounded ? 'yes' : 'no'}</div>
+                      {answer.elapsedMs !== undefined && (
+                        <div>Elapsed: {formatResponseTime(answer.elapsedMs)}</div>
+                      )}
+                    </div>
+                    <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
+                      <div className="text-[#ff9900] font-bold uppercase tracking-wider">DATA SOURCES</div>
+                      {answer.dataProviders && answer.dataProviders.length > 0 ? (
+                        <div>{answer.dataProviders.join(' · ')}</div>
+                      ) : (
+                        <div className="text-zinc-400">NO LIVE DATA USED</div>
+                      )}
+                    </div>
+                    <div className="space-y-1 text-xs text-zinc-300 border-t border-[#222] pt-2">
+                      <div className="text-[#ff9900] font-bold uppercase tracking-wider">EXECUTION TRACE</div>
+                      {traceSteps.length > 0 ? (
+                        <div className="max-h-48 overflow-y-auto space-y-1 pr-1 text-xs text-zinc-400">
+                          {traceSteps.map((s, idx) => (
+                            <div key={`${s.at}-${idx}`} className="flex items-center justify-between gap-2">
+                              <span className="truncate">✓ {s.label}</span>
+                              <span className="tabular-nums shrink-0 text-zinc-400">
+                                {(() => {
+                                  const endAt =
+                                    idx < traceSteps.length - 1
+                                      ? traceSteps[idx + 1].at
+                                      : (answer as any)?.completedAt ??
+                                        (answer?.elapsedMs !== undefined ? traceSteps[0].at + answer.elapsedMs : undefined);
+                                  if (endAt === undefined) return 'done';
+                                  const durMs = Math.max(0, endAt - s.at);
+                                  return durMs < 50 ? '<0.1s' : `${(durMs / 1000).toFixed(1)}s`;
+                                })()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-zinc-400 text-xs">NO TRACE DATA RECORDED</div>
+                      )}
+                    </div>
+                    <div className="border-t border-[#222] pt-3 flex items-center justify-end gap-2">
+                      <a
+                        href={buildGitHubIssueUrl({
+                          question: question?.text,
+                          answer,
+                          traceSteps,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Submit issue on GitHub with this message's details"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#ff9900]/50 bg-[#ff9900]/10 text-[#ff9900] hover:bg-[#ff9900] hover:text-black text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        <span>SUBMIT ISSUE</span>
+                      </a>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (answer.payload as QiMarketSessionPayload | undefined)?.kind === 'market_session' ? (
             <>
               {(answer.payload as QiMarketSessionPayload).narrative ? (
@@ -533,6 +852,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
                     expanded={sourcesExpanded}
                     onToggle={() => setSourcesExpanded((prev) => !prev)}
                     highlightedIndex={highlightedSource}
+                    dataProviders={answer.dataProviders}
+                    modelId={answer.modelId}
                   />
                 </div>
                 <button
@@ -675,6 +996,36 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   />
                 </div>
               )}
+              {(() => {
+                if (answer.analyst && answer.analyst.items?.length > 0 && answer.overview) {
+                  return null;
+                }
+                if (answer.analyst && answer.analyst.items?.length >= 2) {
+                  return null;
+                }
+                const compareTickers = extractCompareTickers(question?.text);
+                if (compareTickers.length >= 2) {
+                  return (
+                    <QiTickerBlockHeader
+                      tickers={compareTickers}
+                      onOpenCommand={onOpenCommand}
+                    />
+                  );
+                }
+                const hasLeadingHeading = /^\s*#{1,3}\s+/.test(answer.text || '');
+                const hasAnalyst = Boolean(answer.analyst && answer.analyst.items?.length > 0);
+                if (!hasAnalyst && !hasLeadingHeading && answer.format === 'markdown' && question?.text) {
+                  const subheader = deriveQuerySubheader(question.text);
+                  if (subheader) {
+                    return (
+                      <h3 className="mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">
+                        {subheader}
+                      </h3>
+                    );
+                  }
+                }
+                return null;
+              })()}
               {answer.analyst && answer.analyst.items?.length > 0 && answer.overview ? (
                 <QiTickerOverview data={answer.overview} />
               ) : answer.format === 'markdown' ? (
@@ -692,40 +1043,29 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   }}
                 >
                   <QiMarkdown
-                    text={linkReferencedArticleTitles(stripInlineCitations(answer.text), safeLinks)}
+                    text={
+                      answer.text.replace(/^\s*#{1,3}\s+[^\n]*\s*$/gm, '').trim().length === 0 &&
+                      /^\s*#{1,3}\s+news\b/i.test(answer.text || '')
+                        ? 'No matching live headlines found for this topic. Try switching to Gemini for web-grounded search.'
+                        : linkReferencedArticleTitles(stripInlineCitations(answer.text), safeLinks)
+                    }
                     sourceCount={safeLinks.length}
                     onCitationClick={handleCitationClick}
                   />
                 </div>
               ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
-            <>
-              <QiAnalystBlock
-                payload={answer.payload as QiAnalystPayload}
-                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
-                onOpenCommand={onOpenCommand}
-              />
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
-            </>
+            <QiAnalystBlock
+              payload={answer.payload as QiAnalystPayload}
+              onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+              onOpenCommand={onOpenCommand}
+            />
           ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
-            <>
-              <QiFundamentalsBlock
-                payload={answer.payload as QiFundamentalsPayload}
-                onChangePeriodType={onChangeFundamentalsPeriod}
-                onOpenInFnd={onOpenInFnd}
-                onOpenCommand={onOpenCommand}
-              />
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
-            </>
+            <QiFundamentalsBlock
+              payload={answer.payload as QiFundamentalsPayload}
+              onChangePeriodType={onChangeFundamentalsPeriod}
+              onOpenInFnd={onOpenInFnd}
+              onOpenCommand={onOpenCommand}
+            />
           ) : (
                 <div className="whitespace-pre-wrap leading-relaxed select-text font-mono text-[13px]">
                   {answer.text}
@@ -738,6 +1078,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
                     expanded={sourcesExpanded}
                     onToggle={() => setSourcesExpanded((prev) => !prev)}
                     highlightedIndex={highlightedSource}
+                    dataProviders={answer.dataProviders}
+                    modelId={answer.modelId}
                   />
                 </div>
                 {(answer.provider === 'gemini' || answer.provider === 'local' || (answer.dataProviders && answer.dataProviders.length > 0)) && (
@@ -803,34 +1145,18 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       {answer.dataProviders && answer.dataProviders.length > 0 ? (
                         <div>{answer.dataProviders.join(' · ')}</div>
                       ) : (answer.payload as QiAnalystPayload | undefined)?.type === 'analyst' ? (
-            <>
-              <QiAnalystBlock
-                payload={answer.payload as QiAnalystPayload}
-                onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
-                onOpenCommand={onOpenCommand}
-              />
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
-            </>
+            <QiAnalystBlock
+              payload={answer.payload as QiAnalystPayload}
+              onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+              onOpenCommand={onOpenCommand}
+            />
           ) : (answer.payload as QiFundamentalsPayload | undefined)?.type === 'fundamentals' ? (
-            <>
-              <QiFundamentalsBlock
-                payload={answer.payload as QiFundamentalsPayload}
-                onChangePeriodType={onChangeFundamentalsPeriod}
-                onOpenInFnd={onOpenInFnd}
-                onOpenCommand={onOpenCommand}
-              />
-              <SourcesSection
-                links={answer.links}
-                expanded={sourcesExpanded}
-                onToggle={() => setSourcesExpanded((prev) => !prev)}
-                highlightedIndex={highlightedSource}
-              />
-            </>
+            <QiFundamentalsBlock
+              payload={answer.payload as QiFundamentalsPayload}
+              onChangePeriodType={onChangeFundamentalsPeriod}
+              onOpenInFnd={onOpenInFnd}
+              onOpenCommand={onOpenCommand}
+            />
           ) : (
                         <div className="text-zinc-400">NO LIVE DATA USED</div>
                       )}
@@ -860,6 +1186,22 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       ) : (
                         <div className="text-zinc-400 text-xs">NO TRACE DATA RECORDED</div>
                       )}
+                    </div>
+                    <div className="border-t border-[#222] pt-3 flex items-center justify-end gap-2">
+                      <a
+                        href={buildGitHubIssueUrl({
+                          question: question?.text,
+                          answer,
+                          traceSteps,
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label="Submit issue on GitHub with this message's details"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#ff9900]/50 bg-[#ff9900]/10 text-[#ff9900] hover:bg-[#ff9900] hover:text-black text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                      >
+                        <ExternalLink size={12} />
+                        <span>SUBMIT ISSUE</span>
+                      </a>
                     </div>
                   </div>
                 </div>
