@@ -16,6 +16,8 @@ export interface QiAnalystBlockItem {
   currentPrice: number | null;
   lastClose?: number | null;
   targetMeanPrice: number | null;
+  targetLowPrice?: number | null;
+  targetHighPrice?: number | null;
   impliedUpsidePct: number | null;
   yahooConsensus: {
     label: string;
@@ -74,6 +76,14 @@ export function buildQiAnalystBlockItem(params: {
     typeof fin?.targetMeanPrice?.raw === 'number' && Number.isFinite(fin.targetMeanPrice.raw)
       ? fin.targetMeanPrice.raw
       : null;
+  const targetLowPrice =
+    typeof fin?.targetLowPrice?.raw === 'number' && Number.isFinite(fin.targetLowPrice.raw)
+      ? fin.targetLowPrice.raw
+      : null;
+  const targetHighPrice =
+    typeof fin?.targetHighPrice?.raw === 'number' && Number.isFinite(fin.targetHighPrice.raw)
+      ? fin.targetHighPrice.raw
+      : null;
   const impliedUpsidePct =
     currentPrice !== null && currentPrice > 0 && targetMeanPrice !== null
       ? ((targetMeanPrice - currentPrice) / currentPrice) * 100
@@ -128,6 +138,8 @@ export function buildQiAnalystBlockItem(params: {
     currentPrice,
     lastClose: currentPrice,
     targetMeanPrice,
+    targetLowPrice,
+    targetHighPrice,
     impliedUpsidePct,
     yahooConsensus,
     summaryLine,
