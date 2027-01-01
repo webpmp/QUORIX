@@ -67,7 +67,7 @@ npm run dev
 
 ## Terminal Modules & Commands
 
-The QUORIX terminal provides 17 commands covering financial research, market analysis, institutional activity, economic intelligence, and system configuration. Enter a command in the top command prompt (`>`) and press **Enter** or click **EXEC**. Commands can also be accessed through the sidebar navigation where available.
+The QUORIX terminal provides commands covering financial research, market analysis, institutional activity, economic intelligence, and system configuration. Enter a command in the top command prompt (`>`) and press **Enter** or click **EXEC**. Commands can also be accessed through the sidebar navigation where available.
 
 | Command | Module | Description |
 |---|---|---|
