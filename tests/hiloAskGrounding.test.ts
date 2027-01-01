@@ -349,7 +349,7 @@ describe('HILO ASK MessageView Clickable Link Regression', () => {
 });
 
 describe('HILO ASK Footer Sources & SVG Alignment Regression', () => {
-  it('renders HILO source name/date and aligns SVG details button with items-start', () => {
+  it('renders HILO source name/date and uses relative footer container with absolute details button', () => {
     const html = renderToStaticMarkup(
       React.createElement(MessageView, {
         answer: {
@@ -370,7 +370,8 @@ describe('HILO ASK Footer Sources & SVG Alignment Regression', () => {
       })
     );
 
-    assert.ok(html.includes('flex items-start justify-between gap-2'), 'Expected items-start on footer container for SVG alignment');
+    assert.ok(html.includes('relative mt-2.5 pt-2 border-t border-zinc-800/70'), 'Expected relative footer container');
+    assert.ok(html.includes('absolute right-0 top-[7px]'), 'Expected absolutely positioned details button');
     assert.ok(html.includes('HILO market breadth (as of 2026-12-16)'), 'Expected HILO dataProviders label');
     assert.ok(html.includes('SOURCES'), 'Expected SOURCES toggle');
   });
