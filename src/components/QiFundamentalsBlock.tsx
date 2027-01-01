@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { FundamentalsChartCard } from './FundamentalsPanel';
 import { QiBlockButton } from './QiBlockButton';
+import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 import type { FundamentalsPeriodType } from '../utils/fundamentalsCards';
 import type { QiFundamentalsPayload } from '../utils/qiFundamentals';
 
@@ -10,7 +11,8 @@ export const QiFundamentalsBlock: React.FC<{
   payload: QiFundamentalsPayload;
   onChangePeriodType: (ticker: string, periodType: FundamentalsPeriodType) => Promise<void>;
   onOpenInFnd: (ticker: string) => void;
-}> = ({ payload, onChangePeriodType, onOpenInFnd }) => {
+  onOpenCommand?: (command: string) => void;
+}> = ({ payload, onChangePeriodType, onOpenInFnd, onOpenCommand }) => {
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<{ message: string; periodType: FundamentalsPeriodType } | null>(null);
 
@@ -32,35 +34,31 @@ export const QiFundamentalsBlock: React.FC<{
 
   return (
     <div className="space-y-3 font-mono text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#333]">
-        <span className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
-          {payload.ticker} · FUNDAMENTALS ({payload.periodType.toUpperCase()})
-        </span>
-        <div className="flex items-center gap-1.5">
-          {(['annual', 'quarterly'] as const).map((pt) => (
-            <QiBlockButton
-              key={pt}
-              variant="toggle"
-              active={payload.periodType === pt}
-              disabled={loading}
-              aria-pressed={payload.periodType === pt}
-              onClick={() => handleToggle(pt)}
-            >
-              {pt.toUpperCase()}
-            </QiBlockButton>
-          ))}
-          <QiBlockButton
-            variant="command"
-            disabled={loading}
-            title={`Run FND ${payload.ticker} in the terminal`}
-            aria-label={`Run FND ${payload.ticker} in the terminal`}
-            onClick={() => onOpenInFnd(payload.ticker)}
-            className="ml-1 tracking-wider"
-          >
-            FND {payload.ticker}
-          </QiBlockButton>
-        </div>
-      </div>
+      <QiTickerBlockHeader
+        ticker={payload.ticker}
+        name={(payload as { name?: string | null }).name}
+        exchange={(payload as { exchange?: string | null }).exchange}
+        disabled={loading}
+        onOpenCommand={onOpenCommand ?? ((cmd) => {
+          if (cmd.startsWith('FND ')) onOpenInFnd(payload.ticker);
+        })}
+        controls={
+          <div className="flex items-center gap-1.5 mr-1">
+            {(['annual', 'quarterly'] as const).map((pt) => (
+              <QiBlockButton
+                key={pt}
+                variant="toggle"
+                active={payload.periodType === pt}
+                disabled={loading}
+                aria-pressed={payload.periodType === pt}
+                onClick={() => handleToggle(pt)}
+              >
+                {pt.toUpperCase()}
+              </QiBlockButton>
+            ))}
+          </div>
+        }
+      />
 
       <div className={`space-y-3 transition-opacity ${loading ? 'opacity-60 pointer-events-none' : ''}`}>
         {payload.cards.map((card, idx) => (

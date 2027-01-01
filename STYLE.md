@@ -12,6 +12,7 @@ All text in the application adheres to the following floor scale. Arbitrary pixe
 |---|---|---|---|
 | **Labels & Captions** | `--text-label` / `text-xs` | 12px (0.75rem) | Table column headers, card titles, metadata, pill tags, badges |
 | **Body & Table Cells** | `--text-body` / `text-[13px]` | 13px (0.8125rem) | Table row cells, description paragraphs, form inputs, dialog copy |
+| **QI Subheaders** | `text-sm` | 14px (0.875rem) | ASK/QI section subheaders (`##` headings in `QiMarkdown`) |
 | **Headline / Stat Numbers** | Values (`text-sm`, `text-base`, `text-lg`) | 14px–20px | Financial metrics, dollar values, percentages, ticker symbols |
 
 ---

@@ -321,7 +321,7 @@ export const QiMarkdown: React.FC<QiMarkdownProps> = ({
       blocks.push(
         <div
           key={`b-${blockKey++}`}
-          className="mt-4 mb-1.5 first:mt-0 pb-1 border-b border-[#3a3a3a] text-xs font-bold uppercase tracking-wider text-[#ff9900]"
+          className="mt-4 mb-1.5 first:mt-0 pb-1 border-b border-[#3a3a3a] text-sm font-bold uppercase tracking-wider text-[#ff9900]"
         >
           {renderInline(headingMatch[2], sourceCount, onCitationClick, `h-${blockKey}`)}
         </div>

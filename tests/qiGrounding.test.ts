@@ -123,6 +123,31 @@ test('stripTrailingSourceLines removes trailing provider/source lines and keeps 
     stripTrailingSourceLines('AAPL is BUY (2.48).\nSources: Yahoo Finance, 3SPREAD'),
     'AAPL is BUY (2.48).'
   );
+  // CAT commentary line with markdown link and semicolon separator
+  assert.equal(
+    stripTrailingSourceLines(
+      'CAT posted steady margins.\n\nSources: [Yahoo Finance](https://finance.yahoo.com/quote/CAT); 3spread'
+    ),
+    'CAT posted steady margins.'
+  );
+  // Bold, heading, and bulleted variants
+  assert.equal(
+    stripTrailingSourceLines(
+      'CAT revenue rose.\n\n**Sources:**\n- [Yahoo Finance](https://finance.yahoo.com/quote/CAT)\n- 3spread'
+    ),
+    'CAT revenue rose.'
+  );
+  assert.equal(
+    stripTrailingSourceLines(
+      'CAT revenue rose.\n\n## Sources\n- https://finance.yahoo.com/quote/CAT'
+    ),
+    'CAT revenue rose.'
+  );
+  // Ordinary sentence containing the word "source" is preserved
+  assert.equal(
+    stripTrailingSourceLines('CAT remains a key source of industrial demand.'),
+    'CAT remains a key source of industrial demand.'
+  );
   assert.equal(
     stripTrailingSourceLines('AAPL is BUY (2.48).\nVia: Yahoo Finance'),
     'AAPL is BUY (2.48).'

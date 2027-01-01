@@ -180,6 +180,28 @@ test('MessageView renders market_session narrative with clickable article link a
   assert.equal(html.includes('[1]'), false);
 });
 
+test('QiTickerBlockHeader renders 32px logo and dispatches all 6 commands with ticker', async () => {
+  const { QiTickerBlockHeader, QI_TICKER_COMMANDS } = await import(
+    '../src/components/QiTickerBlockHeader'
+  );
+  const html = renderToStaticMarkup(
+    React.createElement(QiTickerBlockHeader, {
+      ticker: 'AMZN',
+      name: 'Amazon.com, Inc.',
+      exchange: 'NASDAQ',
+      onOpenCommand: () => {},
+    })
+  );
+  assert.match(html, /width:32px;height:32px/);
+  assert.match(html, />AMZN</);
+  assert.match(html, />Amazon\.com, Inc\.</);
+  assert.match(html, />NASDAQ</);
+  for (const cmd of QI_TICKER_COMMANDS) {
+    assert.equal(html.includes(`>${cmd}<`), true);
+    assert.equal(html.includes(`aria-label="Run ${cmd} AMZN in the terminal"`), true);
+  }
+});
+
 test('GeminiQuotaBreaker opens on 429 per model, honors retryAfter, and enforces daily budget per model', () => {
   const breaker = new GeminiQuotaBreaker(60_000, 2);
   const t0 = Date.UTC(2026, 11, 8, 18, 0, 0);

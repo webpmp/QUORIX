@@ -20,13 +20,29 @@ export const QI_SYSTEM_INSTRUCTION = [
 export function stripTrailingSourceLines(text: string): string {
   if (!text) return text;
   const PROVIDER_LIST_RE =
-    /^(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix)(?:\s*(?:\/|,|·|\||&|and)\s*(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix))*\.?$/i;
-  const PREFIX_RE = /^(?:sources?|via|data(?:\s+sources?)?|providers?)\s*:/i;
+    /^(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix)(?:\s*(?:\/|,|;|·|\||&|and)\s*(?:yahoo(?:\s+finance)?|3spread|fred|alpha\s*vantage|alpaca|newsapi|newsdata|google(?:\s+search)?|sec(?:\s+edgar)?|edgar|polymarket|quorix))*\.?$/i;
+  const PREFIX_RE = /^(?:sources?|via|data(?:\s+sources?)?|providers?)\s*:?/i;
   const URL_ONLY_RE = /^https?:\/\/\S+$/i;
   const BRACKETS_ONLY_RE = /^(?:(?:\[\d+\]|【\d+】)\s*)+$/;
 
-  const isSourceOnly = (s: string): boolean =>
-    PROVIDER_LIST_RE.test(s) || URL_ONLY_RE.test(s) || BRACKETS_ONLY_RE.test(s);
+  const unwrapMarkdownLinks = (s: string): string =>
+    s.replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/gi, '$1').trim();
+
+  const normalizeHeadingOrBullet = (s: string): string =>
+    s
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^[-*•]\s+/, '')
+      .replace(/^\*{1,2}([^*]+?)\*{1,2}(.*)$/, '$1$2')
+      .trim();
+
+  const isSourceOnly = (s: string): boolean => {
+    const unwrapped = unwrapMarkdownLinks(s);
+    return (
+      PROVIDER_LIST_RE.test(unwrapped) ||
+      URL_ONLY_RE.test(s) ||
+      BRACKETS_ONLY_RE.test(unwrapped)
+    );
+  };
 
   const lines = text.split('\n');
   while (lines.length > 0) {
@@ -35,12 +51,15 @@ export function stripTrailingSourceLines(text: string): string {
       lines.pop();
       continue;
     }
-    if (isSourceOnly(trimmed)) {
+    const norm = normalizeHeadingOrBullet(trimmed);
+    if (isSourceOnly(norm)) {
       lines.pop();
       continue;
     }
-    if (PREFIX_RE.test(trimmed)) {
-      const rest = trimmed.replace(PREFIX_RE, '').trim();
+    const hasColonPrefix = /^(?:sources?|via|data(?:\s+sources?)?|providers?)\s*:/i.test(norm);
+    const isSourceHeading = /^(?:#{1,6}\s+|\*{2})(?:sources?|references?)(?:\*{2})?\s*:?\s*$/i.test(trimmed);
+    if (hasColonPrefix || isSourceHeading) {
+      const rest = norm.replace(PREFIX_RE, '').trim();
       if (!rest || isSourceOnly(rest)) {
         lines.pop();
         continue;

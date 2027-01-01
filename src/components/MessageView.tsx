@@ -467,7 +467,10 @@ export const MessageView: React.FC<MessageViewProps> = ({
               >
                 <span className="text-zinc-400">·</span>
                 <span className="truncate">{typedStatus}</span>
-                <span className="text-[#3498db] qi-cursor-blink shrink-0">_</span>
+                <span
+                  aria-hidden="true"
+                  className="qi-cursor-blink shrink-0 inline-block w-px h-[1.2em] align-text-bottom bg-[#3498db]"
+                />
               </span>
             )}
           </div>
@@ -576,6 +579,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -590,6 +594,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -604,6 +609,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiChartPayload}
                 onChangePeriod={onChangeChartPeriod}
                 onOpenInGp={onOpenInGp}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -617,6 +623,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -631,6 +638,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -646,6 +654,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   <QiAnalystBlock
                     payload={answer.analyst}
                     onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                    onOpenCommand={onOpenCommand}
                   />
                 </div>
               )}
@@ -674,6 +683,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -688,6 +698,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -777,6 +788,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -791,6 +803,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}

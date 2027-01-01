@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { QiChartPeriod } from '../utils/qiQueryClassifier';
 import { QiBlockButton } from './QiBlockButton';
+import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 
 export interface QiChartPoint {
   time: string;
@@ -25,7 +26,8 @@ export const QiChartBlock: React.FC<{
   payload: QiChartPayload;
   onChangePeriod: (ticker: string, period: QiChartPeriod) => Promise<void>;
   onOpenInGp: (ticker: string) => void;
-}> = ({ payload, onChangePeriod, onOpenInGp }) => {
+  onOpenCommand?: (command: string) => void;
+}> = ({ payload, onChangePeriod, onOpenInGp, onOpenCommand }) => {
   const [loadingPeriod, setLoadingPeriod] = useState<QiChartPeriod | null>(null);
   const [errorInfo, setErrorInfo] = useState<{ message: string; period: QiChartPeriod } | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -83,38 +85,34 @@ export const QiChartBlock: React.FC<{
 
   return (
     <div className="space-y-2 font-mono text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#333]">
-        <span className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
-          {payload.ticker} · {payload.period} PRICE CHART
-        </span>
-        <div className="flex items-center gap-1.5">
-          {PERIODS.map((p) => {
-            const isActive = (loadingPeriod ?? payload.period) === p;
-            return (
-              <QiBlockButton
-                key={p}
-                variant="toggle"
-                active={isActive}
-                disabled={Boolean(loadingPeriod)}
-                aria-pressed={isActive}
-                onClick={() => handlePeriod(p)}
-              >
-                {p}
-              </QiBlockButton>
-            );
-          })}
-          <QiBlockButton
-            variant="command"
-            disabled={Boolean(loadingPeriod)}
-            title={`Run GP ${payload.ticker} in the terminal`}
-            aria-label={`Run GP ${payload.ticker} in the terminal`}
-            onClick={() => onOpenInGp(payload.ticker)}
-            className="ml-1 tracking-wider"
-          >
-            GP {payload.ticker}
-          </QiBlockButton>
-        </div>
-      </div>
+      <QiTickerBlockHeader
+        ticker={payload.ticker}
+        name={(payload as { name?: string | null }).name}
+        exchange={(payload as { exchange?: string | null }).exchange}
+        disabled={Boolean(loadingPeriod)}
+        onOpenCommand={onOpenCommand ?? ((cmd) => {
+          if (cmd.startsWith('GP ')) onOpenInGp(payload.ticker);
+        })}
+        controls={
+          <div className="flex items-center gap-1.5 mr-1">
+            {PERIODS.map((p) => {
+              const isActive = (loadingPeriod ?? payload.period) === p;
+              return (
+                <QiBlockButton
+                  key={p}
+                  variant="toggle"
+                  active={isActive}
+                  disabled={Boolean(loadingPeriod)}
+                  aria-pressed={isActive}
+                  onClick={() => handlePeriod(p)}
+                >
+                  {p}
+                </QiBlockButton>
+              );
+            })}
+          </div>
+        }
+      />
 
       <div
         className={`relative w-full h-[175px] rounded border border-[#333] bg-[#010101] p-1 transition-opacity ${

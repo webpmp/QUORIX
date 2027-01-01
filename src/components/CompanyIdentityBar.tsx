@@ -5,6 +5,7 @@ export interface CompanyIdentityBarProps {
   symbol: string;
   name?: string | null;
   exchange?: string | null;
+  subtitle?: string | null;
   logoSize?: number;
   className?: string;
 }
@@ -18,6 +19,7 @@ export const CompanyIdentityBar: React.FC<CompanyIdentityBarProps> = ({
   symbol,
   name,
   exchange,
+  subtitle,
   logoSize = 32,
   className = '',
 }) => {
@@ -31,19 +33,26 @@ export const CompanyIdentityBar: React.FC<CompanyIdentityBarProps> = ({
           <CompanyLogo symbol={symbol} size={logoSize} />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
-        <span className="text-[#ff9900]">{symbol}</span>
-        {name && name !== symbol && (
-          <>
-            <span className="text-zinc-300 font-normal">|</span>
-            <span className="text-white truncate max-w-[260px] sm:max-w-none">{name}</span>
-          </>
-        )}
-        {exchange && (
-          <>
-            <span className="text-zinc-300 font-normal">|</span>
-            <span className="text-zinc-300 text-xs sm:text-xs font-bold">{exchange}</span>
-          </>
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
+          <span className="text-[#ff9900]">{symbol}</span>
+          {name && name !== symbol && (
+            <>
+              <span className="text-zinc-300 font-normal">|</span>
+              <span className="text-white truncate max-w-[260px] sm:max-w-none">{name}</span>
+            </>
+          )}
+          {exchange && (
+            <>
+              <span className="text-zinc-300 font-normal">|</span>
+              <span className="text-zinc-300 text-xs sm:text-xs font-bold">{exchange}</span>
+            </>
+          )}
+        </div>
+        {subtitle && (
+          <div className="text-xs text-zinc-400 font-normal tracking-normal truncate mt-0.5">
+            {subtitle}
+          </div>
         )}
       </div>
     </div>

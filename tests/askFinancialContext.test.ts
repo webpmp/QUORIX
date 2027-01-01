@@ -172,3 +172,12 @@ test('buildAskFinancialContext uses Quarterly YoY Revenue Growth, Total Cash & S
   });
   assert.ok(!resSameFy.promptBlock.includes('is in progress'));
 });
+
+test('sanitizeGrossMargin returns null when below operating margin and preserves valid values', async () => {
+  const { sanitizeGrossMargin } = await import('../src/server/threeSpreadService');
+  assert.equal(sanitizeGrossMargin(0.1314, 0.165), null);
+  assert.equal(sanitizeGrossMargin(0.1589, 0.2038), null);
+  assert.equal(sanitizeGrossMargin(0.45, 0.3), 0.45);
+  assert.equal(sanitizeGrossMargin(0.25, null), 0.25);
+  assert.equal(sanitizeGrossMargin(null, 0.15), null);
+});
