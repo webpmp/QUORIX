@@ -7,6 +7,7 @@ import {
   SourcesSection,
   isSafeHttpUrl,
   dedupeLinks,
+  formatResponseTime,
   QIMessage,
 } from '../src/components/MessageView';
 
@@ -89,6 +90,12 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   assert.equal(pairedHtml.includes('AAPL closed higher.'), true);
   assert.equal(standaloneHtml.includes('SOURCES'), true);
   assert.equal(pairedHtml.includes('SOURCES'), true);
+
+  // Response status row shows only the accessible QI badge without the text label
+  assert.equal(standaloneHtml.includes('QUORIX INTELLIGENCE'), false);
+  assert.equal(pairedHtml.includes('QUORIX INTELLIGENCE'), false);
+  assert.equal(standaloneHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), true);
+  assert.equal(pairedHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), true);
 });
 
 test('MessageView pending state shows live trace with QiBadge and no bare QI label', () => {
@@ -113,4 +120,50 @@ test('MessageView pending state shows live trace with QiBadge and no bare QI lab
   assert.equal(html.includes('ANALYSING SEC'), false);
   // Cursor follows label text in render order
   assert.equal(html.indexOf('STARTING') < html.indexOf('qi-cursor-blink'), true);
+});
+
+test('formatResponseTime and completed MessageView timer display', () => {
+  assert.equal(formatResponseTime(0), '<0.1s');
+  assert.equal(formatResponseTime(50), '<0.1s');
+  assert.equal(formatResponseTime(99), '<0.1s');
+  assert.equal(formatResponseTime(100), '0.1s');
+  assert.equal(formatResponseTime(420), '0.4s');
+  assert.equal(formatResponseTime(9950), '9.9s');
+  assert.equal(formatResponseTime(9960), '10.0s');
+  assert.equal(formatResponseTime(10000), '10.0s');
+
+  const fastHtml = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      answer: {
+        id: 'a-fast',
+        role: 'qi',
+        text: 'Quick reply.',
+        elapsedMs: 42,
+        createdAt: '2026-12-08T18:29:00.000Z',
+      },
+    })
+  );
+  assert.equal(
+    fastHtml.includes('<span class="text-zinc-400 tabular-nums" title="Response time">&lt;0.1s</span>'),
+    true
+  );
+
+  const slowHtml = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      answer: {
+        id: 'a-slow',
+        role: 'qi',
+        text: 'Longer reply.',
+        elapsedMs: 9960,
+        createdAt: '2026-12-08T18:29:05.000Z',
+      },
+    })
+  );
+  assert.equal(
+    slowHtml.includes('<span class="text-zinc-400 tabular-nums" title="Response time">10.0s</span>'),
+    true
+  );
+  // Both header timer and MODEL DETAILS modal use formatResponseTime(answer.elapsedMs)
+  const expectedLabel = formatResponseTime(9960);
+  assert.equal(expectedLabel, '10.0s');
 });

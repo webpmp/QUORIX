@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { MessageView, QIMessage, TraceStep } from './MessageView';
-import { QiBadge } from './QiBadge';
 import { ConversationStarters, pickStarterContext } from './ConversationStarters';
 import { ModelSwitcher, loadQiModelPrefs } from './ModelSwitcher';
 import { buildQiHistory, updateActiveTickers } from '../utils/qiConversationContext';
@@ -2482,7 +2481,8 @@ export default function Workspace({
     setQiPendingStatus('STARTING');
     setQiTraceSteps([]);
     let latestTraceSteps: Array<{ label: string; at: number }> = [];
-    qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: Date.now() };
+    const requestStartedAt = Date.now();
+    qiStatusQueueRef.current = { current: 'STARTING', lastShownAt: requestStartedAt };
     const reqId = `qi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const warnTimer = setTimeout(() => {
       if (qiStatusQueueRef.current.current === 'STARTING') {
@@ -2548,7 +2548,7 @@ export default function Workspace({
           limitReached: data.limitReached,
           geminiUnavailable: data.geminiUnavailable,
           noModelAvailable: data.noModelAvailable,
-          elapsedMs: data.elapsedMs,
+          elapsedMs: typeof data.elapsedMs === 'number' ? data.elapsedMs : Date.now() - requestStartedAt,
           completedAt: data.completedAt || Date.now(),
           fallbackReason: data.fallbackReason,
           traceSteps: Array.isArray(data.traceSteps) && data.traceSteps.length > 0
@@ -2561,7 +2561,8 @@ export default function Workspace({
         ...prev,
         {
           sender: 'terminal',
-          text: 'UNABLE TO REACH LIVE TERMINAL ANALYSIS SERVICE. Check GEMINI_API_KEY configuration.'
+          text: 'UNABLE TO REACH LIVE TERMINAL ANALYSIS SERVICE. Check GEMINI_API_KEY configuration.',
+          elapsedMs: Date.now() - requestStartedAt,
         }
       ]);
     } finally {
@@ -5199,9 +5200,8 @@ export default function Workspace({
         <div className="bg-[#050505] border border-[#333] rounded flex flex-col flex-1 min-h-0 animate-fade-in shadow-xl overflow-hidden">
           
           <div className="border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider flex items-center gap-2">
-              <QiBadge />
-              <span>QUORIX INTELLIGENCE</span>
+            <span className="text-white text-base font-bold uppercase tracking-wider">
+              QUORIX INTELLIGENCE
             </span>
             <ModelSwitcher
               prefs={qiModelPrefs}
