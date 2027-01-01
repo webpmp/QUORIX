@@ -166,10 +166,13 @@ test('NewsResponse escapes HTML, blocks unsafe URLs, and renders via MessageView
     React.createElement(MessageView, { answer: msg, onRefreshNews: async () => true })
   );
 
-  assert.equal(html.includes('RECENT NEWS · NVDA'), true);
-  assert.equal(html.includes('UPDATED: DEC 8, 18:29 UTC'), true);
-  assert.equal(html.includes('REFRESH'), true);
-  assert.equal(html.includes('DIRECTLY ABOUT NVDA'), true);
+  assert.equal(html.includes('RECENT NEWS · NVDA'), false);
+  assert.equal(html.includes('UPDATED: DEC 8, 18:29 UTC'), false);
+  assert.equal(html.includes('REFRESH'), false);
+  assert.equal(html.includes('SUMMARY'), false);
+  assert.equal(html.includes('width:32px;height:32px'), true);
+  assert.equal(html.includes('LATEST NEWS'), true);
+  assert.equal(html.includes('DIRECTLY ABOUT NVDA'), false);
   assert.equal(html.includes('RELATED / GENERAL MARKET'), true);
   assert.equal(html.includes('<script>'), false);
   assert.equal(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), true);
@@ -177,4 +180,58 @@ test('NewsResponse escapes HTML, blocks unsafe URLs, and renders via MessageView
   assert.equal(html.includes('SOURCES'), true);
   assert.equal(html.includes('SOURCES (1)'), false);
   assert.equal(html.includes('LEGACY TEXT'), false);
+});
+
+test('deriveQuerySubheader strips leading filler phrases and NewsResponse renders it only when tickerless', async () => {
+  const { deriveQuerySubheader } = await import('../src/utils/qiNewsUtils');
+  assert.equal(
+    deriveQuerySubheader("Search the web for today's semiconductor market movers"),
+    'Semiconductor market movers'
+  );
+  assert.equal(
+    deriveQuerySubheader('Summarize recent crude oil and gold price trends'),
+    'Oil and gold price trends'
+  );
+  assert.equal(deriveQuerySubheader('Look up AI chip demand'), 'AI chip demand');
+  assert.equal(
+    deriveQuerySubheader('How do Fed rate cuts affect high-beta tech stocks?'),
+    'Fed rate cuts affect high-beta tech stocks'
+  );
+
+  const tickerlessPayload: QiNewsPayload = {
+    type: 'news',
+    query: "Search the web for today's semiconductor market movers",
+    topic: 'semiconductor',
+    fetchedAt: '2026-12-08T18:29:00.000Z',
+    provider: 'Yahoo Finance',
+    summary: { text: '1 story matched.', source: 'fallback' },
+    items: [
+      {
+        headline: 'Chip stocks rally',
+        publisher: 'Reuters',
+        url: 'https://reuters.com/chips',
+        publishedAt: '2026-12-08T18:00:00.000Z',
+        relevance: 'direct',
+      },
+    ],
+  };
+
+  const tickerlessHtml = renderToStaticMarkup(
+    React.createElement(NewsResponse, {
+      payload: tickerlessPayload,
+      query: "Search the web for today's semiconductor market movers",
+    })
+  );
+  assert.equal(
+    tickerlessHtml.includes('Semiconductor market movers'),
+    true
+  );
+  assert.equal(tickerlessHtml.includes('text-[#ff9900]'), true);
+});
+
+test('shouldRouteToNews does not short-circuit "Search the web for..." queries to broad-market news', async () => {
+  const { shouldRouteToNews } = await import('../src/utils/qiQueryClassifier');
+  assert.equal(shouldRouteToNews("Search the web for today's semiconductor market movers"), false);
+  assert.equal(shouldRouteToNews('Recent Fed news affecting Treasury yields'), false);
+  assert.equal(shouldRouteToNews('Latest news on AAPL'), true);
 });

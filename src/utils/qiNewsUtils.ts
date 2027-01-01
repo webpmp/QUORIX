@@ -158,3 +158,32 @@ export function groupAndSortNewsItems(
   }
   return groups;
 }
+
+const LEADING_COMMAND_VERB_RE =
+  /^(?:search\s+the\s+web\s+for|search\s+for|look\s+up|find|summari[sz]e|summary\s+of|analy[sz]e|analysis\s+of|explain|describe|compare|outline|review|list|show\s+me|show|tell\s+me\s+about|tell\s+me|give\s+me|get\s+me|what\s+is|what\s+are|how\s+do|how\s+does|how\s+to|why\s+is|why\s+are|why\s+do|why\s+does)\s+/i;
+
+const LEADING_FILLER_RE =
+  /^(?:recent|latest|current|today['’]?s|todays|the|a|an|about|on|of|crude)\s+/i;
+
+export function deriveQuerySubheader(query: string): string {
+  let s = (query || '').trim().replace(/[?.!]+$/g, '').trim();
+  if (!s) return '';
+
+  // Repeatedly strip leading command verbs / question starters
+  for (let i = 0; i < 3; i++) {
+    const next = s.replace(LEADING_COMMAND_VERB_RE, '').trim();
+    if (next === s) break;
+    s = next;
+  }
+
+  // Repeatedly strip leading filler / time modifiers
+  for (let i = 0; i < 3; i++) {
+    const next = s.replace(LEADING_FILLER_RE, '').trim();
+    if (next === s) break;
+    s = next;
+  }
+
+  s = s.replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -86,8 +86,8 @@ export function classifyAskScope(command: string, tickers: string[]): AskQuerySc
       !/\b(revenue|margin|income|earnings|cash\s+flow|fcf|roe|roa|debt|balance\s+sheet|tell\s+me\s+about|overview|describe)\b/i.test(cmd)) {
     return 'focused_market';
   }
-  if (/\b(revenue|sales|operating\s+margin|gross\s+margin|net\s+income|eps|fcf|free\s+cash\s+flow|cash\s+flow|roe|roa|debt|current\s+ratio)\b/i.test(cmd) &&
-      !/\b(tell\s+me\s+about|overview|describe|analyze|analyse)\b/i.test(cmd)) {
+  if (/\b(revenue|sales|margins?|operating\s+margin|gross\s+margin|net\s+income|eps|fcf|free\s+cash\s+flow|cash\s+flow|roe|roa|debt|current\s+ratio|valuation|earnings)\b/i.test(cmd) &&
+      !/\b(tell\s+me\s+about|overview|describe)\b/i.test(cmd)) {
     return 'focused_fundamentals';
   }
   return 'broad';

@@ -13,6 +13,8 @@ test('buildQiDataPlan triggers retrieval for broad and focused ASK queries', () 
 
 test('classifyAskScope distinguishes broad, focused, risks, and comparison queries', () => {
   assert.equal(classifyAskScope('TELL ME ABOUT AAPL', ['AAPL']), 'broad');
+  assert.equal(classifyAskScope('tell me about MSFT', ['MSFT']), 'broad');
+  assert.equal(classifyAskScope('Analyze MSFT free cash flow and margin trends', ['MSFT']), 'focused_fundamentals');
   assert.equal(classifyAskScope("WHAT IS AAPL'S CURRENT MARKET CAP?", ['AAPL']), 'focused_market');
   assert.equal(classifyAskScope("WHAT IS NVDA'S OPERATING MARGIN?", ['NVDA']), 'focused_fundamentals');
   assert.equal(classifyAskScope('WHAT ARE THE BIGGEST RISKS FOR TSLA?', ['TSLA']), 'risks');

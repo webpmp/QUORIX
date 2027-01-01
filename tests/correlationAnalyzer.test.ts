@@ -170,8 +170,10 @@ test('Command line and Workspace route BWRITE legacy alias directly to ASK', () 
 
   assert.equal(askHtml.includes('QUORIX INTELLIGENCE'), true);
   assert.equal(bwriteHtml.includes('QUORIX INTELLIGENCE'), true);
-  assert.equal(askHtml.includes('QI — ASK COMMAND EXAMPLES'), true);
-  assert.equal(bwriteHtml.includes('QI — ASK COMMAND EXAMPLES'), true);
+  assert.equal(askHtml.includes('EXAMPLES'), true);
+  assert.equal(bwriteHtml.includes('EXAMPLES'), true);
+  assert.equal(askHtml.includes('QI — ASK COMMAND EXAMPLES'), false);
+  assert.equal(bwriteHtml.includes('QI — ASK COMMAND EXAMPLES'), false);
 });
 
 test('ASK and BWRITE commands with ticker prefill prompt, leave input empty when tickerless, and do not auto-submit', () => {

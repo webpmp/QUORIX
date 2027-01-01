@@ -56,6 +56,12 @@ import {
   checkNumericGrounding,
 } from "./src/server/qiData";
 import { buildAskFinancialContext, buildHiloDeterministicAnswer, buildQiTickerOverviewData } from "./src/server/askFinancialContext";
+import {
+  SEMICONDUCTOR_UNIVERSE,
+  isSemiconductorMoversQuery,
+  buildSectorMoversMarkdown,
+  type SectorMoverQuote,
+} from "./src/server/sectorMovers";
 import { qiStatusTracker } from "./src/server/qiStatusTracker";
 import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
@@ -2928,6 +2934,53 @@ app.post("/api/terminal/analyze", async (req, res) => {
     explicitTickers.length === 0 && cmdTickers.length > 0
       ? `${cmdStr} ${cmdTickers.join(" ")}`
       : cmdStr;
+  if (isSemiconductorMoversQuery(cmdStr)) {
+    qiStatusTracker.emit(requestId, "RETRIEVING SEMICONDUCTOR QUOTES");
+    const quoteResults = await Promise.all(
+      SEMICONDUCTOR_UNIVERSE.map(async (sym): Promise<SectorMoverQuote | null> => {
+        try {
+          const chart = await fetchYahooChartSnapshot(sym);
+          if (!chart || typeof chart.price !== "number" || !Number.isFinite(chart.price)) return null;
+          const prevClose = typeof chart.prevClose === "number" && Number.isFinite(chart.prevClose) ? chart.prevClose : null;
+          const change = prevClose !== null ? chart.price - prevClose : 0;
+          const changePct = prevClose !== null && prevClose > 0 ? ((chart.price - prevClose) / prevClose) * 100 : 0;
+          return {
+            ticker: sym,
+            price: chart.price,
+            previousClose: prevClose,
+            open: typeof (chart as { open?: number }).open === "number" ? (chart as { open?: number }).open : null,
+            change,
+            changePct,
+            volume: typeof (chart as { volume?: number }).volume === "number" ? (chart as { volume?: number }).volume : null,
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    const validQuotes = quoteResults.filter((q): q is SectorMoverQuote => q !== null);
+    const output = buildSectorMoversMarkdown(validQuotes, 5);
+    return res.json({
+      success: true,
+      output,
+      format: "markdown",
+      links: [
+        {
+          title: "Yahoo Finance Quotes",
+          publisher: "Yahoo Finance",
+          domain: "finance.yahoo.com",
+          url: "https://finance.yahoo.com",
+        },
+      ],
+      headlines: [],
+      provider: "data",
+      dataProviders: ["YAHOO"],
+      resolvedTickers: [],
+      grounded: true,
+      elapsedMs: Date.now() - startedAt,
+      timestamp: new Date().toISOString(),
+    });
+  }
   const dataPlan = buildQiDataPlan(effectiveCmd, cmdTickers, screen);
   if (dataPlan.length > 0) {
     qiStatusTracker.emit(requestId, "IDENTIFYING REQUEST SCOPE");
@@ -3042,7 +3095,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
             fetchYahooSearch,
           },
         });
-        if (askCtx.contexts.length === 1) {
+        if (askCtx.contexts.length === 1 && askCtx.scope === "broad") {
           inlineOverview = buildQiTickerOverviewData(askCtx.contexts[0]);
         }
         if (askCtx.providersCalled.length > 0) {
@@ -3052,12 +3105,17 @@ app.post("/api/terminal/analyze", async (req, res) => {
         }
         if (askCtx.promptBlock) {
           const asOfDate = new Date().toLocaleDateString("en-CA");
-          const analystRules = dataPlan.includes("analyst")
-            ? cmdTickers.length === 1
-              ? `\n\nANALYST ANSWER RULES:\n- The ANR visual cards above your response already display the consensus rating (BUY/HOLD/SELL), mean rating score, analyst count, and rating distribution.\n- Do NOT repeat the consensus rating, mean score, analyst count, or rating breakdown in your prose.\n- Do NOT include standalone "Consensus Rating" or "Analyst Breakdown" sections, and omit any duplicate "Consensus Rating" entry from "Analyst Consensus".\n- DO preserve the Mean Price Target and any associated upside/downside calculation, plus Key Financial Highlights, TTM Snapshot, Market Metrics, and company commentary.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
-              : `\n\nANALYST ANSWER RULES:\n- Lead with the Computed Consensus Rating, state the mean with its scale (1 = Strong Buy, 5 = Strong Sell), the 0m breakdown counts (Strong Buy / Buy / Hold / Sell / Strong Sell), and the total analyst count.\n- Never state a rating without the analyst count.\n- If "Yahoo Consensus (separate aggregate)" is present in the data, include that exact sentence verbatim.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+          const isFocusedFundamentals = askCtx.scope === "focused_fundamentals";
+          const focusedRules = isFocusedFundamentals
+            ? `\n\nFOCUSED FUNDAMENTALS ANSWER RULES:\n- Directly analyze and answer the user's exact question (interpreting trends, drivers, and key takeaways) using only the provided QUORIX financial data.\n- Do NOT dump unrelated metrics (e.g., Debt, Cash, P/E, Dividend Yield, or Analyst Consensus) unless the user specifically asked about them.\n- Do NOT output generic overview template sections ("Summary", "Key Financial Highlights", "Latest Quarterly", "TTM / MRQ Snapshot", "Market Metrics").\n- If the user asks about a trend and the provided data only contains a single snapshot without multi-period history, clearly state which periods are available and do NOT fabricate historical numbers.`
             : "";
-          const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}${analystRules}`;
+          const analystRules =
+            !isFocusedFundamentals && dataPlan.includes("analyst")
+              ? cmdTickers.length === 1
+                ? `\n\nANALYST ANSWER RULES:\n- The ANR visual cards above your response already display the consensus rating (BUY/HOLD/SELL), mean rating score, analyst count, and rating distribution.\n- Do NOT repeat the consensus rating, mean score, analyst count, or rating breakdown in your prose.\n- Do NOT include standalone "Consensus Rating" or "Analyst Breakdown" sections, and omit any duplicate "Consensus Rating" entry from "Analyst Consensus".\n- DO preserve the Mean Price Target and any associated upside/downside calculation, plus Key Financial Highlights, TTM Snapshot, Market Metrics, and company commentary.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+                : `\n\nANALYST ANSWER RULES:\n- The side-by-side ANR visual cards above your response already display each ticker's consensus rating, mean score, analyst count, rating breakdown, and price target.\n- Do NOT repeat raw "Computed Consensus Rating", rating breakdown counts, or "Yahoo Consensus" summary paragraphs in your prose.\n- Focus directly on the side-by-side comparison tables and key analytical takeaways.\n- If the user asks whether to buy or sell ("should i buy", "is X a buy"), include a one-line note that this is analyst consensus, not personal investment advice.`
+              : "";
+          const dataSection = `\n\nProvided QUORIX financial data (as of ${asOfDate}; authoritative source — do not override with pretrained figures):\n${askCtx.promptBlock.slice(0, 5500)}${focusedRules}${analystRules}`;
           localPrompt += dataSection;
           geminiDataPrompt += dataSection;
         }
@@ -3275,21 +3333,28 @@ app.post("/api/terminal/analyze", async (req, res) => {
     }
 
     let inlineAnalyst: { type: "analyst"; items: NonNullable<ReturnType<typeof buildQiAnalystBlockItem>>[] } | undefined;
-    if (dataPlan.includes("analyst") && cmdTickers.length === 1) {
+    if (dataPlan.includes("analyst") && cmdTickers.length >= 1) {
       try {
-        const sym = cmdTickers[0].toUpperCase();
-        const [summary, chart] = await Promise.all([
-          fetchYahooQuoteSummary(sym),
-          fetchYahooChartSnapshot(sym),
-        ]);
-        const analystItem = buildQiAnalystBlockItem({
-          ticker: sym,
-          summary,
-          chart,
-          isBuyAdviceQuery: BUY_ADVICE_QUERY_RE.test(cmdStr),
-        });
-        if (analystItem) {
-          inlineAnalyst = { type: "analyst", items: [analystItem] };
+        const isBuyAdviceQuery = BUY_ADVICE_QUERY_RE.test(cmdStr);
+        const items = (
+          await Promise.all(
+            cmdTickers.slice(0, 3).map(async (rawSym) => {
+              const sym = rawSym.toUpperCase();
+              const [summary, chart] = await Promise.all([
+                fetchYahooQuoteSummary(sym),
+                fetchYahooChartSnapshot(sym),
+              ]);
+              return buildQiAnalystBlockItem({
+                ticker: sym,
+                summary,
+                chart,
+                isBuyAdviceQuery,
+              });
+            })
+          )
+        ).filter((item): item is NonNullable<ReturnType<typeof buildQiAnalystBlockItem>> => Boolean(item));
+        if (items.length > 0) {
+          inlineAnalyst = { type: "analyst", items };
         }
       } catch {
         // Leave inlineAnalyst undefined if Yahoo data is unavailable

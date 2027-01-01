@@ -65,7 +65,7 @@ const times = (v: Num) => (has(v) ? `${v.toFixed(2)}x` : MISSING);
 type Row = [label: string, value: string];
 
 const Heading = ({ children }: { children: React.ReactNode }) => (
-  <h3 className="mb-1.5 pb-1 border-b border-[#3a3a3a] text-sm font-bold uppercase tracking-wider text-[#ff9900]">
+  <h3 className="mt-5 first:mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">
     {children}
   </h3>
 );

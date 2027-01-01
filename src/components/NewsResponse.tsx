@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import {
   QiNewsPayload,
+  deriveQuerySubheader,
   formatRelativeAge,
   formatUpdatedStamp,
   groupAndSortNewsItems,
 } from '../utils/qiNewsUtils';
 import { isSafeHttpUrl, QILink, SourcesSection } from './MessageView';
+import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 import { derivePublisherAndDomain } from '../server/qiGrounding';
 
 // Shared 60-second tick across mounted NewsResponse instances
@@ -32,9 +34,11 @@ function subscribeAgeTick(cb: () => void): () => void {
 export interface NewsResponseProps {
   payload: QiNewsPayload;
   onRefresh?: (query: string) => Promise<boolean>;
+  onOpenCommand?: (command: string) => void;
+  query?: string;
 }
 
-export const NewsResponse: React.FC<NewsResponseProps> = ({ payload, onRefresh }) => {
+export const NewsResponse: React.FC<NewsResponseProps> = ({ payload, onRefresh, onOpenCommand, query }) => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshFailed, setRefreshFailed] = useState(false);
@@ -130,46 +134,20 @@ export const NewsResponse: React.FC<NewsResponseProps> = ({ payload, onRefresh }
     [payload.items]
   );
 
-  const headerSubject = (payload.ticker || payload.topic || 'MARKET').toUpperCase();
+  const derivedSubheader = !payload.ticker
+    ? deriveQuerySubheader(query || payload.query || '')
+    : '';
 
   return (
     <div className="space-y-3 font-mono text-[13px]">
-      {/* Title Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#222]">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-200">
-          RECENT NEWS · {headerSubject}
-        </span>
-
-        <div className="flex items-center gap-3 text-xs">
-          <span className="text-zinc-400">
-            {formatUpdatedStamp(payload.fetchedAt)}
-          </span>
-          {onRefresh && (
-            <button
-              type="button"
-              onClick={handleRefresh}
-              disabled={isRefreshing}
-              className="text-xs font-bold uppercase tracking-wider text-[#ff9900] hover:text-white disabled:opacity-50 cursor-pointer"
-            >
-              {isRefreshing ? 'REFRESHING…' : 'REFRESH'}
-            </button>
-          )}
-          {refreshFailed && (
-            <span className="text-xs text-zinc-400">REFRESH FAILED</span>
-          )}
-        </div>
-      </div>
-
-      {/* Summary (reserved 2-line height) */}
-      {summary?.text && (
-        <div className="min-h-[3.25rem] space-y-0.5">
-          <div className="text-xs text-zinc-400 font-bold uppercase tracking-wider">
-            {summary.source === 'ai' ? 'AI SUMMARY' : 'SUMMARY'}
-          </div>
-          <p className="text-[13px] text-zinc-300 leading-relaxed">
-            {summary.text}
-          </p>
-        </div>
+      {payload.ticker ? (
+        <QiTickerBlockHeader ticker={payload.ticker} onOpenCommand={onOpenCommand} />
+      ) : (
+        derivedSubheader && (
+          <h3 className="mt-0 mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">
+            {derivedSubheader}
+          </h3>
+        )
       )}
 
       {/* Groups */}
@@ -183,8 +161,8 @@ export const NewsResponse: React.FC<NewsResponseProps> = ({ payload, onRefresh }
             <div key={group.label || `group-${gIdx}`} className="space-y-1.5">
               {group.label && (
                 <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
-                  {group.label === 'DIRECTLY ABOUT' && payload.ticker
-                    ? `DIRECTLY ABOUT ${payload.ticker.toUpperCase()}`
+                  {group.label === 'DIRECTLY ABOUT'
+                    ? 'LATEST NEWS'
                     : group.label}
                 </div>
               )}

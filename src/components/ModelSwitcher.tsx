@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
 import TerminalDropdown from './TerminalDropdown';
 import type { QiModelMode, QiGroundingMode, QiModelPrefs, QiModelsResponse } from '../server/qiModelRegistry';
 
@@ -49,38 +48,19 @@ export interface ModelSwitcherProps {
   onChangePrefs: (next: QiModelPrefs) => void;
   modelsData?: QiModelsResponse | null;
   onRefreshLists?: () => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
-  prefs,
-  onChangePrefs,
-  modelsData = null,
-  onRefreshLists,
-}) => {
-  const [open, setOpen] = useState(false);
+export const ModelSwitcherDrawer: React.FC<{
+  prefs: QiModelPrefs;
+  onChangePrefs: (next: QiModelPrefs) => void;
+  modelsData?: QiModelsResponse | null;
+  onRefreshLists?: () => void;
+}> = ({ prefs, onChangePrefs, modelsData = null, onRefreshLists }) => {
   const [showAllGemini, setShowAllGemini] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    const onClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    document.addEventListener('mousedown', onClickOutside);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('mousedown', onClickOutside);
-    };
-  }, [open]);
 
   const effectiveMode: QiModelMode = prefs.mode || modelsData?.defaults.mode || 'auto';
-  const modeLabel = effectiveMode === 'none' ? 'OFF' : effectiveMode.toUpperCase();
   const geminiDisabled =
     !modelsData?.gemini.configured ||
     (modelsData?.gemini.breaker.state || '').startsWith('cooling down') ||
@@ -99,32 +79,15 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
     onChangePrefs(next);
   };
 
-  const resetToDefault = () => {
-    saveQiModelPrefs({});
-    onChangePrefs({});
-  };
-
   return (
-    <div ref={containerRef} className="relative font-mono select-none">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
-        className="text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer"
-      >
-        {open ? (
-          <ChevronDown size={12} className="text-[#ff9900]" />
-        ) : (
-          <ChevronRight size={12} className="text-[#ff9900]" />
-        )}
-        <span>MODEL: {modeLabel}</span>
-      </button>
-
-      {open && (
-        <div className="absolute right-0 mt-2 w-80 rounded border border-[#444] bg-[#0a0a0a] p-3 shadow-2xl shadow-black/95 z-50 space-y-3 text-left">
-          {/* MODE */}
-          <div className="space-y-1">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">MODE</div>
+    <div className="shrink-0 border-b border-[#333] bg-black text-zinc-300 text-[13px] font-mono shadow-sm text-left overflow-y-auto max-h-[50vh]">
+      <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-5">
+        {/* Left Column: MODE & GROUNDING */}
+        <div className="space-y-4">
+          <div>
+            <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2">
+              MODE
+            </div>
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
@@ -151,17 +114,46 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
             </div>
           </div>
 
-          {/* GEMINI MODEL */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">GEMINI MODEL</div>
+          <div>
+            <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2">
+              GROUNDING
+            </div>
+            <div className="flex gap-1.5">
+              {(['auto', 'off'] as const).map((g) => {
+                const active = (prefs.grounding || modelsData?.defaults.grounding || 'auto') === g;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGrounding(g)}
+                    className={`px-2 py-0.5 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                      active
+                        ? 'border-[#ff9900] text-[#ff9900] bg-[#ff9900]/10'
+                        : 'border-[#333] text-zinc-300 hover:border-zinc-500'
+                    }`}
+                  >
+                    {g.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Right Column: GEMINI MODEL & LOCAL MODEL */}
+        <div className="space-y-4">
+          <div>
+            <div className="flex items-center justify-between border-b border-[#3a3a3a] pb-1 mb-2">
+              <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider">
+                GEMINI MODEL
+              </div>
               {modelsData?.gemini.allModels && modelsData.gemini.allModels.length > modelsData.gemini.models.length && (
                 <button
                   type="button"
                   onClick={() => setShowAllGemini((prev) => !prev)}
                   className="text-xs text-zinc-400 hover:text-white uppercase tracking-wider cursor-pointer"
                 >
-                  {showAllGemini ? 'SHOW MAIN ONLY' : 'SHOW ALL MODELS'}
+                  {showAllGemini ? 'RECOMMENDED' : 'ALL MODELS'}
                 </button>
               )}
             </div>
@@ -193,9 +185,10 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
             )}
           </div>
 
-          {/* LOCAL MODEL */}
-          <div className="space-y-1">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">LOCAL MODEL</div>
+          <div>
+            <div className="text-[#ff9900] font-bold text-xs uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2">
+              LOCAL MODEL
+            </div>
             {!modelsData?.local.reachable ? (
               <div className="text-xs text-zinc-400">LM STUDIO NOT REACHABLE</div>
             ) : (
@@ -213,60 +206,96 @@ export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
                 options={modelsData.local.models.map((id) => ({ value: id, label: id }))}
               />
             )}
-          </div>
-
-          {/* GROUNDING */}
-          <div className="space-y-1">
-            <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">GROUNDING</div>
-            <div className="flex gap-1.5">
-              {(['auto', 'off'] as const).map((g) => {
-                const active = (prefs.grounding || modelsData?.defaults.grounding || 'auto') === g;
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGrounding(g)}
-                    className={`px-2 py-0.5 rounded border text-xs font-bold uppercase tracking-wider cursor-pointer ${
-                      active
-                        ? 'border-[#ff9900] text-[#ff9900] bg-[#ff9900]/10'
-                        : 'border-[#333] text-zinc-300 hover:border-zinc-500'
-                    }`}
-                  >
-                    {g.toUpperCase()}
-                  </button>
-                );
-              })}
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={onRefreshLists}
+                className="text-xs font-bold uppercase tracking-wider text-[#3498db] hover:underline cursor-pointer"
+              >
+                REFRESH MODELS
+              </button>
             </div>
           </div>
+        </div>
+      </div>
 
-          {/* READ-ONLY STATUS */}
-          <div className="border-t border-[#222] pt-2 space-y-0.5 text-xs text-zinc-400">
-            <div>Gemini key: {modelsData?.gemini.configured ? 'yes' : 'no'}</div>
-            <div>Last outcome: {modelsData?.gemini.breaker.lastOutcome || 'none'}</div>
-            <div>Breaker: {modelsData?.gemini.breaker.state || 'available'}</div>
-            {modelsData?.gemini.breaker.groundingState && modelsData.gemini.breaker.groundingState !== 'ok' && (
-              <div>GROUNDING: PAID PLAN ONLY (OR UNAVAILABLE ON THIS KEY)</div>
-            )}
-            <div>LM Studio: {modelsData?.local.reachable ? 'yes' : 'no'}</div>
-          </div>
+      {/* Footer Row */}
+      <div className="border-t border-[#222] pt-2.5 px-4 pb-3 text-xs">
+        <div className="flex flex-col gap-0.5 text-zinc-400">
+          <span>Gemini key: {modelsData?.gemini.configured ? 'yes' : 'no'}</span>
+          <span>Last outcome: {modelsData?.gemini.breaker.lastOutcome || 'none'}</span>
+          <span>Breaker: {modelsData?.gemini.breaker.state || 'available'}</span>
+          {modelsData?.gemini.breaker.groundingState && modelsData.gemini.breaker.groundingState !== 'ok' && (
+            <span>GROUNDING: PAID PLAN ONLY (OR UNAVAILABLE ON THIS KEY)</span>
+          )}
+          <span>LM Studio: {modelsData?.local.reachable ? 'yes' : 'no'}</span>
+        </div>
+      </div>
+    </div>
+  );
+};
 
-          {/* ACTIONS */}
-          <div className="border-t border-[#222] pt-2 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onRefreshLists}
-              className="text-xs font-bold uppercase tracking-wider text-[#3498db] hover:underline cursor-pointer"
-            >
-              REFRESH LISTS
-            </button>
-            <button
-              type="button"
-              onClick={resetToDefault}
-              className="text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-white cursor-pointer"
-            >
-              RESET TO DEFAULT
-            </button>
-          </div>
+export const ModelSwitcher: React.FC<ModelSwitcherProps> = ({
+  prefs,
+  onChangePrefs,
+  modelsData = null,
+  onRefreshLists,
+  open: controlledOpen,
+  onOpenChange,
+}) => {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean) => {
+    if (isControlled) {
+      onOpenChange?.(next);
+    } else {
+      setInternalOpen(next);
+    }
+  };
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open || isControlled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [open, isControlled]);
+
+  const effectiveMode: QiModelMode = prefs.mode || modelsData?.defaults.mode || 'auto';
+  const modeLabel = effectiveMode === 'none' ? 'OFF' : effectiveMode.toUpperCase();
+
+  return (
+    <div ref={containerRef} className="relative font-mono select-none">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="text-xs font-bold uppercase tracking-wider text-zinc-300 hover:text-white flex items-center gap-1 cursor-pointer"
+      >
+        <span>MODEL: {modeLabel}</span>
+        <span>{open ? '[-]' : '[+]'}</span>
+      </button>
+
+      {open && !isControlled && (
+        <div className="absolute right-0 mt-2 w-[36rem] max-w-[90vw] rounded border border-[#444] shadow-2xl shadow-black/95 z-50">
+          <ModelSwitcherDrawer
+            prefs={prefs}
+            onChangePrefs={onChangePrefs}
+            modelsData={modelsData}
+            onRefreshLists={onRefreshLists}
+          />
         </div>
       )}
     </div>

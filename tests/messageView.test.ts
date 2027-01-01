@@ -32,16 +32,18 @@ test('dedupeLinks filters unsafe URLs and deduplicates by URL', () => {
   assert.equal(result[1].domain, 'bloomberg.com');
 });
 
-test('SourcesSection renders nothing when links are empty or all unsafe', () => {
-  assert.equal(renderToStaticMarkup(React.createElement(SourcesSection, { links: [] })), '');
-  assert.equal(
-    renderToStaticMarkup(
-      React.createElement(SourcesSection, {
-        links: [{ title: 'XSS', url: 'javascript:alert(1)' }],
-      })
-    ),
-    ''
+test('SourcesSection always renders toggle and omits unsafe URLs', () => {
+  const emptyHtml = renderToStaticMarkup(React.createElement(SourcesSection, { links: [] }));
+  assert.equal(emptyHtml.includes('SOURCES'), true);
+
+  const unsafeHtml = renderToStaticMarkup(
+    React.createElement(SourcesSection, {
+      links: [{ title: 'XSS', url: 'javascript:alert(1)' }],
+      expanded: true,
+    })
   );
+  assert.equal(unsafeHtml.includes('SOURCES'), true);
+  assert.equal(unsafeHtml.includes('javascript:'), false);
 });
 
 test('SourcesSection is collapsed by default with SOURCES', () => {
@@ -94,11 +96,11 @@ test('MessageView renders standalone and paired QI blocks identically', () => {
   assert.equal(standaloneHtml.includes('SOURCES'), true);
   assert.equal(pairedHtml.includes('SOURCES'), true);
 
-  // Response status row shows only the accessible QI badge without the text label
+  // Completed responses hide the top QI badge row to save vertical space
   assert.equal(standaloneHtml.includes('QUORIX INTELLIGENCE'), false);
   assert.equal(pairedHtml.includes('QUORIX INTELLIGENCE'), false);
-  assert.equal(standaloneHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), true);
-  assert.equal(pairedHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), true);
+  assert.equal(standaloneHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), false);
+  assert.equal(pairedHtml.includes('role="img" aria-label="QUORIX Intelligence" title="QUORIX Intelligence"'), false);
 });
 
 test('MessageView pending state shows live trace with QiBadge and no bare QI label', () => {
@@ -113,16 +115,16 @@ test('MessageView pending state shows live trace with QiBadge and no bare QI lab
       isPending: true,
     })
   );
-  assert.equal(html.includes('STARTING'), true);
+  assert.equal(html.includes('CONNECTING TO MODEL'), true);
   assert.equal(html.includes('QUORIX INTELLIGENCE'), false);
   assert.equal(html.includes('aria-busy="true"'), true);
   assert.equal(html.includes('aria-hidden="true"'), true);
-  assert.equal(html.includes('qi-skeleton-bar'), true);
+  assert.equal(html.includes('qi-skeleton-bar'), false);
   assert.equal(html.includes('<svg'), true);
   assert.equal(html.includes('aria-live="polite"'), true);
   assert.equal(html.includes('ANALYSING SEC'), false);
   // Cursor follows label text in render order
-  assert.equal(html.indexOf('STARTING') < html.indexOf('qi-cursor-blink'), true);
+  assert.equal(html.indexOf('CONNECTING TO MODEL') < html.indexOf('qi-cursor-blink'), true);
 });
 
 test('formatResponseTime and completed MessageView timer display', () => {
@@ -137,6 +139,12 @@ test('formatResponseTime and completed MessageView timer display', () => {
 
   const fastHtml = renderToStaticMarkup(
     React.createElement(MessageView, {
+      question: {
+        id: 'q-fast',
+        role: 'user',
+        text: 'Quick question',
+        createdAt: '2026-12-08T18:28:59.000Z',
+      },
       answer: {
         id: 'a-fast',
         role: 'qi',
@@ -147,12 +155,18 @@ test('formatResponseTime and completed MessageView timer display', () => {
     })
   );
   assert.equal(
-    fastHtml.includes('<span class="text-zinc-400 tabular-nums" title="Response time">&lt;0.1s</span>'),
+    fastHtml.includes('title="Response time">&lt;0.1s</span>'),
     true
   );
 
   const slowHtml = renderToStaticMarkup(
     React.createElement(MessageView, {
+      question: {
+        id: 'q-slow',
+        role: 'user',
+        text: 'Longer question',
+        createdAt: '2026-12-08T18:28:55.000Z',
+      },
       answer: {
         id: 'a-slow',
         role: 'qi',
@@ -163,10 +177,59 @@ test('formatResponseTime and completed MessageView timer display', () => {
     })
   );
   assert.equal(
-    slowHtml.includes('<span class="text-zinc-400 tabular-nums" title="Response time">10.0s</span>'),
+    slowHtml.includes('title="Response time">10.0s</span>'),
     true
   );
   // Both header timer and MODEL DETAILS modal use formatResponseTime(answer.elapsedMs)
   const expectedLabel = formatResponseTime(9960);
   assert.equal(expectedLabel, '10.0s');
+});
+
+test('MessageView renders derived query subheader for tickerless headingless markdown prose', () => {
+  const html = renderToStaticMarkup(
+    React.createElement(MessageView, {
+      question: {
+        id: 'q-macro',
+        role: 'user',
+        text: 'Explain inflation logic and how CPI impacts 10Y yields',
+        createdAt: '2026-12-08T18:28:55.000Z',
+      },
+      answer: {
+        id: 'a-macro',
+        role: 'qi',
+        text: 'Higher CPI raises inflation expectations and pushes 10Y yields higher.',
+        format: 'markdown',
+        createdAt: '2026-12-08T18:29:00.000Z',
+      },
+    })
+  );
+  assert.equal(
+    html.includes(
+      '<h3 class="mb-2 text-sm font-bold uppercase tracking-wider text-[#ff9900]">Inflation logic and how CPI impacts 10Y yields</h3>'
+    ),
+    true
+  );
+  assert.equal(html.includes('SOURCES'), true);
+});
+
+test('SourcesSection synthesizes provider and model rows when explicit URLs are empty', () => {
+  const fredHtml = renderToStaticMarkup(
+    React.createElement(SourcesSection, {
+      links: [],
+      dataProviders: ['FRED'],
+      expanded: true,
+    })
+  );
+  assert.equal(fredHtml.includes('SOURCES'), true);
+  assert.equal(fredHtml.includes('FRED (Federal Reserve Economic Data)'), true);
+
+  const modelHtml = renderToStaticMarkup(
+    React.createElement(SourcesSection, {
+      links: [],
+      modelId: 'openai/gpt-oss-20b',
+      expanded: true,
+    })
+  );
+  assert.equal(modelHtml.includes('SOURCES'), true);
+  assert.equal(modelHtml.includes('Model: openai/gpt-oss-20b (no external data sources)'), true);
 });
