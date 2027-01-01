@@ -55,7 +55,7 @@ import {
   buildQiDataPlan,
   checkNumericGrounding,
 } from "./src/server/qiData";
-import { buildAskFinancialContext, buildHiloDeterministicAnswer } from "./src/server/askFinancialContext";
+import { buildAskFinancialContext, buildHiloDeterministicAnswer, buildQiTickerOverviewData } from "./src/server/askFinancialContext";
 import { qiStatusTracker } from "./src/server/qiStatusTracker";
 import { resolveQueryTickers } from "./src/utils/qiConversationContext";
 import { derivePublisherAndDomain } from "./src/server/qiGrounding";
@@ -3027,6 +3027,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
     screen !== "DES" &&
     screen !== "ANR";
 
+  let inlineOverview: ReturnType<typeof buildQiTickerOverviewData> = null;
   if (needsLocalContext) {
     qiStatusTracker.emit(requestId, "RETRIEVING FINANCIAL DATA");
     try {
@@ -3041,6 +3042,9 @@ app.post("/api/terminal/analyze", async (req, res) => {
             fetchYahooSearch,
           },
         });
+        if (askCtx.contexts.length === 1) {
+          inlineOverview = buildQiTickerOverviewData(askCtx.contexts[0]);
+        }
         if (askCtx.providersCalled.length > 0) {
           for (const p of askCtx.providersCalled) {
             if (!dataProviders.includes(p)) dataProviders.push(p);
@@ -3303,6 +3307,7 @@ app.post("/api/terminal/analyze", async (req, res) => {
       links: chainRes.sources.length > 0 ? chainRes.sources : localSources,
       headlines: [],
       ...(inlineAnalyst ? { analyst: inlineAnalyst } : {}),
+      ...(inlineAnalyst && inlineOverview ? { overview: inlineOverview } : {}),
       provider: chainRes.providerId,
       modelId: chainRes.modelId,
       dataProviders,

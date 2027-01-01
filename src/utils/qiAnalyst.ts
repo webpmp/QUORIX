@@ -14,6 +14,7 @@ export interface QiAnalystBlockItem {
     strongSell: number;
   };
   currentPrice: number | null;
+  lastClose?: number | null;
   targetMeanPrice: number | null;
   impliedUpsidePct: number | null;
   yahooConsensus: {
@@ -125,6 +126,7 @@ export function buildQiAnalystBlockItem(params: {
     total: computed.total,
     counts,
     currentPrice,
+    lastClose: currentPrice,
     targetMeanPrice,
     impliedUpsidePct,
     yahooConsensus,

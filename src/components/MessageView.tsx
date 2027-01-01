@@ -7,6 +7,7 @@ import { QiNewsPayload } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
 import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
 import { QiAnalystBlock, QiAnalystPayload } from './QiAnalystBlock';
+import QiTickerOverview, { type QiTickerOverviewData } from './QiTickerOverview';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
 import { QiBadge } from './QiBadge';
 
@@ -27,6 +28,7 @@ export interface QIMessage {
   links?: QILink[];
   payload?: unknown;
   analyst?: QiAnalystPayload;
+  overview?: QiTickerOverviewData;
   provider?: 'gemini' | 'local' | 'fallback';
   modelId?: string;
   dataProviders?: string[];
@@ -658,7 +660,9 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   />
                 </div>
               )}
-              {answer.format === 'markdown' ? (
+              {answer.analyst && answer.analyst.items?.length > 0 && answer.overview ? (
+                <QiTickerOverview data={answer.overview} />
+              ) : answer.format === 'markdown' ? (
                 <div
                   onClick={(e) => {
                     const anchor = (e.target as HTMLElement | null)?.closest?.('a');
