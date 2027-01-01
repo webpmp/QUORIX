@@ -157,27 +157,99 @@ const QiAnalystCard: React.FC<{
         {(() => {
           const ext = item as {
             targetMeanPrice?: number | null;
+            targetLowPrice?: number | null;
+            targetHighPrice?: number | null;
             lastClose?: number | null;
+            currentPrice?: number | null;
           };
           if (typeof ext.targetMeanPrice !== 'number' || !Number.isFinite(ext.targetMeanPrice)) {
             return null;
           }
-          const hasClose = typeof ext.lastClose === 'number' && Number.isFinite(ext.lastClose) && ext.lastClose > 0;
-          const pct = hasClose ? ((ext.targetMeanPrice - (ext.lastClose as number)) / (ext.lastClose as number)) * 100 : null;
-          const pctColor = pct === null ? 'text-zinc-300' : pct >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]';
+          const meanTarget = ext.targetMeanPrice;
+          const rawClose =
+            typeof ext.lastClose === 'number' && Number.isFinite(ext.lastClose) && ext.lastClose > 0
+              ? ext.lastClose
+              : typeof ext.currentPrice === 'number' && Number.isFinite(ext.currentPrice) && ext.currentPrice > 0
+                ? ext.currentPrice
+                : null;
+          const hasClose = rawClose !== null;
+          const pct = hasClose ? ((meanTarget - rawClose) / rawClose) * 100 : null;
+          const hasLow = typeof ext.targetLowPrice === 'number' && Number.isFinite(ext.targetLowPrice);
+          const hasHigh = typeof ext.targetHighPrice === 'number' && Number.isFinite(ext.targetHighPrice);
+          const hasRange = hasLow && hasHigh;
+
+          let barNode: React.ReactNode = null;
+          let tooltip: string | undefined;
+
+          if (hasRange) {
+            const low = Math.min(ext.targetLowPrice as number, ext.targetHighPrice as number);
+            const high = Math.max(ext.targetLowPrice as number, ext.targetHighPrice as number);
+            const scaleMin = hasClose ? Math.min(low, rawClose) : low;
+            const scaleMax = hasClose ? Math.max(high, rawClose) : high;
+            const span = scaleMax - scaleMin;
+            const pos = (v: number) =>
+              span > 0 ? Math.max(0, Math.min(100, ((v - scaleMin) / span) * 100)) : 50;
+
+            const rangeLeft = pos(low);
+            const rangeWidth = span > 0 ? Math.max(2, pos(high) - rangeLeft) : 100;
+            const meanPct = pos(meanTarget);
+            const closePct = hasClose ? pos(rawClose) : null;
+
+            tooltip = [
+              `Low $${low.toFixed(2)}`,
+              `Mean $${meanTarget.toFixed(2)}`,
+              `High $${high.toFixed(2)}`,
+              hasClose ? `Close $${rawClose.toFixed(2)}` : null,
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            barNode = (
+              <div className="relative h-full w-full bg-zinc-800/60" title={tooltip}>
+                <div
+                  className="absolute top-0 bottom-0 bg-gradient-to-r from-[#ff4444]/60 via-[#ff9900]/70 to-[#00ff00]/70 anr-grow"
+                  style={{ left: `${rangeLeft}%`, width: `${rangeWidth}%` }}
+                />
+                {closePct !== null && (
+                  <div
+                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-1.5 h-3 rounded-xs bg-[#ff9900] border border-black shadow anr-marker"
+                    style={
+                      {
+                        left: `${closePct}%`,
+                        '--anr-left': `${closePct}%`,
+                      } as React.CSSProperties
+                    }
+                    title={`Last Close: $${rawClose.toFixed(2)}`}
+                  />
+                )}
+                <div
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2 h-2.5 rounded-xs bg-white border border-black shadow anr-marker"
+                  style={
+                    {
+                      left: `${meanPct}%`,
+                      '--anr-left': `${meanPct}%`,
+                    } as React.CSSProperties
+                  }
+                  title={`Mean Target: $${meanTarget.toFixed(2)}`}
+                />
+              </div>
+            );
+          }
+
           return (
             <AnrMetricBox
               label="PRICE TARGET"
-              value={`$${ext.targetMeanPrice.toFixed(2)}`}
+              value={`$${meanTarget.toFixed(2)}`}
               valueClassName="tabular-nums text-zinc-100"
+              title={tooltip}
               footer={
                 <AnrBoxFooter
                   caption={
                     pct !== null && hasClose
-                      ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% vs $${(ext.lastClose as number).toFixed(2)}`
+                      ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% vs $${rawClose.toFixed(2)}`
                       : 'MEAN TARGET'
                   }
-                  bar={null}
+                  bar={barNode}
                 />
               }
             />
