@@ -1,30 +1,33 @@
-name: Terminal Bug Report
-description: Report a bug, data issue, or UI glitch on a QUORIX terminal module
+name: Bug Report
+description: Report a bug, data issue, or UI glitch in QUORIX
 title: "Bug: "
 labels: ["bug"]
 body:
   - type: dropdown
     id: module
     attributes:
-      label: Terminal Module / Command
+      label: Screen / Command
       description: Which screen or command were you using when the issue occurred?
       options:
-        - ASK
-        - NEWS
-        - GP
-        - CORR
-        - PRM
-        - HP
-        - DES
         - ANR
-        - UA
-        - INST
+        - ASK
         - CON
+        - CORR
         - CRNC
+        - DES
         - ECO
-        - POLY
-        - SETT
+        - GP
         - HELP
+        - HILO
+        - HP
+        - INST
+        - NEWS
+        - OPTIONS
+        - POLY
+        - PRM
+        - QTV
+        - SETT
+        - UA
         - Global / Other
     validations:
       required: true
