@@ -1,5 +1,6 @@
 import React from 'react';
 import { QiBlockButton } from './QiBlockButton';
+import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 import {
   AnrMetricBox,
   AnrBoxFooter,
@@ -26,7 +27,8 @@ const TIER_SEGMENTS = [
 const QiAnalystCard: React.FC<{
   item: QiAnalystBlockItem;
   onOpenInAnr: (ticker: string) => void;
-}> = ({ item, onOpenInAnr }) => {
+  onOpenCommand?: (command: string) => void;
+}> = ({ item, onOpenInAnr, onOpenCommand }) => {
   const colorClass = getTierColorClass(item.label);
   const gaugePct = Math.max(0, Math.min(100, ((item.mean - 1) / 4) * 100));
   const { strongBuy: sb, buy: b, hold: h, sell: s, strongSell: ss } = item.counts;
@@ -53,20 +55,14 @@ const QiAnalystCard: React.FC<{
 
   return (
     <div className="space-y-3 font-mono text-[13px]">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#333]">
-        <span className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
-          {item.ticker} · ANALYST CONSENSUS
-        </span>
-        <QiBlockButton
-          variant="command"
-          title={`Run ANR ${item.ticker} in the terminal`}
-          aria-label={`Run ANR ${item.ticker} in the terminal`}
-          onClick={() => onOpenInAnr(item.ticker)}
-          className="tracking-wider"
-        >
-          ANR {item.ticker}
-        </QiBlockButton>
-      </div>
+      <QiTickerBlockHeader
+        ticker={item.ticker}
+        name={(item as { name?: string | null }).name}
+        exchange={(item as { exchange?: string | null }).exchange}
+        onOpenCommand={onOpenCommand ?? ((cmd) => {
+          if (cmd.startsWith('ANR ')) onOpenInAnr(item.ticker);
+        })}
+      />
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-3 w-full">
         <AnrMetricBox
@@ -157,14 +153,37 @@ const QiAnalystCard: React.FC<{
             />
           }
         />
-      </div>
 
-      <p className="text-xs font-sans text-zinc-300 leading-relaxed">
-        {item.summaryLine}
-        {item.adviceNote ? (
-          <span className="block text-zinc-400 italic mt-1">{item.adviceNote}</span>
-        ) : null}
-      </p>
+        {(() => {
+          const ext = item as {
+            targetMeanPrice?: number | null;
+            lastClose?: number | null;
+          };
+          if (typeof ext.targetMeanPrice !== 'number' || !Number.isFinite(ext.targetMeanPrice)) {
+            return null;
+          }
+          const hasClose = typeof ext.lastClose === 'number' && Number.isFinite(ext.lastClose) && ext.lastClose > 0;
+          const pct = hasClose ? ((ext.targetMeanPrice - (ext.lastClose as number)) / (ext.lastClose as number)) * 100 : null;
+          const pctColor = pct === null ? 'text-zinc-300' : pct >= 0 ? 'text-[#00ff00]' : 'text-[#ff4444]';
+          return (
+            <AnrMetricBox
+              label="PRICE TARGET"
+              value={`$${ext.targetMeanPrice.toFixed(2)}`}
+              valueClassName="tabular-nums text-zinc-100"
+              footer={
+                <AnrBoxFooter
+                  caption={
+                    pct !== null && hasClose
+                      ? `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}% vs $${(ext.lastClose as number).toFixed(2)}`
+                      : 'MEAN TARGET'
+                  }
+                  bar={null}
+                />
+              }
+            />
+          );
+        })()}
+      </div>
     </div>
   );
 };
@@ -172,12 +191,13 @@ const QiAnalystCard: React.FC<{
 export const QiAnalystBlock: React.FC<{
   payload: QiAnalystPayload;
   onOpenInAnr: (ticker: string) => void;
-}> = ({ payload, onOpenInAnr }) => {
+  onOpenCommand?: (command: string) => void;
+}> = ({ payload, onOpenInAnr, onOpenCommand }) => {
   if (!payload.items || payload.items.length === 0) return null;
   return (
     <div className="space-y-4">
       {payload.items.slice(0, 3).map((item) => (
-        <QiAnalystCard key={item.ticker} item={item} onOpenInAnr={onOpenInAnr} />
+        <QiAnalystCard key={item.ticker} item={item} onOpenInAnr={onOpenInAnr} onOpenCommand={onOpenCommand} />
       ))}
     </div>
   );

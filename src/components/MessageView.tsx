@@ -7,6 +7,7 @@ import { QiNewsPayload } from '../utils/qiNewsUtils';
 import { QiChartBlock, QiChartPayload } from './QiChartBlock';
 import { QiFundamentalsBlock, QiFundamentalsPayload } from './QiFundamentalsBlock';
 import { QiAnalystBlock, QiAnalystPayload } from './QiAnalystBlock';
+import QiTickerOverview, { type QiTickerOverviewData } from './QiTickerOverview';
 import type { QiChartPeriod, QiFundamentalsPeriod } from '../utils/qiQueryClassifier';
 import { QiBadge } from './QiBadge';
 
@@ -27,6 +28,7 @@ export interface QIMessage {
   links?: QILink[];
   payload?: unknown;
   analyst?: QiAnalystPayload;
+  overview?: QiTickerOverviewData;
   provider?: 'gemini' | 'local' | 'fallback';
   modelId?: string;
   dataProviders?: string[];
@@ -467,7 +469,10 @@ export const MessageView: React.FC<MessageViewProps> = ({
               >
                 <span className="text-zinc-400">·</span>
                 <span className="truncate">{typedStatus}</span>
-                <span className="text-[#3498db] qi-cursor-blink shrink-0">_</span>
+                <span
+                  aria-hidden="true"
+                  className="qi-cursor-blink shrink-0 inline-block w-px h-[1.2em] align-text-bottom bg-[#3498db]"
+                />
               </span>
             )}
           </div>
@@ -506,8 +511,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 onRefresh={onRefreshMarketSession}
                 onOpenCommand={onOpenCommand}
               />
-              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
+              <div className="relative mt-2.5 pt-2 border-t border-zinc-800/70">
+                <div className="min-w-0 min-h-[18px] [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
                   <SourcesSection
                     links={answer.links}
                     expanded={sourcesExpanded}
@@ -520,7 +525,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   onClick={() => setDetailsModalSection('model')}
                   aria-label={`Model & data details: ${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
                   title={`${answer.modelId || 'DETERMINISTIC (NO LLM)'}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
-                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                  className="absolute right-0 top-[7px] shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
                 >
                   <Cpu size={12} />
                 </button>
@@ -576,6 +581,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -590,6 +596,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -604,6 +611,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiChartPayload}
                 onChangePeriod={onChangeChartPeriod}
                 onOpenInGp={onOpenInGp}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -617,6 +625,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -631,6 +640,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -646,10 +656,13 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   <QiAnalystBlock
                     payload={answer.analyst}
                     onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                    onOpenCommand={onOpenCommand}
                   />
                 </div>
               )}
-              {answer.format === 'markdown' ? (
+              {answer.analyst && answer.analyst.items?.length > 0 && answer.overview ? (
+                <QiTickerOverview data={answer.overview} />
+              ) : answer.format === 'markdown' ? (
                 <div
                   onClick={(e) => {
                     const anchor = (e.target as HTMLElement | null)?.closest?.('a');
@@ -674,6 +687,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -688,6 +702,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -701,8 +716,8 @@ export const MessageView: React.FC<MessageViewProps> = ({
                   {answer.text}
                 </div>
               )}
-              <div className="mt-2.5 pt-2 border-t border-zinc-800/70 flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1 [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
+              <div className="relative mt-2.5 pt-2 border-t border-zinc-800/70">
+                <div className="min-w-0 min-h-[18px] [&>div]:mt-0 [&>div]:pt-0 [&>div]:border-t-0">
                   <SourcesSection
                     links={answer.links}
                     expanded={sourcesExpanded}
@@ -716,7 +731,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                     onClick={() => setDetailsModalSection(answer.provider === 'gemini' || answer.provider === 'local' ? 'model' : 'data')}
                     aria-label={`Model & data details: ${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
                     title={`${(answer.provider || 'data').toUpperCase()}${answer.modelId ? ` · ${answer.modelId}` : ''}${answer.dataProviders?.length ? ` · DATA: ${answer.dataProviders.join(', ')}` : ''}`}
-                    className="shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
+                    className="absolute right-0 top-[7px] shrink-0 inline-flex items-center justify-center gap-1.5 px-1.5 py-0.5 rounded border border-[#222] bg-[#0a0a0a] text-zinc-400 hover:text-white hover:border-[#444] text-xs cursor-pointer"
                   >
                     {answer.provider === 'gemini' ? (
                       <Sparkles size={12} />
@@ -777,6 +792,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
               <QiAnalystBlock
                 payload={answer.payload as QiAnalystPayload}
                 onOpenInAnr={(t) => (onOpenInAnr ? onOpenInAnr(t) : onOpenInFnd(t))}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}
@@ -791,6 +807,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                 payload={answer.payload as QiFundamentalsPayload}
                 onChangePeriodType={onChangeFundamentalsPeriod}
                 onOpenInFnd={onOpenInFnd}
+                onOpenCommand={onOpenCommand}
               />
               <SourcesSection
                 links={answer.links}

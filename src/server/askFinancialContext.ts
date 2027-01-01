@@ -774,3 +774,74 @@ export async function buildAskFinancialContext(params: {
     sources: allSources.slice(0, 8),
   };
 }
+
+function firstTwoSentences(text?: string | null): string | null {
+  if (!text || typeof text !== 'string') return null;
+  const cleaned = text.replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  const matches = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)/g);
+  if (!matches || matches.length === 0) return cleaned;
+  return matches.slice(0, 2).join('').trim();
+}
+
+function metricNum(metrics: StructuredMetric[] | undefined, name: string): number | null {
+  const m = metrics?.find((x) => x.name === name);
+  return typeof m?.value === 'number' && Number.isFinite(m.value) ? m.value : null;
+}
+
+function toFraction(v: number | null): number | null {
+  if (v === null || !Number.isFinite(v)) return null;
+  return Math.abs(v) > 1.5 ? v / 100 : v;
+}
+
+function buildPeriodOverview(
+  period: TickerFinancialContext['latestAnnual']
+): {
+  label: string | null;
+  revenue: number | null;
+  eps: number | null;
+  operatingMargin: number | null;
+  totalDebt: number | null;
+  cash: number | null;
+} | null {
+  if (!period) return null;
+  return {
+    label: period.periodLabel || period.periodEnd || null,
+    revenue: metricNum(period.metrics, 'Revenue'),
+    eps: metricNum(period.metrics, 'EPS'),
+    operatingMargin: toFraction(metricNum(period.metrics, 'Operating Margin')),
+    totalDebt: metricNum(period.metrics, 'Total Debt'),
+    cash: metricNum(period.metrics, 'Cash & Equivalents'),
+  };
+}
+
+export function buildQiTickerOverviewData(ctx: TickerFinancialContext | undefined | null) {
+  if (!ctx) return null;
+  const priceMetric = ctx.marketData.find((m) => m.name === 'Current Price');
+  const asOfMatch = priceMetric?.period?.match(/(\d{4}-\d{2}-\d{2})/);
+  return {
+    sector: ctx.sector || null,
+    industry: ctx.industry || null,
+    businessFocus: firstTwoSentences(ctx.businessSummary),
+    annual: buildPeriodOverview(ctx.latestAnnual),
+    quarterly: buildPeriodOverview(ctx.latestQuarterly),
+    ttm: {
+      revenue: metricNum(ctx.ttmSnapshot, 'TTM Revenue'),
+      revenueGrowth: toFraction(metricNum(ctx.ttmSnapshot, 'Quarterly YoY Revenue Growth (MRQ)')),
+      grossMargin: toFraction(metricNum(ctx.ttmSnapshot, 'TTM Gross Margin')),
+      operatingMargin: toFraction(metricNum(ctx.ttmSnapshot, 'TTM Operating Margin')),
+      profitMargin: toFraction(metricNum(ctx.ttmSnapshot, 'TTM Profit Margin')),
+      freeCashFlow: metricNum(ctx.ttmSnapshot, 'TTM Free Cash Flow'),
+      roe: toFraction(metricNum(ctx.ttmSnapshot, 'TTM ROE')),
+      debtToEquity: metricNum(ctx.ttmSnapshot, 'Debt-to-Equity'),
+      currentRatio: metricNum(ctx.ttmSnapshot, 'Current Ratio'),
+    },
+    market: {
+      asOf: asOfMatch ? asOfMatch[1] : null,
+      price: metricNum(ctx.marketData, 'Current Price'),
+      marketCap: metricNum(ctx.marketData, 'Market Cap'),
+      trailingPE: metricNum(ctx.marketData, 'Trailing P/E'),
+      dividendYield: toFraction(metricNum(ctx.marketData, 'Dividend Yield')),
+    },
+  };
+}

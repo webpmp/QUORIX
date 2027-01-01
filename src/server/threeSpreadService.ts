@@ -1969,7 +1969,7 @@ export async function fetchCompanyFundamentals(
         revenue: p.revenue ?? null,
         netIncome: p.netIncome ?? null,
         epsDiluted: p.epsDiluted ?? null,
-        grossMargin: p.grossMargin ?? null,
+        grossMargin: sanitizeGrossMargin(p.grossMargin, p.operatingMargin),
         operatingMargin: p.operatingMargin ?? null,
         netMargin: p.netMargin ?? null,
         roe: p.roe ?? null,
@@ -2002,6 +2002,21 @@ export async function fetchCompanyFundamentals(
   };
 
   return setCached(cacheKey, payload, FUNDAMENTALS_CACHE_TTL_MS);
+}
+
+export function sanitizeGrossMargin(
+  grossMargin: number | null | undefined,
+  operatingMargin: number | null | undefined
+): number | null {
+  if (typeof grossMargin !== 'number' || !Number.isFinite(grossMargin)) return null;
+  if (
+    typeof operatingMargin === 'number' &&
+    Number.isFinite(operatingMargin) &&
+    grossMargin < operatingMargin
+  ) {
+    return null;
+  }
+  return grossMargin;
 }
 
 
