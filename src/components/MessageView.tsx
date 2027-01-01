@@ -20,6 +20,11 @@ export interface QILink {
 
 export type QIMessageRole = 'user' | 'qi';
 
+export function formatResponseTime(ms: number): string {
+  if (ms < 100) return '<0.1s';
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 export interface QIMessage {
   id: string;
   role: QIMessageRole;
@@ -456,12 +461,14 @@ export const MessageView: React.FC<MessageViewProps> = ({
       <div className="bg-black text-zinc-300 p-3">
         <div className="flex items-center justify-between gap-2 mb-2 h-6">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <QiBadge />
-            {!isPending && (
-              <span className="text-xs text-zinc-300 font-bold uppercase tracking-wider shrink-0">
-                QUORIX INTELLIGENCE
-              </span>
-            )}
+            <span
+              role="img"
+              aria-label="QUORIX Intelligence"
+              title="QUORIX Intelligence"
+              className="inline-flex shrink-0"
+            >
+              <QiBadge />
+            </span>
             {isPending && (
               <span
                 aria-live="polite"
@@ -478,8 +485,16 @@ export const MessageView: React.FC<MessageViewProps> = ({
           </div>
 
           <div className="flex items-center gap-3 shrink-0 text-xs font-mono">
-            {isPending && (
-              <span className="text-zinc-400 tabular-nums">{elapsedSec}s</span>
+            {isPending ? (
+              <span className="text-zinc-400 tabular-nums" title="Response time">
+                {elapsedSec}s
+              </span>
+            ) : (
+              answer?.elapsedMs !== undefined && (
+                <span className="text-zinc-400 tabular-nums" title="Response time">
+                  {formatResponseTime(answer.elapsedMs)}
+                </span>
+              )
             )}
           </div>
         </div>
@@ -779,7 +794,7 @@ export const MessageView: React.FC<MessageViewProps> = ({
                       )}
                       {answer.elapsedMs !== undefined && (
                         <div>
-                          Elapsed: {answer.elapsedMs >= 1000 ? `${(answer.elapsedMs / 1000).toFixed(1)}s` : `${answer.elapsedMs}ms`}
+                          Elapsed: {formatResponseTime(answer.elapsedMs)}
                         </div>
                       )}
                     </div>
