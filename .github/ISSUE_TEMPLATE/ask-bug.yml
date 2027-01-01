@@ -1,0 +1,60 @@
+name: ASK Bug Report
+description: Report an issue with a QUORIX ASK response, model output, or UI behavior
+title: "ASK Bug: "
+labels: ["bug", "ask"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Briefly describe the bug or unexpected behavior.
+      placeholder: e.g., Response was truncated, wrong numbers shown, or UI flickered.
+    validations:
+      required: true
+
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The exact query entered in ASK QUORIX.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Model Provider
+      options:
+        - local
+        - gemini
+        - deterministic (no LLM)
+        - other
+    validations:
+      required: true
+
+  - type: input
+    id: model-id
+    attributes:
+      label: Model ID
+      placeholder: e.g., openai/gpt-oss-20b
+
+  - type: input
+    id: data-sources
+    attributes:
+      label: Data Sources
+      placeholder: e.g., YAHOO, FRED
+
+  - type: textarea
+    id: execution-trace
+    attributes:
+      label: Execution Trace
+      description: Paste the execution trace from the MODEL DETAILS overlay, if available.
+      render: text
+
+  - type: textarea
+    id: response
+    attributes:
+      label: Response
+      description: Paste the response text from the ASK card.
+      render: markdown
+
