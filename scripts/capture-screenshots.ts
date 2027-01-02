@@ -183,6 +183,9 @@ const SCREENS: ScreenSpec[] = [
         },
         { timeout: 25000 }
       );
+      // Wait for the hologram sentiment chart SVG and its wipe reveal animation to finish
+      await page.locator('.qh-svg').first().waitFor({ state: 'visible', timeout: 25000 });
+      await page.waitForTimeout(2800);
       // Wait for the right-side featured article (WEEKEND READING / DAILY MARKET BRIEF + pullQuote)
       const featuredArticle = page.locator('a[aria-label^="Read original article:"]').first();
       try {
