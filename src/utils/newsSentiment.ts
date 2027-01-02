@@ -706,6 +706,7 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
       ...items.filter((it) => usedQuoteIds.has(it.id || it.title)),
     ];
 
+    // Tier 1: strict clean headline check
     for (const candidate of ordered) {
       const title = (candidate.title || '').trim();
 
@@ -722,6 +723,27 @@ export function analyzeDailyMarketSentiment(articles: NewsItem[]): DailyMarketSe
           url: candidate.url && /^https?:\/\//i.test(candidate.url) ? candidate.url : undefined,
         };
       }
+    }
+
+    // Tier 2: relaxed fallback — reject only empty or malformed titles
+    for (const candidate of ordered) {
+      const rawTitle = (candidate.title || '').trim();
+      if (!rawTitle || isMalformedHeadline(rawTitle)) continue;
+      const cleaned = rawTitle
+        .replace(/^reuters\s*[-–—]\s*/i, '')
+        .replace(/\s*(?:\.{3}|…)\s*$/, '')
+        .trim();
+      if (!cleaned) continue;
+      usedQuoteIds.add(candidate.id || rawTitle);
+      return {
+        articleId: candidate.id || undefined,
+        text: cleaned,
+        isHeadlineOnly: true,
+        source: candidate.source || 'Market News',
+        time: candidate.time || '',
+        publishedAt: candidate.publishedAt,
+        url: candidate.url && /^https?:\/\//i.test(candidate.url) ? candidate.url : undefined,
+      };
     }
 
     return null;
