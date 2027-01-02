@@ -29,8 +29,8 @@ export const ExpandableChartCard: React.FC<ExpandableChartCardProps> = ({
   return (
     <div
       id={id}
-      className={`rounded border border-[#333] bg-[#050505] transition-all duration-200 flex flex-col overflow-hidden ${
-        isExpanded ? 'col-span-full shadow-2xl border-[#ff9900]/70' : 'hover:border-[#444]'
+      className={`rounded border border-[#333] bg-[#050505] hover:border-[#444] transition-all duration-200 flex flex-col overflow-hidden ${
+        isExpanded ? 'col-span-full shadow-2xl' : ''
       } ${className}`}
     >
       {/* Card Header Top: Title Row (Title on left, EXPAND/COLLAPSE on right) & Subtitle Row */}

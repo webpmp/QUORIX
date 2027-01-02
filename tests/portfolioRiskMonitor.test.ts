@@ -596,7 +596,7 @@ test('PortfolioRiskMonitorScreen renders empty onboarding state and complete 7-s
   assert.match(fullHtml, /hypothetical stress test/i);
 
   // Verify header restructure: standalone title without PRM badge, toolbar controls on second row
-  assert.match(fullHtml, /<h1[^>]*>PORTFOLIO RISK MONITOR<\/h1>/);
+  assert.match(fullHtml, /text-white text-base font-bold uppercase tracking-wider">PORTFOLIO RISK MONITOR<\/span>/);
   assert.doesNotMatch(fullHtml, />PRM<\/span>/);
   assert.match(fullHtml, /aria-label="Select portfolio"/);
   assert.match(fullHtml, />ADD HOLDING<\/span>/);
@@ -803,8 +803,8 @@ test('PRM layout and Workspace scroller integration matches CORR pattern', () =>
     'PRM header must include top offset to cover scroller padding'
   );
   assert.ok(
-    prmHtml.includes('z-30 bg-black'),
-    'PRM header must include z-30 bg-black'
+    prmHtml.includes('z-30 bg-[#010101]'),
+    'PRM header must include z-30 bg-[#010101]'
   );
 });
 

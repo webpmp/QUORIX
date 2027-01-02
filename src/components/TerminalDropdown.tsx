@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import {
   DROPDOWN_OPTION_ACTIVE_CLASSES,
@@ -52,17 +53,54 @@ export const TerminalDropdown: React.FC<TerminalDropdownProps> = ({
 }) => {
   const [open, setOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const listboxId = useId();
 
   const selectedIndex = options.findIndex((opt) => opt.value === value);
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
+  const updateMenuPosition = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 8;
+    const spaceBelow = vh - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const openAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(96, Math.min(224, (openAbove ? spaceAbove : spaceBelow) - 4));
+    const width = Math.min(rect.width, vw - margin * 2);
+    const left =
+      align === 'right'
+        ? Math.max(margin, rect.right - width)
+        : Math.max(margin, Math.min(rect.left, vw - width - margin));
+
+    setMenuStyle({
+      position: 'fixed',
+      left: `${left}px`,
+      width: `${width}px`,
+      minWidth: `${width}px`,
+      maxHeight: `${maxHeight}px`,
+      ...(openAbove
+        ? { bottom: `${vh - rect.top + 4}px` }
+        : { top: `${rect.bottom + 4}px` }),
+    });
+  }, [align]);
+
   useEffect(() => {
     if (!open) return;
+    updateMenuPosition();
     const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -72,13 +110,18 @@ export const TerminalDropdown: React.FC<TerminalDropdownProps> = ({
         triggerRef.current?.focus();
       }
     };
+    const handleReposition = () => updateMenuPosition();
     document.addEventListener('mousedown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
     };
-  }, [open]);
+  }, [open, updateMenuPosition]);
 
   const moveHighlight = (direction: 1 | -1) => {
     if (options.length === 0) return;
@@ -168,15 +211,18 @@ export const TerminalDropdown: React.FC<TerminalDropdownProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          id={listboxId}
-          role="listbox"
-          aria-label={ariaLabel || 'Options'}
-          className={`absolute top-full mt-1 z-50 min-w-full w-max max-w-[min(24rem,calc(100vw-2rem))] max-h-56 overflow-y-auto ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } ${DROPDOWN_PANEL_CLASSES} ${menuClassName}`}
-        >
+      {open &&
+        menuStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            id={listboxId}
+            role="listbox"
+            aria-label={ariaLabel || 'Options'}
+            style={menuStyle}
+            className={`z-50 overflow-y-auto ${DROPDOWN_PANEL_CLASSES} ${menuClassName}`}
+          >
           {options.map((opt, idx) => {
             const isSelected = opt.value === value;
             const isHighlighted = idx === highlightedIndex;
@@ -204,8 +250,9 @@ export const TerminalDropdown: React.FC<TerminalDropdownProps> = ({
               </button>
             );
           })}
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

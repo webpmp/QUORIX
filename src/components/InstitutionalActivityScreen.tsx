@@ -39,6 +39,9 @@ import CongressionalTradingPanel, {
 } from './CongressionalTradingPanel';
 import TerminalSelect from './TerminalSelect';
 import CompanyLogo from './CompanyLogo';
+import { SecurityHeader } from './ui/SecurityHeader';
+import { PageHeader, HeaderRefreshControl } from './ui';
+import { PAGE_SHELL_CLASS } from '../design/tokens';
 
 interface InstitutionalActivityScreenProps {
   selectedTicker: string;
@@ -809,16 +812,13 @@ export default function InstitutionalActivityScreen({
   const changesTotalPages = Math.max(1, Math.ceil(changesTotalRows / 50));
 
   return (
-    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col lg:h-full lg:flex-1 lg:min-h-0 lg:overflow-hidden font-mono text-xs text-zinc-200">
+    <div className={`${PAGE_SHELL_CLASS} animate-fade-in select-text lg:h-full lg:overflow-hidden text-xs text-zinc-200`}>
       {/* 1. WORKSPACE HEADER */}
-      <div className="border-b border-[#333] pb-2 mb-2 flex flex-col md:flex-row justify-between items-start md:items-center gap-2 shrink-0 select-none text-base">
-        <div>
-          <span className="text-white text-sm font-bold uppercase tracking-wider">
-            INSTITUTIONAL ACTIVITY MONITOR
-          </span>
-        </div>
-
-        <div className="flex flex-col items-start md:items-end gap-1 text-xs text-zinc-300">
+      <PageHeader
+        title="INSTITUTIONAL ACTIVITY MONITOR"
+        className="mb-2"
+        rightSlot={
+          <div className="flex flex-col items-start md:items-end gap-1 text-xs text-zinc-300">
           {/* Metadata & Sync Row */}
           <div className="flex flex-wrap items-center gap-2">
             {activeTab === 'CONGRESS' ? (
@@ -853,23 +853,17 @@ export default function InstitutionalActivityScreen({
                 </span>
               )
             )}
-            <button
-              type="button"
-              onClick={handleGlobalRefresh}
+            <HeaderRefreshControl
+              onRefresh={handleGlobalRefresh}
               disabled={isAnyLoading}
-              aria-label={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
-              title={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
-              className={`ml-1 p-1 rounded border transition-all cursor-pointer inline-flex items-center justify-center ${
-                isAnyLoading
-                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900] cursor-not-allowed opacity-90'
-                  : 'bg-black border-[#333] hover:border-[#ff9900] hover:text-[#ff9900] text-zinc-300'
-              }`}
-            >
-              <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
-            </button>
+              loading={isAnyLoading}
+              refreshAriaLabel={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+              refreshTitle={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+            />
           </div>
         </div>
-      </div>
+        }
+      />
 
       {/* 2. COMPANY/SECURITY & REPORTING CONTROLS */}
       {(() => {
@@ -981,42 +975,11 @@ export default function InstitutionalActivityScreen({
               );
             })()
           ) : shouldShowTickerHeader ? (
-            <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-              <CompanyLogo
-                symbol={activeHeaderTicker}
-                size={32}
-                className="shrink-0"
-              />
-              <div className="flex flex-wrap items-center gap-2 min-w-0 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight">
-                <button
-                  type="button"
-                  onClick={() => onSelectTicker?.(activeHeaderTicker)}
-                  className="text-[#ff9900] hover:underline font-extrabold uppercase cursor-pointer shrink-0"
-                  title={`Open ${activeHeaderTicker} chart`}
-                >
-                  {activeHeaderTicker}
-                </button>
-                {(headerCompanyName || headerCusip) && (
-                  <span className="text-zinc-300 shrink-0">|</span>
-                )}
-                {headerCompanyName && (
-                  <span
-                    className="text-white truncate max-w-[220px] sm:max-w-[320px] md:max-w-[420px]"
-                    title={headerCompanyName}
-                  >
-                    {headerCompanyName}
-                  </span>
-                )}
-                {headerCompanyName && headerCusip && (
-                  <span className="text-zinc-300 shrink-0">|</span>
-                )}
-                {headerCusip && (
-                  <span className="text-zinc-300 text-xs font-bold shrink-0">
-                    CUSIP: {headerCusip}
-                  </span>
-                )}
-              </div>
-            </div>
+            <SecurityHeader
+              symbol={activeHeaderTicker}
+              name={headerCompanyName}
+              logoSize={32}
+            />
           ) : (
             <div />
           )}

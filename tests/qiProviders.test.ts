@@ -195,7 +195,7 @@ test('QiTickerBlockHeader renders 32px logo and dispatches all 6 commands with t
   assert.match(html, /width:32px;height:32px/);
   assert.match(html, />AMZN</);
   assert.match(html, />Amazon\.com, Inc\.</);
-  assert.match(html, />NASDAQ</);
+  assert.doesNotMatch(html, />NASDAQ</);
   for (const cmd of QI_TICKER_COMMANDS) {
     assert.equal(html.includes(`>${cmd}<`), true);
     assert.equal(html.includes(`aria-label="Run ${cmd} AMZN in the terminal"`), true);

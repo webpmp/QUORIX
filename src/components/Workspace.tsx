@@ -119,6 +119,9 @@ import {
   type QuorixTvVideo,
 } from './quorixTvTypes';
 import CompanyLogo, { isCompanyEquitySymbol, splitReportTitleAndBody } from './CompanyLogo';
+import { SecurityHeader } from './ui/SecurityHeader';
+import { PageHeader } from './ui/PageHeader';
+import { PAGE_SHELL_CLASS } from '../design/tokens';
 import { isInsiderTradingEligible } from '../utils/insiderTrading';
 import {
   fetchSecurityDailyHistory,
@@ -350,6 +353,7 @@ export default function Workspace({
   const lastProcessedQueryIdRef = useRef<number | null>(null);
   const lastProcessedPrefillIdRef = useRef<number | null>(null);
   const lastPrefillTextRef = useRef<string | null>(askPrefillPrompt?.text || null);
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
   const askScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -2985,7 +2989,9 @@ export default function Workspace({
   }, [activeScreen, lastRefreshed]);
 
   return (
-    <div className={`flex-1 min-w-0 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
+    <div
+      ref={workspaceScrollRef}
+      className={`flex-1 min-w-0 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
       activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES' || activeScreen === 'SCR'
         ? 'flex flex-col overflow-hidden min-h-0'
         : activeScreen === 'POLY'
@@ -2995,7 +3001,7 @@ export default function Workspace({
       
       {/* 1. GP: CHART GRAPH SCREEN */}
       {activeScreen === 'GP' && (
-        <div className="space-y-4 animate-fade-in min-w-0">
+        <div className={`${PAGE_SHELL_CLASS} space-y-4 animate-fade-in min-w-0`}>
           <ErrorBoundary
             compact
             fallbackTitle="PRICE CHART RENDER ERROR"
@@ -3005,7 +3011,7 @@ export default function Workspace({
           </ErrorBoundary>
 
           {/* Ticker Headlines */}
-          <div className="bg-[#050505] border border-[#333] p-3 rounded">
+          <div className="pt-2">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block border-b border-[#333] pb-1.5 mb-2 select-none">
               {selectedTicker} Headlines
               {etfUnderlying?.symbol && (
@@ -3069,7 +3075,7 @@ export default function Workspace({
                       onExecuteCommand(`NEWS ${sym}`);
                     }
                   }}
-                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-xs cursor-pointer transition-colors"
+                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#ff9900] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-xs cursor-pointer transition-colors"
                 >
                   MORE {selectedTicker.trim().toUpperCase()} NEWS →
                 </button>
@@ -3080,7 +3086,7 @@ export default function Workspace({
                     const sym = selectedTicker.trim().toUpperCase();
                     (onRunTerminalCommand ?? onExecuteCommand)(`QTV ${sym}`);
                   }}
-                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#38bdf8] hover:text-[#7dd3fc] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-xs cursor-pointer transition-colors"
+                  className="bg-transparent border-0 p-0 font-mono text-xs font-bold uppercase tracking-wider text-[#ff9900] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-xs cursor-pointer transition-colors"
                 >
                   WATCH {selectedTicker.trim().toUpperCase()} ON QTV →
                 </button>
@@ -3117,11 +3123,23 @@ export default function Workspace({
           trackedTickers={trackedTickers}
           onSelectTicker={onSelectTicker}
           onExecuteCommand={onExecuteCommand}
-          onOpenCorrWorkspace={() => {
+          onOpenCorrWorkspace={(tickers) => {
+            if (Array.isArray(tickers) && tickers.length > 0 && typeof window !== 'undefined') {
+              try {
+                window.sessionStorage.setItem('quorix_corr_seed_tickers_v1', JSON.stringify(tickers));
+              } catch {
+                // ignore storage errors
+              }
+            }
             if (onSelectScreen) {
               onSelectScreen('CORR');
             } else {
               onExecuteCommand('CORR');
+            }
+            if (typeof window !== 'undefined') {
+              window.requestAnimationFrame(() => {
+                workspaceScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+              });
             }
           }}
         />
@@ -3170,20 +3188,14 @@ export default function Workspace({
         const hpDiffPaddingClass = 'pl-3 pr-6';
 
         return (
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-lg">
-            <div className="shrink-0 border-b border-[#333] pb-2 mb-2.5 flex flex-wrap items-center gap-2.5 select-none">
-              {isCompanyEquitySymbol(currentStock.symbol) && (
-                <CompanyLogo symbol={currentStock.symbol} size={28} className="shrink-0" />
-              )}
-              <span className="text-white text-md font-bold uppercase tracking-wider">
-                {currentStock.symbol} Historical Price Log
-              </span>
-              {hpLoading && (
-                <span className="inline-flex items-center gap-1 text-xs text-[#ff9900] font-mono uppercase">
-                  <RefreshCw size={10} className="animate-spin" />
-                  <span>LOADING ARCHIVE...</span>
-                </span>
-              )}
+          <div className={`flex-1 min-h-0 flex flex-col overflow-hidden ${PAGE_SHELL_CLASS} animate-fade-in`}>
+            <PageHeader title="Historical Pricing" className="mb-2.5" />
+            <div className="shrink-0 border-b border-[#333] pb-2 mb-2.5 select-none">
+              <SecurityHeader
+                symbol={currentStock.symbol}
+                name={currentStock.name}
+                logoSize={32}
+              />
             </div>
 
             {hpWarningMsg && (
@@ -3241,9 +3253,9 @@ export default function Workspace({
                     <tbody>
                   {displayBars.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-zinc-300 font-mono uppercase tracking-wider">
+                      <td colSpan={7} className="py-8 text-center text-xs font-mono text-zinc-400 uppercase tracking-wider">
                         {hpLoading
-                          ? `LOADING HISTORICAL HOURLY SESSIONS FOR ${currentStock.symbol}...`
+                          ? `LOADING HISTORICAL PRICES FOR ${currentStock.symbol}...`
                           : `NO HISTORICAL TICK SESSIONS RECOVERED FROM ARCHIVE FOR ${currentStock.symbol}.`}
                       </td>
                     </tr>
@@ -3391,13 +3403,9 @@ export default function Workspace({
 
       {/* 3. DES: INTEL BIOGRAPHY, DESCRIPTION OVERVIEWS & FUNDAMENTALS */}
       {activeScreen === 'DES' && (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl">
+        <div className={`${PAGE_SHELL_CLASS} overflow-hidden animate-fade-in`}>
           {/* Row 1: The title "SECURITY ANALYTICS" on its own, without the ticker */}
-          <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider block">
-              SECURITY ANALYTICS
-            </span>
-          </div>
+          <PageHeader title="SECURITY ANALYTICS" className="mb-2" />
 
           {/* Row 2: Company Identity row on left, Tab group on right */}
           <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
@@ -3523,14 +3531,10 @@ export default function Workspace({
 
         return (
         <div
-          className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl flex flex-col h-full min-h-0 overflow-hidden"
+          className={`${PAGE_SHELL_CLASS} h-full overflow-hidden animate-fade-in`}
         >
           {/* Row 1: Title matching SECURITY ANALYTICS */}
-          <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider block">
-              ANALYST CONSENSUS RATING
-            </span>
-          </div>
+          <PageHeader title="ANALYST CONSENSUS RATING" className="mb-2" />
 
           {/* Row 2: Company Identity Bar matching SECURITY ANALYTICS */}
           <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
@@ -3711,53 +3715,53 @@ export default function Workspace({
 
         return (
         <div
-          className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl flex flex-col h-full min-h-0 overflow-hidden"
+          className={`${PAGE_SHELL_CLASS} h-full overflow-hidden animate-fade-in`}
         >
           <TerminalGlossaryModal
             isOpen={isNewsGlossaryOpen}
             onClose={() => setIsNewsGlossaryOpen(false)}
             initialCode="NEWS"
           />
-          <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2 shrink-0">
-            <span className="text-white text-md font-bold uppercase tracking-wider">
-              NEWS HUB
-            </span>
-            <div className="flex items-center gap-3">
-              <span
-                className={`text-xs font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
-                  newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
-                    ? 'text-red-400 opacity-100'
-                    : refreshTimestampVisible && activeNewsHeaderRefreshTs > 0
-                      ? 'text-zinc-400 opacity-100'
-                      : 'text-zinc-400 opacity-0 pointer-events-none'
-                }`}
-              >
-                {newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
-                  ? 'REFRESH FAILED'
-                  : activeNewsHeaderRefreshTs > 0
-                    ? `UPDATED ${new Date(activeNewsHeaderRefreshTs).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}`
-                    : ''}
-              </span>
-              <button 
-                onClick={() =>
-                  newsHubTab === 'TV'
-                    ? fetchQuorixTvVideos(true)
-                    : fetchAggregatedNews(activeNewsHubFilterTickers.join(','), true)
-                } 
-                disabled={newsHubTab === 'TV' ? quorixTvLoading : newsLoading}
-                className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
-                title={newsHubTab === 'TV' ? 'Refresh QUORIX TV (live discovery cached 15m)' : 'Refresh news'}
-              >
-                <RefreshCw
-                  size={12}
-                  className={(newsHubTab === 'TV' ? quorixTvLoading : newsLoading) ? 'animate-spin' : ''}
-                />
-              </button>
-            </div>
-          </div>
+          <PageHeader
+            title={newsHubTab === 'TV' ? 'QUORIX TV' : 'NEWS HUB'}
+            rightSlot={
+              <>
+                <span
+                  className={`text-xs font-mono uppercase tracking-wider transition-opacity duration-[450ms] motion-reduce:transition-none ${
+                    newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
+                      ? 'text-red-400 opacity-100'
+                      : refreshTimestampVisible && activeNewsHeaderRefreshTs > 0
+                        ? 'text-zinc-400 opacity-100'
+                        : 'text-zinc-400 opacity-0 pointer-events-none'
+                  }`}
+                >
+                  {newsHubTab === 'TV' && !quorixTvLoading && quorixTvRefreshStatus === 'error'
+                    ? 'REFRESH FAILED'
+                    : activeNewsHeaderRefreshTs > 0
+                      ? `UPDATED ${new Date(activeNewsHeaderRefreshTs).toLocaleTimeString([], {
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}`
+                      : ''}
+                </span>
+                <button
+                  onClick={() =>
+                    newsHubTab === 'TV'
+                      ? fetchQuorixTvVideos(true)
+                      : fetchAggregatedNews(activeNewsHubFilterTickers.join(','), true)
+                  }
+                  disabled={newsHubTab === 'TV' ? quorixTvLoading : newsLoading}
+                  className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
+                  title={newsHubTab === 'TV' ? 'Refresh QUORIX TV (live discovery cached 15m)' : 'Refresh news'}
+                >
+                  <RefreshCw
+                    size={12}
+                    className={(newsHubTab === 'TV' ? quorixTvLoading : newsLoading) ? 'animate-spin' : ''}
+                  />
+                </button>
+              </>
+            }
+          />
 
           {newsHubTab === 'TV' ? (() => {
             const tvPageSize = tvCols * 2;
@@ -4002,7 +4006,7 @@ export default function Workspace({
                       {activeNewsHubFilterTickers.map((sym) => (
                         <span
                           key={sym}
-                          className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] rounded text-[#7dd3fc] transition-colors"
+                          className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#1a1a1a] border border-[#ff9900]/70 hover:border-[#ff9900] rounded text-[#ff9900] transition-colors"
                         >
                           <span>{sym}</span>
                           <button
@@ -4013,7 +4017,7 @@ export default function Workspace({
                                 ? onRemoveNewsHubFilterTicker(sym)
                                 : onClearNewsHubFilter?.()
                             }
-                            className="inline-flex items-center justify-center text-[#7dd3fc]/70 hover:text-[#38bdf8] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-sm cursor-pointer transition-colors"
+                            className="inline-flex items-center justify-center text-[#ff9900]/70 hover:text-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-sm cursor-pointer transition-colors"
                           >
                             <X size={11} strokeWidth={2.5} aria-hidden="true" />
                           </button>
@@ -4460,14 +4464,14 @@ export default function Workspace({
                           {activeNewsHubFilterTickers.map((sym) => (
                             <span
                               key={sym}
-                              className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#0d1219] border border-[#2a313c] hover:border-[#38bdf8] hover:text-[#38bdf8] rounded text-[#7dd3fc] transition-colors"
+                              className="inline-flex items-center gap-1.5 font-mono text-xs leading-none px-[7px] py-[3px] bg-[#1a1a1a] border border-[#ff9900]/70 hover:border-[#ff9900] rounded text-[#ff9900] transition-colors"
                             >
                               <span>{sym}</span>
                               <button
                                 type="button"
                                 aria-label={`Remove ${sym} filter`}
                                 onClick={() => (onRemoveNewsHubFilterTicker ? onRemoveNewsHubFilterTicker(sym) : onClearNewsHubFilter?.())}
-                                className="inline-flex items-center justify-center text-[#7dd3fc]/70 hover:text-[#38bdf8] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] rounded-sm cursor-pointer transition-colors"
+                                className="inline-flex items-center justify-center text-[#ff9900]/70 hover:text-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] rounded-sm cursor-pointer transition-colors"
                               >
                                 <X size={11} strokeWidth={2.5} aria-hidden="true" />
                               </button>
@@ -4590,30 +4594,12 @@ export default function Workspace({
                         return (
                           <div className="bg-[#050505] rounded-xl px-3.5 py-2 space-y-2">
                             <div className="flex items-center justify-between gap-4 pb-2 border-b border-[#1f2329] font-mono">
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                {isCompanyEquitySymbol(activeTickerSymbol) && (
-                                  <div className="shrink-0 flex items-center justify-center">
-                                    <CompanyLogo symbol={activeTickerSymbol} size={32} className="shrink-0" />
-                                  </div>
-                                )}
-                                <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
-                                  <span className="text-[#ff9900]">{activeTickerSymbol}</span>
-                                  {filteredCompanyName && (
-                                    <>
-                                      <span className="text-zinc-300 font-normal">|</span>
-                                      <span className="text-white truncate max-w-[260px] sm:max-w-none">
-                                        {filteredCompanyName}
-                                      </span>
-                                    </>
-                                  )}
-                                  {filteredExchange && (
-                                    <>
-                                      <span className="text-zinc-300 font-normal">|</span>
-                                      <span className="text-zinc-300 text-xs font-bold">{filteredExchange}</span>
-                                    </>
-                                  )}
-                                </div>
-                              </div>
+                              <SecurityHeader
+                                symbol={activeTickerSymbol}
+                                name={filteredCompanyName}
+                                logoSize={32}
+                                className="flex-1"
+                              />
                               {(hasFilteredChange || hasFilteredSparkline) && (
                                 <div className="flex items-center gap-3 shrink-0 text-[13px]">
                                   {hasFilteredChange && (
@@ -5182,7 +5168,7 @@ export default function Workspace({
                                         href={primaryUrl}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="hover:text-[#ff9900] hover:underline inline-flex items-center gap-1.5 transition-colors"
+                                        className="text-zinc-100 hover:text-[#38bdf8] hover:underline inline-flex items-center gap-1.5 transition-colors"
                                         title={rel.sourceUrl ? `Open official report: ${rel.sourceUrl}` : `Open FRED release #${rel.releaseId}`}
                                       >
                                         <span>{rel.releaseName}</span>
@@ -5239,13 +5225,13 @@ export default function Workspace({
 
       {/* 9. ASK: DIALOGING CHAT AND RESEARCH CONVERTER (formerly BWRITE) */}
       {(activeScreen === 'ASK' || activeScreen === 'BWRITE') && (
-        <div className="bg-[#050505] border border-[#333] rounded flex flex-col flex-1 min-h-0 animate-fade-in shadow-xl overflow-hidden">
-          
-          <div className="relative z-20 shrink-0 border-b border-[#333] p-3 bg-black flex justify-between items-center select-none">
-            <span className="text-white text-base font-bold uppercase tracking-wider">
-              QUORIX INTELLIGENCE
-            </span>
-            <div className="flex items-center gap-4">
+        <div className={`${PAGE_SHELL_CLASS} animate-fade-in overflow-hidden`}>
+          <div className="relative z-20 shrink-0">
+            <PageHeader
+              title="ASK QUORIX"
+              className="mb-2"
+              rightSlot={
+                <div className="flex items-center gap-4">
               <button
                 type="button"
                 onClick={() => {
@@ -5273,9 +5259,11 @@ export default function Workspace({
                 }}
               />
             </div>
+              }
+            />
 
             {modelPanelOpen && (
-              <div className="absolute top-full left-0 right-0 z-40 shadow-2xl">
+              <div className="absolute top-full left-0 right-0 z-40 bg-[#070707] border-x border-b border-[#333] rounded-b shadow-2xl">
                 <ModelSwitcherDrawer
                   prefs={qiModelPrefs}
                   onChangePrefs={setQiModelPrefs}
@@ -5286,8 +5274,8 @@ export default function Workspace({
             )}
 
             {examplesExpanded && (
-              <div className="absolute top-full left-0 right-0 z-30 border-b border-[#333] bg-black/98 text-zinc-300 text-[13px] font-mono shadow-2xl text-left overflow-y-auto max-h-[50vh]">
-                <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="absolute top-full left-0 right-0 z-30 bg-[#070707] border-x border-b border-[#333] rounded-b text-zinc-300 text-[13px] font-mono shadow-2xl text-left overflow-y-auto max-h-[50vh]">
+                <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-6 md:relative md:after:content-[''] md:after:absolute md:after:top-3 md:after:bottom-3 md:after:left-1/2 md:after:-translate-x-1/2 md:after:w-px md:after:bg-[#222] md:after:pointer-events-none">
                   {/* Left Column */}
                   <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>
@@ -5305,7 +5293,7 @@ export default function Workspace({
                             key={cmd}
                             type="button"
                             onClick={() => submitAiPrompt(cmd)}
-                            className="block w-full text-left text-zinc-300 hover:text-[#00ff00] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
+                            className="block w-full text-left text-zinc-300 hover:text-[#ff9900] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
                           >
                             {cmd}
                           </button>
@@ -5326,7 +5314,7 @@ export default function Workspace({
                             key={cmd}
                             type="button"
                             onClick={() => submitAiPrompt(cmd)}
-                            className="block w-full text-left text-zinc-300 hover:text-[#00ff00] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
+                            className="block w-full text-left text-zinc-300 hover:text-[#ff9900] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
                           >
                             {cmd}
                           </button>
@@ -5351,7 +5339,7 @@ export default function Workspace({
                             key={cmd}
                             type="button"
                             onClick={() => submitAiPrompt(cmd)}
-                            className="block w-full text-left text-zinc-300 hover:text-[#00ff00] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
+                            className="block w-full text-left text-zinc-300 hover:text-[#ff9900] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
                           >
                             {cmd}
                           </button>
@@ -5373,7 +5361,7 @@ export default function Workspace({
                             key={cmd}
                             type="button"
                             onClick={() => submitAiPrompt(cmd)}
-                            className="block w-full text-left text-zinc-300 hover:text-[#00ff00] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
+                            className="block w-full text-left text-zinc-300 hover:text-[#ff9900] hover:bg-[#111] px-2 py-1 rounded transition-colors cursor-pointer"
                           >
                             {cmd}
                           </button>
@@ -6220,13 +6208,11 @@ export default function Workspace({
 
       {/* 10. HELP: INSTRUCTIONS DIRECTORY */}
       {activeScreen === 'HELP' && (
-        <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in font-mono text-zinc-300">
-          <div className="border-b border-[#333] pb-2 mb-4 flex justify-between items-center select-none">
-            <span className="text-white text-md font-bold uppercase tracking-wider">
-              Reference &amp; User Manual
-            </span>
-            <span className="text-xs text-zinc-300 font-mono">v1.0</span>
-          </div>
+        <div className={`${PAGE_SHELL_CLASS} animate-fade-in`}>
+          <PageHeader
+            title="Reference & User Manual"
+            rightSlot={<span className="text-xs text-zinc-300 font-mono">v1.0</span>}
+          />
 
           <div className="text-xs">
           <p className="mb-4 leading-relaxed text-zinc-300">
@@ -6255,11 +6241,6 @@ export default function Workspace({
           <h3 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider border-b border-[#3a3a3a] pb-1 mb-2 select-none">
             Terminal Commands Reference
           </h3>
-          <p className="text-zinc-300 mb-3">
-            Type any command into the top <span className="text-[#ff9900] font-bold">&gt;</span> prompt and press{' '}
-            <span className="text-zinc-200 font-bold">Enter</span> or click{' '}
-            <span className="text-zinc-200 font-bold">EXEC</span>:
-          </p>
 
           <div className="overflow-x-auto border border-[#3a3a3a] rounded mb-3 bg-black">
             <table className="w-full text-left border-collapse text-xs">
@@ -6378,7 +6359,7 @@ export default function Workspace({
                       <button
                         type="button"
                         onClick={() => onExecuteCommand(row.command)}
-                        className="text-[#3498db] hover:text-[#ff9900] font-bold cursor-pointer transition-colors"
+                        className="text-[#ff9900] hover:underline font-bold cursor-pointer transition-colors"
                       >
                         {row.command}
                       </button>
@@ -6398,7 +6379,7 @@ export default function Workspace({
             <button
               type="button"
               onClick={() => onExecuteCommand('GP NVDA')}
-              className="text-[#3498db] hover:text-[#ff9900] font-bold cursor-pointer transition-colors"
+              className="text-[#ff9900] hover:underline font-bold cursor-pointer transition-colors"
             >
               GP NVDA
             </button>
@@ -6406,7 +6387,7 @@ export default function Workspace({
             <button
               type="button"
               onClick={() => onExecuteCommand('DES TSLA')}
-              className="text-[#3498db] hover:text-[#ff9900] font-bold cursor-pointer transition-colors"
+              className="text-[#ff9900] hover:underline font-bold cursor-pointer transition-colors"
             >
               DES TSLA
             </button>
@@ -6414,7 +6395,7 @@ export default function Workspace({
             <button
               type="button"
               onClick={() => onExecuteCommand('HP BTC')}
-              className="text-[#3498db] hover:text-[#ff9900] font-bold cursor-pointer transition-colors"
+              className="text-[#ff9900] hover:underline font-bold cursor-pointer transition-colors"
             >
               HP BTC
             </button>
@@ -6422,7 +6403,7 @@ export default function Workspace({
             <button
               type="button"
               onClick={() => onExecuteCommand('AAPL')}
-              className="text-[#3498db] hover:text-[#ff9900] font-bold cursor-pointer transition-colors"
+              className="text-[#ff9900] hover:underline font-bold cursor-pointer transition-colors"
             >
               AAPL
             </button>
@@ -6436,7 +6417,7 @@ export default function Workspace({
                 href="https://github.com/webpmp/QUORIX/blob/main/docs/TERMS_OF_USE.md"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#3498db] hover:text-[#ff9900] font-bold transition-colors"
+                className="text-[#38bdf8] hover:underline font-bold transition-colors"
               >
                 TERMS OF USE
               </a>
@@ -6445,7 +6426,7 @@ export default function Workspace({
                 href="https://github.com/webpmp/QUORIX/blob/main/docs/PRIVACY_POLICY.md"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-[#3498db] hover:text-[#ff9900] font-bold transition-colors"
+                className="text-[#38bdf8] hover:underline font-bold transition-colors"
               >
                 PRIVACY POLICY
               </a>

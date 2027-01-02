@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader, HeaderRefreshControl } from './ui';
+import TerminalDropdown from './TerminalDropdown';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import {
   AlertCircle,
@@ -6,6 +8,7 @@ import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   Check,
   ChevronDown,
   Download,
@@ -74,7 +77,7 @@ export interface PortfolioRiskMonitorScreenProps {
   trackedTickers?: string[];
   onSelectTicker?: (ticker: string) => void;
   onExecuteCommand?: (cmd: string) => void;
-  onOpenCorrWorkspace?: () => void;
+  onOpenCorrWorkspace?: (tickers?: string[]) => void;
   /** Deterministic test overrides */
   initialStore?: PortfolioStoreState;
   initialMetadataMap?: Record<string, PortfolioSecurityMetadata>;
@@ -97,10 +100,10 @@ type SortKey =
 
 const PRM_SECTIONS = [
   { id: 'prm-overview', label: 'OVERVIEW' },
-  { id: 'prm-positions', label: 'POSITIONS' },
-  { id: 'prm-volatility', label: 'VOLATILITY & RISK' },
   { id: 'prm-concentration', label: 'CONCENTRATION' },
   { id: 'prm-sectors', label: 'SECTORS' },
+  { id: 'prm-positions', label: 'POSITIONS' },
+  { id: 'prm-volatility', label: 'VOLATILITY & RISK' },
   { id: 'prm-diversification', label: 'DIVERSIFICATION' },
   { id: 'prm-scenarios', label: 'DOWNSIDE SCENARIOS' },
 ] as const;
@@ -727,67 +730,56 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
     <div className="space-y-4 animate-fade-in font-mono text-zinc-300">
       {/* Top Workspace Header & Controls (Sticky Screen Header) */}
       <StickyScreenHeader headerRef={headerRef}>
-        <div className="bg-[#050505] border border-[#3a3a3a] rounded px-3 py-2.5 space-y-2.5">
-          <div className="border-b border-[#3a3a3a] pb-2">
-            <h1 className="text-white text-md font-bold uppercase tracking-wider">
-              PORTFOLIO RISK MONITOR
-            </h1>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2">
-            {activePortfolio && (
-              <div className="flex items-center gap-1.5">
-                <TerminalSelect
-                  aria-label="Select portfolio"
-                  sizeVariant="base"
-                  value={activePortfolio.id}
-                  onChange={(e) =>
-                    setStore((prev) => ({ ...prev, activePortfolioId: e.target.value }))
-                  }
-                  className="text-zinc-100 font-bold max-w-[220px] sm:max-w-xs truncate"
-                >
-                  {store.portfolios.map((pf) => (
-                    <option key={pf.id} value={pf.id}>
-                      {pf.name} ({pf.holdings.length})
-                    </option>
-                  ))}
-                </TerminalSelect>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <RefreshTimestamp timestampMs={lastRefreshedMs} />
-              <button
-                type="button"
-                onClick={() => void refreshPortfolioMarketData(true)}
+        <div className="space-y-2.5">
+          <PageHeader
+            title="PORTFOLIO RISK MONITOR"
+            className="mb-2"
+            rightSlot={
+              <HeaderRefreshControl
+                timestamp={<RefreshTimestamp timestampMs={lastRefreshedMs} />}
+                onRefresh={() => void refreshPortfolioMarketData(true)}
                 disabled={isLoadingData || holdingTickers.length === 0}
-                aria-label="Refresh portfolio market prices and history"
-                title="Refresh market prices & historical returns"
-                className="min-h-7 px-2.5 py-1 rounded bg-black border border-[#3a3a3a] hover:border-[#00ff00] text-zinc-300 hover:text-[#00ff00] disabled:opacity-40 inline-flex items-center justify-center leading-none transition-colors cursor-pointer"
-              >
-                <RefreshCw size={11} className={isLoadingData ? 'animate-spin' : ''} />
-              </button>
-            </div>
-          </div>
+                loading={isLoadingData}
+                refreshAriaLabel="Refresh portfolio market prices and history"
+                refreshTitle="Refresh market prices & historical returns"
+              />
+            }
+          />
 
-          {/* Lookback Selector + Section Anchors */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Portfolio Selector + Lookback Selector + Section Anchors */}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-xs text-zinc-300 uppercase font-bold mr-1">RISK LOOKBACK:</span>
-              {LOOKBACK_PERIODS.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setLookback(p.id)}
-                  className={`min-h-7 px-2 py-0.5 rounded text-xs font-bold uppercase border transition-colors cursor-pointer inline-flex items-center justify-center leading-none ${
-                    lookback === p.id
-                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                      : 'bg-black border-[#3a3a3a] text-zinc-300 hover:text-zinc-200 hover:border-[#444]'
-                  }`}
-                >
-                  {p.shortLabel}
-                </button>
-              ))}
+              {activePortfolio && (
+                <>
+                  <TerminalSelect
+                    aria-label="Select portfolio"
+                    sizeVariant="base"
+                    value={activePortfolio.id}
+                    onChange={(e) =>
+                      setStore((prev) => ({ ...prev, activePortfolioId: e.target.value }))
+                    }
+                    className="text-zinc-100 font-bold max-w-[220px] sm:max-w-xs truncate"
+                  >
+                    {store.portfolios.map((pf) => (
+                      <option key={pf.id} value={pf.id}>
+                        {pf.name} ({pf.holdings.length})
+                      </option>
+                    ))}
+                  </TerminalSelect>
+                  <span className="h-4 w-px bg-[#333] mx-1 hidden sm:inline-block" aria-hidden="true" />
+                </>
+              )}
+              <TerminalDropdown
+                aria-label="Risk lookback period"
+                value={lookback}
+                onChange={(val) => setLookback(val as LookbackPeriodId)}
+                options={LOOKBACK_PERIODS.map((p) => ({
+                  value: p.id,
+                  label: `LOOKBACK: ${p.shortLabel}`,
+                }))}
+                sizeVariant="base"
+                triggerClassName="min-h-7 text-xs font-bold uppercase text-zinc-100 whitespace-nowrap"
+              />
               {isLoadingData && (
                 <span className="text-xs text-[#ff9900] ml-2 inline-flex items-center gap-1">
                   <RefreshCw size={10} className="animate-spin" />
@@ -874,6 +866,32 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                     aria-label="Portfolio actions"
                     className="absolute right-0 mt-1 w-52 rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 overflow-hidden z-50 text-xs font-mono"
                   >
+                    {(onOpenCorrWorkspace || onExecuteCommand) && (
+                      <>
+                        <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                          Tools
+                        </div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={holdingTickers.length === 0}
+                          onClick={() => {
+                            setActionsMenuOpen(false);
+                            if (onOpenCorrWorkspace) {
+                              onOpenCorrWorkspace(holdingTickers);
+                            } else if (onExecuteCommand) {
+                              const cmd = holdingTickers.length > 0 ? `CORR ${holdingTickers.join(' ')}` : 'CORR';
+                              onExecuteCommand(cmd);
+                            }
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs font-mono text-left uppercase font-bold text-zinc-200 hover:bg-[#1a1a1a] disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <ArrowUpRight className="w-[11px] h-[11px] shrink-0" aria-hidden="true" />
+                          <span>OPEN IN CORR</span>
+                        </button>
+                        <div className="border-t border-[#2e2e2e]" />
+                      </>
+                    )}
                     <div className="px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
                       Data
                     </div>
@@ -1149,10 +1167,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 1: PORTFOLIO OVERVIEW                                    */}
           {/* ================================================================ */}
-          <section id="prm-overview" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-overview" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   PORTFOLIO OVERVIEW
                 </h2>
                 <InfoTooltipIcon
@@ -1382,10 +1400,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 2: PORTFOLIO CONCENTRATION                               */}
           {/* ================================================================ */}
-          <section id="prm-concentration" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-concentration" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   PORTFOLIO CONCENTRATION
                 </h2>
                 <InfoTooltipIcon
@@ -1550,10 +1568,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 3: SECTOR & INDUSTRY EXPOSURE                            */}
           {/* ================================================================ */}
-          <section id="prm-sectors" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-sectors" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   SECTOR &amp; INDUSTRY EXPOSURE
                 </h2>
                 <InfoTooltipIcon
@@ -1772,9 +1790,9 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 4: POSITION SIZING & ALLOCATION                          */}
           {/* ================================================================ */}
-          <section id="prm-positions" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-positions" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+              <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                 POSITION SIZING &amp; ALLOCATION ({analysis.holdingCount})
               </h2>
               <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -2095,10 +2113,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 5: VOLATILITY & PORTFOLIO RISK                           */}
           {/* ================================================================ */}
-          <section id="prm-volatility" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-volatility" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   VOLATILITY &amp; PORTFOLIO RISK
                 </h2>
                 <InfoTooltipIcon
@@ -2330,10 +2348,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 6: PORTFOLIO DIVERSIFICATION (CORR INTEGRATION)          */}
           {/* ================================================================ */}
-          <section id="prm-diversification" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-diversification" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-2 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   PORTFOLIO DIVERSIFICATION &amp; CORRELATION RISK
                 </h2>
                 <InfoTooltipIcon
@@ -2389,12 +2407,13 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                     type="button"
                     onClick={() => {
                       if (onOpenCorrWorkspace) {
-                        onOpenCorrWorkspace();
+                        onOpenCorrWorkspace(holdingTickers);
                       } else if (onExecuteCommand) {
-                        onExecuteCommand('CORR');
+                        const cmd = holdingTickers.length > 0 ? `CORR ${holdingTickers.join(' ')}` : 'CORR';
+                        onExecuteCommand(cmd);
                       }
                     }}
-                    className="text-xs text-[#3498db] hover:text-[#ff9900] font-bold uppercase tracking-wider cursor-pointer transition-colors"
+                    className="text-xs text-[#ff9900] hover:underline font-bold uppercase tracking-wider cursor-pointer transition-colors"
                   >
                     OPEN IN CORR →
                   </button>
@@ -2590,10 +2609,10 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
           {/* ================================================================ */}
           {/* SECTION 7: DOWNSIDE RISK SCENARIOS                               */}
           {/* ================================================================ */}
-          <section id="prm-scenarios" className="bg-[#050505] border border-[#333] rounded p-3.5 space-y-3">
+          <section id="prm-scenarios" className="space-y-3 pt-1">
             <div className="border-b border-[#3a3a3a] pb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
-                <h2 className="text-[#ff9900] text-xs font-bold uppercase tracking-wider">
+                <h2 className="text-[#ff9900] text-sm font-bold uppercase tracking-wider">
                   DOWNSIDE RISK SCENARIOS &amp; STRESS TESTS
                 </h2>
                 <InfoTooltipIcon
@@ -2624,15 +2643,15 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         : 'bg-black border-[#3a3a3a] hover:border-zinc-500'
                     }`}
                   >
-                    <div className="text-xs font-bold uppercase text-zinc-300">{sc.name}</div>
-                    <div className="text-base font-bold text-[#ff4444] tabular-nums mt-1">
+                    <div className="text-xs font-bold uppercase text-zinc-300 truncate whitespace-nowrap" title={sc.name}>{sc.name}</div>
+                    <div className="text-base font-bold text-[#ff4444] tabular-nums mt-1 whitespace-nowrap">
                       {formatUsd(sc.estimatedLossDollars)}
                     </div>
-                    <div className="flex items-center justify-between text-xs tabular-nums mt-1">
-                      <span className="text-[#ff6666] font-bold">
+                    <div className="flex items-center justify-between gap-2 text-xs tabular-nums mt-1">
+                      <span className="text-[#ff6666] font-bold shrink-0 whitespace-nowrap">
                         {formatPct(sc.estimatedLossPct)}
                       </span>
-                      <span className="text-zinc-300">
+                      <span className="text-zinc-300 truncate whitespace-nowrap">
                         Remaining: {formatUsd(sc.remainingPortfolioValue, true)}
                       </span>
                     </div>
@@ -2681,8 +2700,8 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <div className="bg-black border border-[#3a3a3a] rounded p-3 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs text-[#ff9900] uppercase font-bold">
-                    CUSTOM HYPOTHETICAL SHOCK BUILDER
+                  <span className="text-xs text-[#ff9900] uppercase font-bold whitespace-nowrap">
+                    HYPOTHETICAL SHOCK BUILDER
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -2691,7 +2710,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                         setCustomScenarioMode('sector');
                         setSelectedScenarioId('custom-sector');
                       }}
-                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase border cursor-pointer whitespace-nowrap shrink-0 ${
                         customScenarioMode === 'sector'
                           ? 'bg-[#ff9900] text-black border-[#ff9900]'
                           : 'bg-[#0a0a0a] text-zinc-300 border-[#333]'
@@ -2707,7 +2726,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
                           setSelectedScenarioId('custom-positions');
                         }
                       }}
-                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase border cursor-pointer ${
+                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase border cursor-pointer whitespace-nowrap shrink-0 ${
                         customScenarioMode === 'positions'
                           ? 'bg-[#ff9900] text-black border-[#ff9900]'
                           : 'bg-[#0a0a0a] text-zinc-300 border-[#333]'
@@ -2720,7 +2739,7 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
 
                 {customScenarioMode === 'sector' ? (
                   <div className="space-y-2.5">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-[1fr_110px] gap-2">
                       <div>
                         <label className="block text-xs text-zinc-300 uppercase mb-1">
                           Target Sector

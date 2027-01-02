@@ -170,7 +170,7 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
   }, [isOpen, updatePosition, closeImmediately]);
 
   const defaultButtonClass =
-    'p-1.5 rounded bg-[#0c0c0c] border border-[#333] hover:border-[#ff9900] text-zinc-300 hover:text-[#ff9900] focus:text-[#ff9900] focus:border-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] inline-flex items-center justify-center transition-colors cursor-help shrink-0';
+    'p-0.5 rounded-sm text-zinc-400 hover:text-[#ff9900] focus:text-[#ff9900] focus:outline-none focus-visible:ring-1 focus-visible:ring-[#ff9900] inline-flex items-center justify-center transition-colors cursor-help shrink-0';
 
   const tooltipDataText = ariaText || (typeof text === 'string' ? text : label);
 
@@ -228,25 +228,28 @@ export const ExplainerButton: React.FC<ExplainerButtonProps> = ({
               top: `${coords.top}px`,
               left: `${coords.left}px`,
               width: `${coords.width}px`,
+              maxWidth: 'calc(100vw - 2rem)',
               transform: coords.placement === 'top' ? 'translateY(-100%)' : 'none',
             }}
-            className="z-50 max-w-xs pointer-events-auto rounded bg-[#0a0a0a] border border-[#3a3a3a] text-zinc-200 text-xs p-2.5 shadow-2xl font-mono animate-fade-in select-text max-h-[85vh] overflow-y-auto"
+            className="z-50 pointer-events-auto rounded bg-[#0a0a0a] border border-[#444] text-zinc-200 text-xs p-2.5 shadow-2xl font-mono animate-fade-in select-text"
           >
             {/* Arrow notch */}
             <span
               aria-hidden="true"
-              style={{ left: `${coords.arrowLeft}px` }}
-              className={`absolute w-2.5 h-2.5 rotate-45 bg-[#0a0a0a] border-[#3a3a3a] ${
+              style={{ left: `${coords.arrowLeft - 4}px` }}
+              className={`absolute w-2.5 h-2.5 rotate-45 bg-[#0a0a0a] border-[#444] ${
                 coords.placement === 'bottom'
-                  ? '-top-[5px] border-l border-t'
-                  : '-bottom-[5px] border-r border-b'
+                  ? '-top-[6px] border-l border-t'
+                  : '-bottom-[6px] border-r border-b'
               }`}
             />
-            {typeof text === 'string' ? (
-              <div className="leading-relaxed whitespace-pre-wrap">{text}</div>
-            ) : (
-              text
-            )}
+            <div className="max-h-[85vh] overflow-y-auto">
+              {typeof text === 'string' ? (
+                <div className="leading-relaxed whitespace-pre-wrap">{text}</div>
+              ) : (
+                text
+              )}
+            </div>
           </div>,
           document.body
         )}

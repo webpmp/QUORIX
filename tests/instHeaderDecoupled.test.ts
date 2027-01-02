@@ -21,8 +21,8 @@ test('INST ticker header renders immediately before Institutional Holders data r
   );
 
   // Immediately displays ticker and existing company name from stocks
-  assert.ok(html.includes('AAPL'), 'Expected active ticker AAPL to render immediately');
-  assert.ok(html.includes('Open AAPL chart'), 'Expected clickable ticker button for AAPL');
+  assert.ok(html.includes('>AAPL<'), 'Expected active ticker AAPL to render immediately');
+  assert.ok(!html.includes('Open AAPL chart'), 'Expected non-clickable SecurityHeader ticker for AAPL');
   assert.ok(html.includes('Apple Inc.'), 'Expected company name from existing stocks metadata');
 });
 
@@ -34,8 +34,8 @@ test('INST ticker header renders unknown ticker immediately without fabricating 
     })
   );
 
-  assert.ok(html.includes('ANT'), 'Expected active ticker ANT to render immediately');
-  assert.ok(html.includes('Open ANT chart'), 'Expected clickable ticker button for ANT');
+  assert.ok(html.includes('>ANT<'), 'Expected active ticker ANT to render immediately');
+  assert.ok(!html.includes('Open ANT chart'), 'Expected non-clickable SecurityHeader ticker for ANT');
   assert.ok(!html.includes('CUSIP:'), 'Must not fabricate CUSIP before holdings data resolves');
   assert.ok(!html.includes('Apple Inc.'), 'Must not show stale AAPL company name for ANT');
 });
@@ -48,8 +48,8 @@ test('Changing selectedTicker updates the INST header immediately', () => {
     })
   );
 
-  assert.ok(htmlNvda.includes('Open NVDA chart'), 'Expected header to update to NVDA');
-  assert.ok(!htmlNvda.includes('Open AAPL chart'), 'Expected previous AAPL ticker to be replaced');
+  assert.ok(htmlNvda.includes('>NVDA<'), 'Expected header to update to NVDA');
+  assert.ok(!htmlNvda.includes('>AAPL<'), 'Expected previous AAPL ticker to be replaced');
 });
 
 test('INST header rendering is decoupled from holdingsLoading and holdingsError and preserves 13F PERIOD selector', () => {

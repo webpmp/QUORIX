@@ -215,10 +215,10 @@ test('ChartWidget displays custom message for when-issued / newly listed tickers
     })
   );
 
-  // Assert header contains ticker, company name, and exchange
+  // Assert header contains ticker and company name (exchange suffix omitted by SecurityHeader)
   assert.equal(html.includes('HONAV'), true);
   assert.equal(html.includes('Honeywell Aerospace Inc.'), true);
-  assert.equal(html.includes('NASDAQ'), true);
+  assert.equal(html.includes('NASDAQ'), false);
 
   // Assert quote strip displays last price
   assert.equal(html.includes('$221.01'), true);

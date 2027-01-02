@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader, HeaderRefreshControl } from './ui';
 import TerminalDropdown from './TerminalDropdown';
 import {
   AlertCircle,
@@ -108,16 +109,16 @@ const CORR_USAGE_ARIA_TEXT = [
 ].join(' ');
 
 const CORR_USAGE_TOOLTIP_CONTENT = (
-  <div className="space-y-2.5 p-0.5">
+  <div className="space-y-2.5 p-0.5 w-full">
     <div className="border-b border-[#3a3a3a] pb-2 space-y-1">
-      <div className="text-xs font-bold text-[#ff9900] tracking-wide">
-        How do I use the CORR Workspace?
+      <div className="text-xs font-bold uppercase tracking-wider text-[#ff9900]">
+        HOW DO I USE THE CORR WORKSPACE?
       </div>
       <p className="text-[13px] text-zinc-300 leading-relaxed">
         Here is a practical workflow for analyzing your portfolio.
       </p>
     </div>
-    <ol className="space-y-2">
+    <ol className="space-y-2.5">
       {CORR_USAGE_WORKFLOW_STEPS.map((item) => (
         <li key={item.step} className="space-y-0.5">
           <div className="text-[13px] font-bold text-zinc-100">{item.step}</div>
@@ -929,6 +930,23 @@ export default function CorrelationAnalyzerScreen({
     if (Array.isArray(initialSymbols)) {
       return Array.from(new Set(initialSymbols.map((s) => normalizeTickerSymbol(s)).filter(Boolean)));
     }
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.sessionStorage.getItem('quorix_corr_seed_tickers_v1');
+        if (raw) {
+          window.sessionStorage.removeItem('quorix_corr_seed_tickers_v1');
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            const normalized = Array.from(
+              new Set(parsed.map((s) => normalizeTickerSymbol(String(s))).filter(Boolean))
+            );
+            if (normalized.length > 0) return normalized;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
     return BENCHMARK_DEFAULTS.map((b) => b.symbol);
   });
 
@@ -1363,56 +1381,54 @@ export default function CorrelationAnalyzerScreen({
         {/* ====================================================================
          * HEADER & ACTIVE CONFIGURATION BAR
          * ==================================================================== */}
-        <div className="bg-[#050505] border border-[#333] rounded px-3 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2 mb-2">
-            <h1 className="text-white text-sm md:text-base font-bold uppercase tracking-wider">
-              CORRELATION ANALYZER
-            </h1>
-            <div className="flex items-center gap-2 shrink-0">
-              <ExplainerButton
-                label="How do I use the CORR Workspace?"
-                ariaText={CORR_USAGE_ARIA_TEXT}
-                text={CORR_USAGE_TOOLTIP_CONTENT}
-                maxWidth={400}
-              />
-              <button
-                type="button"
-                onClick={handleRefreshAll}
+        <div className="space-y-2.5">
+          <PageHeader
+            title="CORRELATION ANALYZER"
+            className="mb-2"
+            rightSlot={
+              <HeaderRefreshControl
+                onRefresh={handleRefreshAll}
                 disabled={selectedSymbols.length === 0 || anyLoading}
-                aria-label="Refresh data"
-                title="Refresh data"
-                className="p-1.5 rounded bg-[#0c0c0c] border border-[#333] hover:border-[#ff9900] text-zinc-300 hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-              >
-                <RefreshCw size={11} className={anyLoading ? 'animate-spin text-[#ff9900]' : ''} aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+                loading={anyLoading}
+                refreshAriaLabel="Refresh data"
+                refreshTitle="Refresh data"
+              />
+            }
+          />
 
           {/* Lookback Period Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-zinc-300 uppercase font-bold tracking-wider">
-              LOOKBACK PERIOD
-            </span>
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Lookback period">
-              {LOOKBACK_PERIODS.map((period) => {
-                const isActive = lookbackPeriod === period.id;
-                return (
-                  <button
-                    key={period.id}
-                    type="button"
-                    onClick={() => setLookbackPeriod(period.id)}
-                    aria-pressed={isActive}
-                    className={`px-2 py-0.5 rounded text-xs font-bold uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
-                      isActive
-                        ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
-                        : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#444]'
-                    }`}
-                  >
-                    {period.label}
-                  </button>
-                );
-              })}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-zinc-300 uppercase font-bold tracking-wider">
+                LOOKBACK PERIOD
+              </span>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Lookback period">
+                {LOOKBACK_PERIODS.map((period) => {
+                  const isActive = lookbackPeriod === period.id;
+                  return (
+                    <button
+                      key={period.id}
+                      type="button"
+                      onClick={() => setLookbackPeriod(period.id)}
+                      aria-pressed={isActive}
+                      className={`px-2 py-0.5 rounded text-xs font-bold uppercase transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                        isActive
+                          ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
+                          : 'bg-[#0a0a0a] border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#444]'
+                      }`}
+                    >
+                      {period.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+            <ExplainerButton
+              label="How do I use the CORR Workspace?"
+              ariaText={CORR_USAGE_ARIA_TEXT}
+              text={CORR_USAGE_TOOLTIP_CONTENT}
+              maxWidth={600}
+            />
           </div>
         </div>
 
@@ -1714,19 +1730,7 @@ export default function CorrelationAnalyzerScreen({
         </div>
       )}
 
-      {coverageAlerts.length > 0 && (
-        <div className="bg-amber-950/20 border border-amber-700/50 rounded p-3 space-y-1 text-xs text-amber-200">
-          <div className="flex items-center gap-1.5 font-bold text-amber-400 uppercase text-xs">
-            <AlertTriangle size={12} />
-            <span>Insufficient Historical Coverage for {lookbackCfg.label} Lookback</span>
-          </div>
-          {coverageAlerts.map((msg, i) => (
-            <div key={i} className="text-amber-300/90 leading-relaxed">
-              {msg}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* coverageAlerts rendered compactly inline in CORRELATION MATRIX subheader */}
 
       {unadjustedSymbols.length > 0 && (
         <div className="bg-[#09090b] border border-[#2a2a2e] rounded px-3 py-2 text-[13px] text-zinc-300 flex items-start gap-2">
@@ -1790,10 +1794,10 @@ export default function CorrelationAnalyzerScreen({
        * C. CORRELATION MATRIX (PRIMARY FOCAL VISUALIZATION)
        * ==================================================================== */}
       {selectedSymbols.length >= 2 && (
-        <div className="bg-[#050505] border border-[#333] rounded p-4 space-y-4">
+        <div className="bg-[#050505] border border-[#333] rounded p-4 space-y-4 scroll-mt-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2.5">
             <div className="flex items-center gap-1.5">
-              <h2 className="text-xs text-[#ff9900] font-bold uppercase tracking-wider">
+              <h2 className="text-sm text-[#ff9900] font-bold uppercase tracking-wider">
                 CORRELATION MATRIX
               </h2>
               <InfoTooltipIcon
@@ -1802,7 +1806,29 @@ export default function CorrelationAnalyzerScreen({
                 content={CORR_TOOLTIPS.correlationMatrix}
               />
             </div>
-            <div className="text-xs text-zinc-300 tabular-nums">
+            <div className="flex items-center gap-2 text-xs text-zinc-300 tabular-nums">
+              {coverageAlerts.length > 0 && (
+                <>
+                  <TerminalTooltip
+                    title="PARTIAL COVERAGE"
+                    ariaText={coverageAlerts.join(' ')}
+                    align="right"
+                    maxWidth={340}
+                    content={
+                      <div className="space-y-1 text-zinc-300 leading-relaxed">
+                        {coverageAlerts.map((alert, idx) => (
+                          <p key={idx}>{alert}</p>
+                        ))}
+                      </div>
+                    }
+                  >
+                    <span className="text-zinc-400 font-normal tracking-normal whitespace-nowrap hover:text-zinc-200 transition-colors cursor-pointer">
+                      Partial coverage
+                    </span>
+                  </TerminalTooltip>
+                  <span className="text-zinc-600 select-none" aria-hidden="true">·</span>
+                </>
+              )}
               {anyLoading ? (
                 <span className="text-[#ff9900] inline-flex items-center gap-1.5">
                   <RefreshCw size={10} className="animate-spin" />

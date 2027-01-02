@@ -799,7 +799,7 @@ export default function PolymarketScreen({
                     href={`https://polymarket.com/event/${activeEvent.slug}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-xs font-bold text-[#ff9900] hover:underline flex items-center gap-1"
+                    className="text-xs font-bold text-[#38bdf8] hover:underline flex items-center gap-1"
                   >
                     <span>POLYMARKET</span>
                     <ExternalLink size={10} />
@@ -891,7 +891,7 @@ export default function PolymarketScreen({
                               href={contractUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="shrink-0 text-xs font-bold text-[#ff9900] hover:text-amber-400 hover:underline inline-flex items-center gap-1 select-none"
+                              className="shrink-0 text-xs font-bold text-[#38bdf8] hover:underline inline-flex items-center gap-1 select-none"
                               title="Open contract on Polymarket"
                             >
                               <span>POLYMARKET</span>

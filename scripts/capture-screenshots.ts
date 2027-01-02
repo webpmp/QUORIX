@@ -634,6 +634,21 @@ const SCREENS: ScreenSpec[] = [
     },
   },
   {
+    id: 'OPTIONS',
+    command: 'OPTIONS AAPL',
+    filename: 'options.png',
+    waitForReady: async (page) => {
+      await page.waitForFunction(
+        () =>
+          !/LOADING OPTION CHAIN/i.test(document.body.innerText) &&
+          /CALLS|PUTS|STRIKE/i.test(document.body.innerText),
+        { timeout: 25000 }
+      );
+      await waitForNoSpinners(page, 10000);
+      await page.waitForTimeout(600);
+    },
+  },
+  {
     id: 'CON',
     command: 'CON',
     filename: 'con.png',

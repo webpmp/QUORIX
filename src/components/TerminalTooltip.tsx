@@ -519,15 +519,15 @@ export const InfoTooltipIcon: React.FC<InfoTooltipIconProps> = ({
               width: `${coords.width}px`,
               transform: coords.placement === 'top' ? 'translateY(-100%)' : undefined,
             }}
-            className="z-50 rounded bg-[#0a0a0a] border border-[#3a3a3a] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
+            className="z-50 rounded bg-[#0a0a0a] border border-[#444] shadow-2xl shadow-black/95 px-2.5 py-2 font-mono text-xs leading-snug text-zinc-200 text-left normal-case tracking-normal font-normal"
           >
             <span
               aria-hidden="true"
               style={{ left: `${coords.arrowLeft - 4}px` }}
               className={`absolute w-2 h-2 rotate-45 bg-[#0a0a0a] ${
                 coords.placement === 'bottom'
-                  ? '-top-[5px] border-l border-t border-[#3a3a3a]'
-                  : '-bottom-[5px] border-r border-b border-[#3a3a3a]'
+                  ? '-top-[5px] border-l border-t border-[#444]'
+                  : '-bottom-[5px] border-r border-b border-[#444]'
               }`}
             />
             <div
