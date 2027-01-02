@@ -20,7 +20,7 @@ export const StickyScreenHeader: React.FC<StickyScreenHeaderProps> = ({
   return (
     <div
       ref={headerRef}
-      className={`lg:[@media(min-height:800px)]:sticky lg:[@media(min-height:800px)]:-top-4 lg:[@media(min-height:800px)]:-mt-4 lg:[@media(min-height:800px)]:pt-4 z-30 bg-black pb-2.5 ${className}`}
+      className={`lg:[@media(min-height:800px)]:sticky lg:[@media(min-height:800px)]:-top-4 lg:[@media(min-height:800px)]:-mt-4 lg:[@media(min-height:800px)]:pt-4 z-30 bg-[#010101] pb-2.5 ${className}`}
     >
       {children}
     </div>

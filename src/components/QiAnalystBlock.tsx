@@ -2,6 +2,7 @@ import React from 'react';
 import { QiBlockButton } from './QiBlockButton';
 import { QiTickerBlockHeader } from './QiTickerBlockHeader';
 import { CompanyLogo } from './CompanyLogo';
+import { SecurityHeader } from './ui/SecurityHeader';
 import {
   AnrMetricBox,
   AnrBoxFooter,
@@ -58,19 +59,12 @@ const QiAnalystCard: React.FC<{
   return (
     <div className={compact ? 'space-y-2.5 font-mono text-[13px]' : 'space-y-3 font-mono text-[13px]'}>
       {compact ? (
-        <div className="flex items-center gap-2 pb-1.5 border-b border-[#333] min-w-0">
-          <CompanyLogo symbol={item.ticker} size={32} className="shrink-0" />
-          <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#ff9900] shrink-0">
-            {item.ticker}
-          </span>
-          {(item as { name?: string | null }).name && (
-            <>
-              <span className="text-zinc-500 shrink-0">|</span>
-              <span className="text-xs text-zinc-300 truncate">
-                {(item as { name?: string | null }).name}
-              </span>
-            </>
-          )}
+        <div className="pb-1.5 border-b border-[#333] min-w-0">
+          <SecurityHeader
+            symbol={item.ticker}
+            name={(item as { name?: string | null }).name}
+            logoSize={32}
+          />
         </div>
       ) : (
         <QiTickerBlockHeader

@@ -419,7 +419,7 @@ test('InstitutionalActivityScreen renders clean header without PROVIDER: 3SPREAD
     })
   );
 
-  assert.match(html, /text-white text-sm font-bold uppercase tracking-wider">INSTITUTIONAL ACTIVITY MONITOR<\/span>/);
+  assert.match(html, /text-white text-base font-bold uppercase tracking-wider">INSTITUTIONAL ACTIVITY MONITOR<\/span>/);
   assert.doesNotMatch(html, /INST - INSTITUTIONAL ACTIVITY MONITOR/);
   // Regression guard: PROVIDER: 3SPREAD, DELAYED 13F DISCLOSURE badge, and tooltip triggers must not be in the header
   assert.doesNotMatch(html, /PROVIDER:\s*3SPREAD/i);

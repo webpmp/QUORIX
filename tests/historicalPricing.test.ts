@@ -306,8 +306,9 @@ test('Workspace HP screen renders INTERVAL VOLUME header, all 7 columns, A-/A+ c
   assert.equal(html.includes('CLOSE VALUE'), true);
   assert.equal(html.includes('DIFFERENTIAL'), true);
 
-  // Title without "System"; the A-/A+ text size controls were removed from HP
-  assert.equal(html.includes('AAPL Historical Price Log'), true);
+  // SecurityHeader renders ticker without redundant subtitle; A-/A+ removed
+  assert.equal(html.includes('>AAPL<'), true);
+  assert.equal(html.includes('Historical Price Log'), false);
   assert.equal(html.includes('Historical Price Log System'), false);
   assert.equal(html.includes('overflow-x-auto'), true);
   assert.equal(html.includes('TEXT SIZE'), false);
@@ -317,7 +318,7 @@ test('Workspace HP screen renders INTERVAL VOLUME header, all 7 columns, A-/A+ c
   assert.equal(html.includes('2 TRADING DAYS • 60M'), true);
 
   // Header -> right-aligned statistics -> scrollable table ordering
-  const idxTitle = html.indexOf('AAPL Historical Price Log');
+  const idxTitle = html.indexOf('>AAPL<');
   const idxStats = html.indexOf('2 TRADING DAYS • 60M');
   const idxTableScroll = html.indexOf('overflow-x-auto');
   assert.ok(
@@ -526,7 +527,8 @@ test('Workspace HP screen highlights matching earnings-date rows, displays legen
   );
   assert.equal(msftHtml.includes('data-earnings-date='), false);
   assert.equal(msftHtml.includes('EARNINGS DATE'), false);
-  assert.equal(msftHtml.includes('MSFT Historical Price Log'), true);
+  assert.equal(msftHtml.includes('>MSFT<'), true);
+  assert.equal(msftHtml.includes('Historical Price Log'), false);
 });
 
 test('Test 1: SNDK 8-for-1 forward split metadata parsed correctly without duplicate application', () => {

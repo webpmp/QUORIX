@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from './ui';
 import {
   AlertCircle,
   ArrowDown,
@@ -683,41 +684,38 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
     <div className="space-y-4 animate-fade-in select-none font-mono">
       {/* TOP WORKSPACE HEADER (Sticky Screen Header) */}
       <StickyScreenHeader>
-        <div className="bg-[#050505] border border-[#333] rounded px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div>
-              <span className="text-white text-md font-bold uppercase tracking-wider block">
-                CURRENCIES (FX)
+        <PageHeader
+          title="CURRENCIES (FX)"
+          className="mb-0"
+          rightSlot={
+            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
+              {activeCurrencyCode && (
+                <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/50 text-xs">
+                  <span className="text-zinc-400 uppercase font-bold text-xs">HIGHLIGHTED:</span>
+                  <span className="text-[#38bdf8] font-extrabold tracking-wide">
+                    [{activeCurrencyCode}]
+                  </span>
+                  <span className="text-zinc-200 font-semibold">
+                    {activeCurrencyMeta?.name || activeCurrencyCode}
+                  </span>
+                </div>
+              )}
+              <span className="tabular-nums">
+                {syncedTimeLabel ? `UPDATED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
               </span>
+              <button
+                type="button"
+                onClick={handleRefreshAll}
+                disabled={isAnyLoading}
+                className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
+                title="Refresh FRED FX observations and BIS central bank rates"
+                aria-label="Refresh FRED FX observations and BIS central bank rates"
+              >
+                <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
+              </button>
             </div>
-            {activeCurrencyCode && (
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-[#38bdf8]/10 border border-[#38bdf8]/50 text-xs">
-                <span className="text-zinc-400 uppercase font-bold text-xs">HIGHLIGHTED:</span>
-                <span className="text-[#38bdf8] font-extrabold tracking-wide">
-                  [{activeCurrencyCode}]
-                </span>
-                <span className="text-zinc-200 font-semibold">
-                  {activeCurrencyMeta?.name || activeCurrencyCode}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-3 text-xs text-zinc-300">
-            <span className="tabular-nums">
-              {syncedTimeLabel ? `UPDATED ${syncedTimeLabel}` : 'ST. LOUIS FED H.10'}
-            </span>
-            <button
-              type="button"
-              onClick={handleRefreshAll}
-              disabled={isAnyLoading}
-              className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
-              title="Refresh FRED FX observations and BIS central bank rates"
-              aria-label="Refresh FRED FX observations and BIS central bank rates"
-            >
-              <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
-            </button>
-          </div>
-        </div>
+          }
+        />
       </StickyScreenHeader>
 
       {/* FRED CONFIGURATION / ERROR BANNER (Sections 1-5 require FRED_API_KEY) */}
@@ -1135,7 +1133,7 @@ export const CurrenciesScreen: React.FC<CurrenciesScreenProps> = ({
                   onClick={() => setSelectedTimeframe(tf.id)}
                   className={`px-2 py-1 rounded text-xs font-bold uppercase border transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#14202b] border-[#3498db] text-[#3498db]'
+                      ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900]'
                       : 'bg-[#0b0b0b] border-[#3a3a3a] text-zinc-300 hover:text-white hover:border-[#444]'
                   }`}
                 >

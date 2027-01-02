@@ -21,6 +21,7 @@ import {
 import type { StockData } from '../types';
 import StickyScreenHeader from './StickyScreenHeader';
 import CompanyLogo from './CompanyLogo';
+import { PageHeader } from './ui';
 import { TerminalTooltip } from './TerminalTooltip';
 import UnusualOptionsTab from './UnusualOptionsTab';
 
@@ -693,26 +694,26 @@ export default function UnusualActivityScreen({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#050505] text-zinc-200 font-mono text-xs select-none overflow-hidden">
       <StickyScreenHeader>
-        <div className="border-b border-[#333] pb-2 mb-4 flex flex-wrap justify-between items-center gap-2">
-          <span className="text-white text-base font-bold uppercase tracking-wider">
-            UNUSUAL ACTIVITY
-          </span>
-          <div className="flex items-center gap-3">
-            <RefreshTimestamp timestampMs={scanData?.timestamp ? new Date(scanData.timestamp).getTime() : 0} />
-            {(activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)) && (
-              <button
-                type="button"
-                onClick={handleRefresh}
-                disabled={isRefreshing}
-                className="text-zinc-300 hover:text-[#00ff00] transition-colors cursor-pointer"
-                title="Refresh unusual activity"
-                aria-label="Refresh unusual activity"
-              >
-                <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-              </button>
-            )}
-          </div>
-        </div>
+        <PageHeader
+          title="Unusual Activity"
+          rightSlot={
+            <>
+              <RefreshTimestamp timestampMs={scanData?.timestamp ? new Date(scanData.timestamp).getTime() : 0} />
+              {(activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)) && (
+                <button
+                  type="button"
+                  onClick={handleRefresh}
+                  disabled={isRefreshing}
+                  className="text-zinc-300 hover:text-[#00ff00] transition-colors cursor-pointer"
+                  title="Refresh unusual activity"
+                  aria-label="Refresh unusual activity"
+                >
+                  <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
+                </button>
+              )}
+            </>
+          }
+        />
 
         {/* Filter and Query Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-1">

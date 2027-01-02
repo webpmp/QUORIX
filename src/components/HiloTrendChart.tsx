@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { InfoTooltipIcon } from './TerminalTooltip';
+import { ChartCard } from './ui';
+import { CHART_PALETTE, COLORS } from '../design/tokens';
 
 export interface HiloChartSeries {
   label: string;
@@ -142,9 +144,32 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
       onMouseLeave={() => setHoverIdx(null)}
     >
         {/* Grid lines */}
-        <line x1={padL} y1={padT} x2={width - padR} y2={padT} stroke="#2e2e2e" strokeWidth="1" />
-        <line x1={padL} y1={midY} x2={width - padR} y2={midY} stroke="#1f1f23" strokeWidth="1" />
-        <line x1={padL} y1={padT + plotH} x2={width - padR} y2={padT + plotH} stroke="#2e2e2e" strokeWidth="1" />
+        <line
+          x1={padL}
+          y1={padT}
+          x2={width - padR}
+          y2={padT}
+          stroke={CHART_PALETTE.grid.stroke}
+          strokeWidth={CHART_PALETTE.axis.strokeWidth}
+          strokeDasharray={CHART_PALETTE.grid.strokeDasharray}
+        />
+        <line
+          x1={padL}
+          y1={midY}
+          x2={width - padR}
+          y2={midY}
+          stroke={CHART_PALETTE.grid.stroke}
+          strokeWidth={1}
+          strokeDasharray={CHART_PALETTE.grid.strokeDasharray}
+        />
+        <line
+          x1={padL}
+          y1={padT + plotH}
+          x2={width - padR}
+          y2={padT + plotH}
+          stroke={CHART_PALETTE.grid.stroke}
+          strokeWidth={CHART_PALETTE.axis.strokeWidth}
+        />
         {showZeroLine && (
           <line
             x1={padL}
@@ -159,22 +184,22 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
 
         {/* Y-axis labels */}
         {(!showZeroLine || Math.abs(zeroY - padT) >= 14) && (
-          <text x={padL - 6} y={padT + 9} textAnchor="end" fill="#a1a1aa" fontSize="11">
+          <text x={padL - 6} y={padT + 9} textAnchor="end" fill={CHART_PALETTE.axis.stroke} fontSize={CHART_PALETTE.axis.fontSize}>
             {maxVal.toFixed(capOutliers ? 1 : 0)}
           </text>
         )}
         {Math.abs(midY - padT) > 18 && Math.abs(midY - (padT + plotH)) > 18 && (!showZeroLine || Math.abs(midY - zeroY) > 14) && (
-          <text x={padL - 6} y={midY + 4} textAnchor="end" fill="#a1a1aa" fontSize="11">
+          <text x={padL - 6} y={midY + 4} textAnchor="end" fill={CHART_PALETTE.axis.stroke} fontSize={CHART_PALETTE.axis.fontSize}>
             {midVal.toFixed(capOutliers ? 1 : 0)}
           </text>
         )}
         {showZeroLine && (
-          <text x={padL - 6} y={zeroY + 4} textAnchor="end" fill="#e4e4e7" fontSize="11" fontWeight="bold">
+          <text x={padL - 6} y={zeroY + 4} textAnchor="end" fill="#e4e4e7" fontSize={CHART_PALETTE.axis.fontSize} fontWeight="bold">
             0
           </text>
         )}
         {(!showZeroLine || Math.abs(zeroY - (padT + plotH)) >= 14) && (
-          <text x={padL - 6} y={padT + plotH} textAnchor="end" fill="#a1a1aa" fontSize="11">
+          <text x={padL - 6} y={padT + plotH} textAnchor="end" fill={CHART_PALETTE.axis.stroke} fontSize={CHART_PALETTE.axis.fontSize}>
             {minVal.toFixed(capOutliers ? 1 : 0)}
           </text>
         )}
@@ -221,7 +246,7 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
             y1={padT}
             x2={toX(hoverIdx)}
             y2={padT + plotH}
-            stroke="#ff9900"
+            stroke={COLORS.amber}
             strokeWidth="1"
             strokeDasharray="2 2"
           />
@@ -234,8 +259,8 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
             x={toX(idx)}
             y={height - 6}
             textAnchor={i === 0 ? 'start' : i === dateTicks.length - 1 ? 'end' : 'middle'}
-            fill="#a1a1aa"
-            fontSize="11"
+            fill={CHART_PALETTE.axis.stroke}
+            fontSize={CHART_PALETTE.axis.fontSize}
           >
             {dates[idx]}
           </text>
@@ -275,17 +300,19 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
   }
 
   return (
-    <div className="p-3 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div>
-          <span className="font-bold text-zinc-200 tracking-wider uppercase">{title}</span>
+    <ChartCard
+      title={
+        <>
+          {title}
           {helpText && (
             <span className="ml-1.5 inline-flex items-center align-middle">
               <InfoTooltipIcon content={helpText} title={title} />
             </span>
           )}
-          {subtitle && <p className="text-xs text-zinc-400 mt-0.5 normal-case tracking-normal font-normal">{subtitle}</p>}
-        </div>
+        </>
+      }
+      subtitle={subtitle}
+      legend={
         <div className="flex flex-wrap items-center gap-3">
           {hoverReadout ??
             series.map((s) => (
@@ -295,9 +322,9 @@ export const HiloTrendChart: React.FC<HiloTrendChartProps> = ({
               </span>
             ))}
         </div>
-      </div>
-
+      }
+    >
       {svg}
-    </div>
+    </ChartCard>
   );
 };

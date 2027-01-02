@@ -339,7 +339,7 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
                             href={rec.sourceUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[#3498db] hover:text-[#5dade2] hover:underline text-xs tabular-nums"
+                            className="inline-flex items-center gap-1 text-[#38bdf8] hover:underline text-xs tabular-nums"
                             title={
                               rec.accessionNum
                                 ? `Open SEC filing ${rec.accessionNum} in a new tab`

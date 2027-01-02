@@ -15,6 +15,8 @@ import {
   Plus,
 } from 'lucide-react';
 import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
+import { PageHeader } from './ui';
+import { PAGE_SHELL_CLASS } from '../design/tokens';
 import TerminalGlossaryModal from './PortfolioGlossaryModal';
 import TerminalGlossaryButton from './TerminalGlossaryButton';
 import { TerminalTooltip } from './TerminalTooltip';
@@ -228,33 +230,34 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
   }, [lastUpdatedTime, data?.snapshot?.generatedAt]);
 
   return (
-    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col flex-1 min-h-0 overflow-hidden font-mono text-zinc-200">
+    <div className={`${PAGE_SHELL_CLASS} animate-fade-in select-text overflow-hidden text-zinc-200`}>
       {/* ======================================================== */}
       {/* ROW 1: HEADER - Title on left, UPDATED time + refresh right */}
       {/* ======================================================== */}
-      <div className="shrink-0 border-b border-[#333] pb-2 mb-2 select-none flex flex-wrap justify-between items-center gap-2">
-        <h1 className="text-white text-base font-bold uppercase tracking-wider block">
-          STOCK SCREENER
-        </h1>
-        <div className="flex items-center gap-3">
-          <RefreshTimestamp timestampMs={data?.fetchedAt ? new Date(data.fetchedAt).getTime() : 0} />
-          <button
-            type="button"
-            onClick={handleRefreshClick}
-            disabled={loading || isRefreshing}
-            className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
-            title="Reload screener data"
-            aria-label="Reload screener data"
-          >
-            <RefreshCw size={12} className={loading || isRefreshing ? 'animate-spin' : ''} />
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="STOCK SCREENER"
+        className="mb-2"
+        rightSlot={
+          <>
+            <RefreshTimestamp timestampMs={data?.fetchedAt ? new Date(data.fetchedAt).getTime() : 0} />
+            <button
+              type="button"
+              onClick={handleRefreshClick}
+              disabled={loading || isRefreshing}
+              className="text-zinc-300 hover:text-[#00ff00] disabled:text-zinc-700 transition-colors cursor-pointer"
+              title="Reload screener data"
+              aria-label="Reload screener data"
+            >
+              <RefreshCw size={12} className={loading || isRefreshing ? 'animate-spin' : ''} />
+            </button>
+          </>
+        }
+      />
 
       {/* ======================================================== */}
       {/* ROW 2: CONTROLS TOOLBAR - Controls left, Glossary right  */}
       {/* ======================================================== */}
-      <div className="shrink-0 px-4 py-2 border-b border-[#3a3a3a] bg-[#0a0a0a] flex flex-wrap items-center justify-between gap-3 mb-2">
+      <div className="shrink-0 pb-2.5 border-b border-[#262626] flex flex-wrap items-center justify-between gap-3 mb-2">
         {/* Left: Controls & Search */}
         <div className="flex flex-wrap items-center gap-3">
           {/* Completeness Selector */}
@@ -269,7 +272,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                 onClick={() => setCompleteness('all_qualified')}
                 className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
                   completeness === 'all_qualified'
-                    ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
+                    ? 'bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900]'
                     : 'text-zinc-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -286,7 +289,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                 onClick={() => setCompleteness('strict')}
                 className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
                   completeness === 'strict'
-                    ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
+                    ? 'bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900]'
                     : 'text-zinc-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -311,7 +314,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                 onClick={() => setMinMarketCap(opt.value)}
                 className={`min-h-7 px-2.5 py-1 rounded font-bold uppercase cursor-pointer transition-colors ${
                   minMarketCap === opt.value
-                    ? 'bg-[#1a1a1a] text-white border border-[#ff9900]'
+                    ? 'bg-[#ff9900]/15 border border-[#ff9900] text-[#ff9900]'
                     : 'text-zinc-400 hover:text-white border border-transparent'
                 }`}
               >
@@ -576,7 +579,7 @@ export const StockScreenerScreen: React.FC<StockScreenerScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => onNavigateDes?.(row.ticker)}
-                        className="text-xs font-extrabold text-[#3498db] hover:text-[#ff9900] uppercase cursor-pointer transition-colors"
+                        className="text-xs font-extrabold text-[#ff9900] hover:underline uppercase cursor-pointer transition-colors"
                         title={`View ${row.ticker} in DES Analytics`}
                       >
                         {row.ticker}

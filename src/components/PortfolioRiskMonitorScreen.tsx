@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from './ui';
 import { RefreshTimestamp } from './RefreshTimestamp';
 import {
   AlertCircle,
@@ -727,12 +728,8 @@ export const PortfolioRiskMonitorScreen: React.FC<PortfolioRiskMonitorScreenProp
     <div className="space-y-4 animate-fade-in font-mono text-zinc-300">
       {/* Top Workspace Header & Controls (Sticky Screen Header) */}
       <StickyScreenHeader headerRef={headerRef}>
-        <div className="bg-[#050505] border border-[#3a3a3a] rounded px-3 py-2.5 space-y-2.5">
-          <div className="border-b border-[#3a3a3a] pb-2">
-            <h1 className="text-white text-md font-bold uppercase tracking-wider">
-              PORTFOLIO RISK MONITOR
-            </h1>
-          </div>
+        <div className="space-y-2.5">
+          <PageHeader title="PORTFOLIO RISK MONITOR" className="mb-2" />
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2">
             {activePortfolio && (

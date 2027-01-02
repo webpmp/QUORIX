@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from './ui';
 import TerminalDropdown from './TerminalDropdown';
 import {
   AlertCircle,
@@ -1363,12 +1364,12 @@ export default function CorrelationAnalyzerScreen({
         {/* ====================================================================
          * HEADER & ACTIVE CONFIGURATION BAR
          * ==================================================================== */}
-        <div className="bg-[#050505] border border-[#333] rounded px-3 py-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#3a3a3a] pb-2 mb-2">
-            <h1 className="text-white text-sm md:text-base font-bold uppercase tracking-wider">
-              CORRELATION ANALYZER
-            </h1>
-            <div className="flex items-center gap-2 shrink-0">
+        <div className="space-y-2.5">
+          <PageHeader
+            title="CORRELATION ANALYZER"
+            className="mb-2"
+            rightSlot={
+              <div className="flex items-center gap-2 shrink-0">
               <ExplainerButton
                 label="How do I use the CORR Workspace?"
                 ariaText={CORR_USAGE_ARIA_TEXT}
@@ -1386,7 +1387,8 @@ export default function CorrelationAnalyzerScreen({
                 <RefreshCw size={11} className={anyLoading ? 'animate-spin text-[#ff9900]' : ''} aria-hidden="true" />
               </button>
             </div>
-          </div>
+              }
+            />
 
           {/* Lookback Period Controls */}
           <div className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
+import { PageHeader, SecurityHeader } from './ui';
 import ExpandableChartCard from './ExpandableChartCard';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalSelect from './TerminalSelect';
@@ -719,31 +720,18 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
   );
 
   const headerBlock = (
-    <div className="border border-[#2a2a2a] bg-[#080808] rounded overflow-hidden">
-      {/* Standard ticker header: logo | ticker | company name | exchange */}
-      <div className="px-3 py-2 border-b border-[#1f2329] flex items-center gap-2 min-w-0 font-mono">
-        {cleanTicker && isCompanyEquitySymbol(cleanTicker) && (
-          <CompanyLogo symbol={cleanTicker} size={32} className="shrink-0" />
-        )}
-        <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-extrabold uppercase tracking-wider leading-tight min-w-0">
-          <span className="text-[#ff9900]">{cleanTicker || '—'}</span>
-          {companyName && (
-            <>
-              <span className="text-zinc-300 font-normal">|</span>
-              <span className="text-white truncate max-w-[260px] sm:max-w-none">{companyName}</span>
-            </>
-          )}
-          {exchange && (
-            <>
-              <span className="text-zinc-300 font-normal">|</span>
-              <span className="text-zinc-300 text-xs font-bold">{exchange}</span>
-            </>
-          )}
-        </div>
+    <div>
+      <PageHeader title="OPTIONS CHAIN" className="mb-2" />
+      <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
+        <SecurityHeader
+          symbol={cleanTicker || '—'}
+          name={companyName}
+          logoSize={32}
+        />
       </div>
 
       {/* Single compact status row under ticker header */}
-      <div className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+      <div className="pb-2 border-b border-[#262626] flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-400">
           <span className="text-zinc-200 tabular-nums font-bold">
             Spot: {data?.underlying_spot != null ? `$${formatDash(data.underlying_spot, 2)}` : '—'}
@@ -787,7 +775,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   if (loading) {
     return (
-      <div className="h-full overflow-y-auto bg-black text-zinc-300 font-mono p-3 space-y-3 text-xs">
+      <div className="h-full overflow-y-auto bg-[#010101] text-zinc-300 font-mono space-y-3 text-xs">
         {headerBlock}
         <div className="py-12 flex items-center justify-center">
           <div className="text-xs tracking-widest uppercase text-[#ff9900]">
@@ -800,7 +788,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   if (error) {
     return (
-      <div className="h-full overflow-y-auto bg-black text-zinc-300 font-mono p-3 space-y-3 text-xs">
+      <div className="h-full overflow-y-auto bg-[#010101] text-zinc-300 font-mono space-y-3 text-xs">
         {headerBlock}
         <div className="border border-red-900/70 bg-red-950/20 rounded p-4 max-w-xl">
           <div className="text-xs font-bold text-red-400 uppercase tracking-wider mb-1">
@@ -814,7 +802,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   if (!data || data.contract_count === 0) {
     return (
-      <div className="h-full overflow-y-auto bg-black text-zinc-300 font-mono p-3 space-y-3 text-xs">
+      <div className="h-full overflow-y-auto bg-[#010101] text-zinc-300 font-mono space-y-3 text-xs">
         {headerBlock}
         <div className="border border-[#2a2a2a] bg-[#0a0a0a] rounded p-4 max-w-xl">
           <div className="text-xs font-bold text-[#ff9900] uppercase tracking-wider mb-1">
@@ -833,7 +821,7 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
   const pco = activeExpirySummary?.put_call_oi_ratio;
 
   return (
-    <div className="h-full overflow-y-auto bg-black text-zinc-200 font-mono p-3 space-y-3 text-xs">
+    <div className="h-full overflow-y-auto bg-[#010101] text-zinc-200 font-mono space-y-3 text-xs">
       <StickyScreenHeader className="space-y-2.5">
         {/* Header */}
         {headerBlock}

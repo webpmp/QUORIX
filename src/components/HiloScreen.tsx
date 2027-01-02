@@ -4,6 +4,7 @@ import { Skeleton } from './Skeleton';
 import StickyScreenHeader from './StickyScreenHeader';
 import { SortableTh } from './SortableTh';
 import { HiloTrendChart } from './HiloTrendChart';
+import { SectionHeader } from './ui';
 import { computeHiloTakeaway, formatHiloSessionDate } from '../utils/hiloTakeaway';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalDropdown from './TerminalDropdown';
@@ -596,9 +597,9 @@ export default function HiloScreen({
                 <div className="p-5 border border-[#3a3a3a] bg-[#0a0a0a] rounded space-y-4 text-left">
                   <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="flex flex-wrap items-center gap-4">
-                      <span className="text-sm md:text-base font-bold text-[#38bdf8] tracking-wider uppercase">
+                      <SectionHeader as="span" className="md:text-base">
                         MARKET TAKEAWAY
-                      </span>
+                      </SectionHeader>
                       <span
                         className="text-sm md:text-base font-normal text-zinc-400"
                         title="Latest completed trading session"
@@ -635,9 +636,9 @@ export default function HiloScreen({
                 baseDelayMs: number
               ) => (
                 <div className="space-y-2.5">
-                  <div className="text-xs font-bold text-[#38bdf8] tracking-wider uppercase border-b border-[#2e2e2e] pb-2">
+                  <SectionHeader as="div" bordered className="pb-2">
                     {heading}
-                  </div>
+                  </SectionHeader>
                   <div className="space-y-2 text-xs">
                     <div className="flex items-center gap-3">
                       <span className="w-20 text-zinc-400 shrink-0">New Highs</span>

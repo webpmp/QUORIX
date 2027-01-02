@@ -1,7 +1,7 @@
 import React from 'react';
-import { CompanyIdentityBar } from './CompanyIdentityBar';
 import { CompanyLogo } from './CompanyLogo';
 import { QiBlockButton } from './QiBlockButton';
+import { SecurityHeader } from './ui/SecurityHeader';
 
 export const QI_TICKER_COMMANDS = ['ANR', 'DES', 'FND', 'GP', 'NEWS', 'QTV'] as const;
 
@@ -51,7 +51,7 @@ export const QiTickerBlockHeader: React.FC<QiTickerBlockHeaderProps> = ({
               )}
               <span className="inline-flex items-center gap-2 shrink-0">
                 <CompanyLogo symbol={sym} size={32} className="shrink-0" />
-                <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#ff9900]">
+                <span className="text-xs sm:text-sm font-extrabold uppercase tracking-widest text-white">
                   {sym}
                 </span>
               </span>
@@ -70,7 +70,7 @@ export const QiTickerBlockHeader: React.FC<QiTickerBlockHeaderProps> = ({
   const sym = normalizedTickers[0];
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#333]">
-      <CompanyIdentityBar symbol={sym} name={name} exchange={exchange} subtitle={subtitle} logoSize={32} />
+      <SecurityHeader symbol={sym} name={name} subtitle={subtitle} logoSize={32} />
       <div className="flex flex-wrap items-center gap-1.5">
         {controls}
         <div className="flex flex-wrap items-center gap-1">

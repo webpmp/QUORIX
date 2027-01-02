@@ -168,8 +168,8 @@ test('Command line and Workspace route BWRITE legacy alias directly to ASK', () 
     })
   );
 
-  assert.equal(askHtml.includes('QUORIX INTELLIGENCE'), true);
-  assert.equal(bwriteHtml.includes('QUORIX INTELLIGENCE'), true);
+  assert.equal(askHtml.includes('ASK QUORIX'), true);
+  assert.equal(bwriteHtml.includes('ASK QUORIX'), true);
   assert.equal(askHtml.includes('EXAMPLES'), true);
   assert.equal(bwriteHtml.includes('EXAMPLES'), true);
   assert.equal(askHtml.includes('QI — ASK COMMAND EXAMPLES'), false);

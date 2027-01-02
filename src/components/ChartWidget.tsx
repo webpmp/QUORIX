@@ -153,6 +153,7 @@ import {
 } from '../utils/chartFocus';
 import CompanyLogo from './CompanyLogo';
 import CompanyIdentityBar from './CompanyIdentityBar';
+import { PageHeader, SecurityHeader } from './ui';
 import StickyScreenHeader from './StickyScreenHeader';
 
 interface ChartWidgetProps {
@@ -2703,13 +2704,13 @@ export default function ChartWidget({
     <>
       {/* 1. STICKY SCREEN HEADER: Identity row + stats grid */}
       <StickyScreenHeader>
-        <div className="bg-[#010101] border border-[#333] rounded p-3.5 text-xs font-mono select-none">
+        <div className="bg-[#010101] text-xs font-mono select-none">
+          <PageHeader title="GRAPH PRICE" className="mb-2" />
           {/* Identity Row */}
-          <div className="border-b border-[#333] pb-2 mb-3 flex items-center justify-between gap-3">
-            <CompanyIdentityBar
+          <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
+            <SecurityHeader
               symbol={stock.symbol}
               name={stock.name}
-              exchange={stock.exchange}
               logoSize={32}
               className="flex-1 min-w-0"
             />
