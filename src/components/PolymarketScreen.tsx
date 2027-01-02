@@ -406,7 +406,7 @@ export default function PolymarketScreen({
   }, [events, selectedEventId]);
 
   return (
-    <div className="bg-[#050505] border border-[#333] rounded p-4 animate-fade-in shadow-xl select-text flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+    <div className="animate-fade-in select-text flex flex-col lg:flex-1 lg:min-h-0 lg:overflow-hidden">
       {/* 1. HEADER SECTION */}
       <div className="border-b border-[#333] pb-3 mb-3 flex flex-col md:flex-row justify-between items-start md:items-center select-none gap-2 shrink-0">
         <div>
