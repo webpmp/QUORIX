@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { InfoTooltipIcon } from './TerminalTooltip';
+import HologramSentimentChart from './HologramSentimentChart';
 import { getEasternTimeComponents, isUSMarketHoliday } from '../utils/marketHours';
 import { formatQuoteWithPunctuation } from '../utils/headlineFormat';
 import {
@@ -82,6 +83,69 @@ function getLocalTimePeriod(date: Date = new Date()): TimeOfDayPeriod {
   if (hour >= 11 && hour <= 13) return 'noon';
   if (hour >= 14 && hour <= 17) return 'afternoon';
   return 'evening';
+}
+
+interface MarketWisdomQuote {
+  text: string;
+  author: string;
+  tone: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+}
+
+const MARKET_WISDOM_QUOTES: MarketWisdomQuote[] = [
+  // BULLISH (12)
+  { text: 'Know what you own, and know why you own it.', author: 'PETER LYNCH', tone: 'BULLISH' },
+  { text: 'Bull markets are born on pessimism, grow on skepticism, mature on optimism, and die on euphoria.', author: 'JOHN TEMPLETON', tone: 'BULLISH' },
+  { text: 'Time in the market beats timing the market.', author: 'BURTON MALKIEL', tone: 'BULLISH' },
+  { text: 'Opportunities come infrequently. When it rains gold, put out the bucket, not the thimble.', author: 'WARREN BUFFETT', tone: 'BULLISH' },
+  { text: 'Far more money has been lost by investors trying to anticipate corrections than in the corrections themselves.', author: 'PETER LYNCH', tone: 'BULLISH' },
+  { text: 'The best time to plant a tree was 20 years ago. The second best time is now.', author: 'PROVERB', tone: 'BULLISH' },
+  { text: 'Behind every stock is a company. Find out what it is doing.', author: 'PETER LYNCH', tone: 'BULLISH' },
+  { text: 'The future is never clear; you pay a very high price in the stock market for a cheery consensus.', author: 'WARREN BUFFETT', tone: 'BULLISH' },
+  { text: 'In investing, what is comfortable is rarely profitable.', author: 'ROBERT ARNOTT', tone: 'BULLISH' },
+  { text: 'Someone is sitting in the shade today because someone planted a tree a long time ago.', author: 'WARREN BUFFETT', tone: 'BULLISH' },
+  { text: 'The stock market is filled with individuals who know the price of everything, but the value of nothing.', author: 'PHILIP FISHER', tone: 'BULLISH' },
+  { text: 'Compounding is the eighth wonder of the world.', author: 'ATTRIBUTED', tone: 'BULLISH' },
+  // BEARISH (12)
+  { text: 'Be fearful when others are greedy, and greedy when others are fearful.', author: 'WARREN BUFFETT', tone: 'BEARISH' },
+  { text: 'The individual investor should act consistently as an investor and not as a speculator.', author: 'BENJAMIN GRAHAM', tone: 'BEARISH' },
+  { text: 'You cannot predict. You can prepare.', author: 'HOWARD MARKS', tone: 'BEARISH' },
+  { text: 'The four most dangerous words in investing are: this time it is different.', author: 'JOHN TEMPLETON', tone: 'BEARISH' },
+  { text: 'Rule No. 1: Never lose money. Rule No. 2: Never forget Rule No. 1.', author: 'WARREN BUFFETT', tone: 'BEARISH' },
+  { text: 'Only when the tide goes out do you discover who has been swimming naked.', author: 'WARREN BUFFETT', tone: 'BEARISH' },
+  { text: 'The most important thing is to avoid big losses.', author: 'HOWARD MARKS', tone: 'BEARISH' },
+  { text: 'Markets can stay irrational longer than you can stay solvent.', author: 'JOHN MAYNARD KEYNES', tone: 'BEARISH' },
+  { text: 'Price is what you pay. Value is what you get.', author: 'WARREN BUFFETT', tone: 'BEARISH' },
+  { text: 'The essence of investment management is the management of risks, not the management of returns.', author: 'BENJAMIN GRAHAM', tone: 'BEARISH' },
+  { text: 'Invert, always invert.', author: 'CHARLIE MUNGER', tone: 'BEARISH' },
+  { text: 'A margin of safety is always dependent on the price paid.', author: 'WARREN BUFFETT', tone: 'BEARISH' },
+  // NEUTRAL (12)
+  { text: 'The stock market is a device for transferring money from the impatient to the patient.', author: 'WARREN BUFFETT', tone: 'NEUTRAL' },
+  { text: 'The big money is not in the buying and the selling, but in the waiting.', author: 'CHARLIE MUNGER', tone: 'NEUTRAL' },
+  { text: 'In the short run, the market is a voting machine, but in the long run, it is a weighing machine.', author: 'BENJAMIN GRAHAM', tone: 'NEUTRAL' },
+  { text: 'Diversifying well is the most important thing you need to do in order to invest well.', author: 'RAY DALIO', tone: 'NEUTRAL' },
+  { text: 'It is not whether you are right or wrong, but how much money you make when you are right and how much you lose when you are wrong.', author: 'GEORGE SOROS', tone: 'NEUTRAL' },
+  { text: 'Risk comes from not knowing what you are doing.', author: 'WARREN BUFFETT', tone: 'NEUTRAL' },
+  { text: 'The intelligent investor is a realist who sells to optimists and buys from pessimists.', author: 'BENJAMIN GRAHAM', tone: 'NEUTRAL' },
+  { text: 'Good investing requires a weird combination of patience and aggression.', author: 'CHARLIE MUNGER', tone: 'NEUTRAL' },
+  { text: 'He who lives by the crystal ball will eat shattered glass.', author: 'RAY DALIO', tone: 'NEUTRAL' },
+  { text: 'We do not have to be smarter than the rest. We have to be more disciplined than the rest.', author: 'WARREN BUFFETT', tone: 'NEUTRAL' },
+  { text: 'Do not look for the needle in the haystack. Just buy the haystack.', author: 'JOHN BOGLE', tone: 'NEUTRAL' },
+  { text: 'Success in investing does not correlate with IQ. What you need is the temperament to control urges.', author: 'WARREN BUFFETT', tone: 'NEUTRAL' },
+];
+
+function pickMarketWisdomQuote(
+  classification: CompositeClassification | 'BULLISH' | 'NEUTRAL' | 'BEARISH',
+  sectorIndex: number,
+): MarketWisdomQuote {
+  const tone = classification === 'BULLISH' || classification === 'BEARISH' ? classification : 'NEUTRAL';
+  const matching = MARKET_WISDOM_QUOTES.filter((q) => q.tone === tone);
+  const pool = matching.length > 0 ? matching : MARKET_WISDOM_QUOTES;
+  const now = new Date();
+  const startOfYear = Date.UTC(now.getUTCFullYear(), 0, 0);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  const dayOfYear = Math.floor((today - startOfYear) / 86_400_000);
+  const idx = (dayOfYear + Math.max(0, sectorIndex)) % pool.length;
+  return pool[idx];
 }
 
 function getClassificationCls(label: CompositeClassification | 'BULLISH' | 'NEUTRAL' | 'BEARISH'): string {
@@ -435,6 +499,15 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
         : [];
   const chartPoints = points;
   const sentimentHistory = !activeTickerScreen ? activeEtfSignal?.sentimentHistory || [] : [];
+  const hologramData = useMemo(() => {
+    if (!activeTickerScreen) {
+      return sentimentHistory;
+    }
+    return points.map((pt, idx) => ({
+      date: `${idx + 1}`,
+      score: Math.round(50 + pt.rawScore * (50 / 3)),
+    }));
+  }, [activeTickerScreen, sentimentHistory, points]);
   const hasSessionDateLabels =
     !activeTickerScreen && sentimentHistory.length > 0 && chartPoints.length > 0;
   const oldestDateLabel = hasSessionDateLabels
@@ -759,120 +832,14 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                         INSUFFICIENT DATA
                       </div>
                     ) : (
-                    <svg
-                      key={`svg-nav-${sectorNavCount}`}
-                      viewBox={`0 0 ${chartWidth} ${chartHeight}`}
-                      className="w-full h-[100px] md:h-[110px] overflow-visible"
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label={`Headline sentiment chart for ${activeSectorName}`}
-                    >
-                      {!prefersReducedMotion && (
-                        <defs>
-                          <style>{`
-                            @keyframes quorixChartReveal {
-                              from { width: 0; }
-                              to { width: ${chartWidth}px; }
-                            }
-                          `}</style>
-                          <clipPath id={`sentiment-reveal-${activeSectorIndex}-${displayEntityName.replace(/[^a-zA-Z0-9_-]/g, '_')}`}>
-                            <rect
-                              key={`clip-nav-${sectorNavCount}`}
-                              x="0"
-                              y="0"
-                              width={prefersReducedMotion ? chartWidth : 0}
-                              height={chartHeight}
-                              style={
-                                prefersReducedMotion || !isRevealArmed
-                                  ? undefined
-                                  : { animation: 'quorixChartReveal 1.2s linear forwards' }
-                              }
-                              onAnimationEnd={() => {
-                                hasCompletedInitialSvgRevealRef.current = true;
-                                setIsSvgReady(true);
-                              }}
-                            />
-                          </clipPath>
-                        </defs>
-                      )}
-                      <text x={padLeft - 5} y={padTop + 4} textAnchor="end" fill="#9ca3af" fontSize="10">
-                        +
-                      </text>
-                      <text x={padLeft - 5} y={zeroY + 3} textAnchor="end" fill="#9ca3af" fontSize="10">
-                        0
-                      </text>
-                      <text
-                        x={padLeft - 5}
-                        y={padTop + plotHeight + 2}
-                        textAnchor="end"
-                        fill="#9ca3af"
-                        fontSize="10"
-                      >
-                        -
-                      </text>
-
-                      <g
-                        clipPath={
-                          prefersReducedMotion
-                            ? undefined
-                            : `url(#sentiment-reveal-${activeSectorIndex}-${displayEntityName.replace(/[^a-zA-Z0-9_-]/g, '_')})`
-                        }
-                      >
-                        <line
-                          x1={padLeft}
-                          y1={zeroY}
-                          x2={padLeft + plotWidth}
-                          y2={zeroY}
-                          stroke="#4b5563"
-                          strokeWidth="1"
-                          strokeDasharray="4 4"
-                        />
-
-                        {chartPoints.map((pt, idx) => {
-                        const slotWidth = plotWidth / chartPoints.length;
-                        const barWidth = Math.max(3, Math.min(48, slotWidth * 0.62));
-                        const cx = padLeft + slotWidth * idx + slotWidth / 2;
-                        const normalized = Math.max(-1, Math.min(1, pt.rawScore / maxAbsScore));
-                        const barHeight = Math.abs(normalized) * (plotHeight / 2 - 4);
-                        const color = getPointColor(pt.sentiment);
-
-                        if (pt.sentiment === 'neutral' || barHeight < 2) {
-
-  return (
-                            <rect
-                              key={`${pt.id}-${idx}`}
-                              x={cx - barWidth / 2}
-                              y={zeroY - 5}
-                              width={barWidth}
-                              height={10}
-                              rx="1"
-                              fill={color}
-                              opacity="0.85"
-                            >
-                              <title>{`${pt.title} (NEUTRAL)`}</title>
-                            </rect>
-                          );
-                        }
-
-                        const y = normalized > 0 ? zeroY - barHeight : zeroY;
-
-  return (
-                          <rect
-                            key={`${pt.id}-${idx}`}
-                            x={cx - barWidth / 2}
-                            y={y}
-                            width={barWidth}
-                            height={barHeight}
-                            rx="1"
-                            fill={color}
-                            opacity="0.92"
-                          >
-                            <title>{`${pt.title} (${pt.sentiment.toUpperCase()})`}</title>
-                          </rect>
-                        );
-                      })}
-                      </g>
-                    </svg>
+                      <HologramSentimentChart
+                        data={hologramData}
+                        label={activeSectorName}
+                        onRevealEnd={() => {
+                          hasCompletedInitialSvgRevealRef.current = true;
+                          setIsSvgReady(true);
+                        }}
+                      />
                     )}
                   </div>
                   {hasSessionDateLabels && (
@@ -1008,30 +975,29 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                 </div>
               </div>
 
-              {/* Right 1/3: Sector Observation (hidden when no qualifying article exists and not loading) */}
-              {(pullQuote || isLoading) && (
-                <div className="md:col-span-4 flex items-center">
-                  {!prefersReducedMotion && (
-                    <style>{`
-                      @keyframes quorixArticleReveal {
-                        from { clip-path: inset(-12px calc(100% + 12px) -12px -12px); }
-                        to { clip-path: inset(-12px -12px -12px -12px); }
-                      }
-                    `}</style>
-                  )}
-                  <div
-                    key={`article-nav-${sectorNavCount}`}
-                    className="relative h-[146px] md:h-[162px] w-full flex items-center pl-4 pr-2.5 py-2"
-                    style={
-                      prefersReducedMotion || !pullQuote
-                        ? undefined
-                        : isSvgReady
-                          ? { animation: 'quorixArticleReveal 1.2s linear forwards' }
-                          : { clipPath: 'inset(-12px calc(100% + 12px) -12px -12px)' }
+              {/* Right 1/3: Sector Observation or Curated Market Wisdom Quote */}
+              <div className="md:col-span-4 flex items-center">
+                {!prefersReducedMotion && (
+                  <style>{`
+                    @keyframes quorixArticleReveal {
+                      from { clip-path: inset(-12px calc(100% + 12px) -12px -12px); }
+                      to { clip-path: inset(-12px -12px -12px -12px); }
                     }
-                  >
-                    {pullQuote &&
-                      [
+                  `}</style>
+                )}
+                <div
+                  key={`article-nav-${sectorNavCount}`}
+                  className="relative h-[146px] md:h-[162px] w-full flex items-center pl-4 pr-2.5 py-2"
+                  style={
+                    prefersReducedMotion || (!pullQuote && isLoading)
+                      ? undefined
+                      : isSvgReady
+                        ? { animation: 'quorixArticleReveal 1.2s linear forwards' }
+                        : { clipPath: 'inset(-12px calc(100% + 12px) -12px -12px)' }
+                  }
+                >
+                  {(pullQuote || !isLoading) &&
+                    [
                         {
                           pos: '-top-2 -left-2',
                           lines: [
@@ -1110,6 +1076,28 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                           </p>
                         )}
                       </div>
+                    ) : !isLoading ? (
+                      (() => {
+                        const wisdom = pickMarketWisdomQuote(composite.classification, activeSectorIndex);
+                        return (
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold tracking-wider text-zinc-400 uppercase mb-1">
+                              MARKET WISDOM
+                            </div>
+                            <p
+                              className="text-base md:text-lg text-zinc-100 leading-snug xl:leading-relaxed font-normal drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]"
+                              style={{ fontFamily: "'IBM Plex Serif', Georgia, serif" }}
+                            >
+                              <span className="line-clamp-5 xl:line-clamp-4">
+                                {formatQuoteWithPunctuation(wisdom.text)}
+                              </span>
+                            </p>
+                            <div className="mt-1.5 text-[10px] font-mono tracking-wider text-zinc-400 uppercase">
+                              — {wisdom.author}
+                            </div>
+                          </div>
+                        );
+                      })()
                     ) : (
                       <div className="w-full space-y-2" aria-hidden="true">
                         <div className="h-2.5 w-24 bg-zinc-800/70 rounded animate-pulse" />
@@ -1119,7 +1107,6 @@ export const NewsSentimentHero: React.FC<NewsSentimentHeroProps> = ({
                     )}
                   </div>
                 </div>
-              )}
             </div>
 
             {/* Single-Row Horizontal Sector/Theme Carousel (always reserves height to prevent layout shift) */}
