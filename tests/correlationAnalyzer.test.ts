@@ -841,12 +841,12 @@ test('CorrelationAnalyzerScreen renders populated matrix/charts, empty state, si
     );
   }
 
-  // Portfolio usage help tooltip appears immediately to the LEFT of REFRESH DATA with exact 6-step content
+  // Portfolio usage help tooltip appears on the LOOKBACK PERIOD row (after PageHeader refresh button)
   const helpBtnMarker = 'aria-label="How do I use the CORR Workspace?"';
-  const refreshBtnMarker = 'aria-label="Refresh data"';
+  const lookbackMarker = 'LOOKBACK PERIOD';
   const helpIdx = populatedHtml.indexOf(helpBtnMarker);
-  const refreshIdx = populatedHtml.indexOf(refreshBtnMarker);
-  assert.ok(helpIdx > -1 && refreshIdx > helpIdx, 'Help icon must appear to the left of REFRESH DATA');
+  const lookbackIdx = populatedHtml.indexOf(lookbackMarker);
+  assert.ok(helpIdx > -1 && lookbackIdx > -1 && helpIdx > lookbackIdx, 'Help icon must appear on the LOOKBACK PERIOD row');
   assert.equal(populatedHtml.includes('Here is a practical workflow for analyzing your portfolio.'), true);
   assert.equal(CORR_USAGE_WORKFLOW_STEPS.length, 6);
   for (const item of CORR_USAGE_WORKFLOW_STEPS) {

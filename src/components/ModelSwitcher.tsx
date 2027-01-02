@@ -80,8 +80,8 @@ export const ModelSwitcherDrawer: React.FC<{
   };
 
   return (
-    <div className="shrink-0 border-b border-[#333] bg-black text-zinc-300 text-[13px] font-mono shadow-sm text-left overflow-y-auto max-h-[50vh]">
-      <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-5">
+    <div className="shrink-0 bg-[#070707] text-zinc-300 text-[13px] font-mono text-left overflow-y-auto max-h-[50vh]">
+      <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-6 md:relative md:after:content-[''] md:after:absolute md:after:top-3 md:after:bottom-3 md:after:left-1/2 md:after:-translate-x-1/2 md:after:w-px md:after:bg-[#222] md:after:pointer-events-none">
         {/* Left Column: MODE & GROUNDING */}
         <div className="space-y-4">
           <div>

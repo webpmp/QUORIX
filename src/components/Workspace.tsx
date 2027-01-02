@@ -353,6 +353,7 @@ export default function Workspace({
   const lastProcessedQueryIdRef = useRef<number | null>(null);
   const lastProcessedPrefillIdRef = useRef<number | null>(null);
   const lastPrefillTextRef = useRef<string | null>(askPrefillPrompt?.text || null);
+  const workspaceScrollRef = useRef<HTMLDivElement | null>(null);
   const askScrollContainerRef = useRef<HTMLDivElement | null>(null);
   const shouldAutoScrollRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -2988,7 +2989,9 @@ export default function Workspace({
   }, [activeScreen, lastRefreshed]);
 
   return (
-    <div className={`flex-1 min-w-0 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
+    <div
+      ref={workspaceScrollRef}
+      className={`flex-1 min-w-0 bg-[#010101] p-4 font-mono text-zinc-300 relative select-text ${
       activeScreen === 'ASK' || activeScreen === 'BWRITE' || activeScreen === 'ECO' || activeScreen === 'HP' || activeScreen === 'DES' || activeScreen === 'SCR'
         ? 'flex flex-col overflow-hidden min-h-0'
         : activeScreen === 'POLY'
@@ -3008,7 +3011,7 @@ export default function Workspace({
           </ErrorBoundary>
 
           {/* Ticker Headlines */}
-          <div className="bg-[#050505] border border-[#333] p-3 rounded">
+          <div className="pt-2">
             <span className="text-[#ff9900] text-xs font-bold uppercase tracking-wider block border-b border-[#333] pb-1.5 mb-2 select-none">
               {selectedTicker} Headlines
               {etfUnderlying?.symbol && (
@@ -3120,11 +3123,23 @@ export default function Workspace({
           trackedTickers={trackedTickers}
           onSelectTicker={onSelectTicker}
           onExecuteCommand={onExecuteCommand}
-          onOpenCorrWorkspace={() => {
+          onOpenCorrWorkspace={(tickers) => {
+            if (Array.isArray(tickers) && tickers.length > 0 && typeof window !== 'undefined') {
+              try {
+                window.sessionStorage.setItem('quorix_corr_seed_tickers_v1', JSON.stringify(tickers));
+              } catch {
+                // ignore storage errors
+              }
+            }
             if (onSelectScreen) {
               onSelectScreen('CORR');
             } else {
               onExecuteCommand('CORR');
+            }
+            if (typeof window !== 'undefined') {
+              window.requestAnimationFrame(() => {
+                workspaceScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+              });
             }
           }}
         />
@@ -5248,7 +5263,7 @@ export default function Workspace({
             />
 
             {modelPanelOpen && (
-              <div className="absolute top-full left-0 right-0 z-40 shadow-2xl">
+              <div className="absolute top-full left-0 right-0 z-40 bg-[#070707] border-x border-b border-[#333] rounded-b shadow-2xl">
                 <ModelSwitcherDrawer
                   prefs={qiModelPrefs}
                   onChangePrefs={setQiModelPrefs}
@@ -5259,8 +5274,8 @@ export default function Workspace({
             )}
 
             {examplesExpanded && (
-              <div className="absolute top-full left-0 right-0 z-30 border-b border-[#333] bg-black/98 text-zinc-300 text-[13px] font-mono shadow-2xl text-left overflow-y-auto max-h-[50vh]">
-                <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="absolute top-full left-0 right-0 z-30 bg-[#070707] border-x border-b border-[#333] rounded-b text-zinc-300 text-[13px] font-mono shadow-2xl text-left overflow-y-auto max-h-[50vh]">
+                <div className="p-4 pt-3 grid grid-cols-1 md:grid-cols-2 gap-6 md:relative md:after:content-[''] md:after:absolute md:after:top-3 md:after:bottom-3 md:after:left-1/2 md:after:-translate-x-1/2 md:after:w-px md:after:bg-[#222] md:after:pointer-events-none">
                   {/* Left Column */}
                   <div ref={newsGridViewportRef} className="space-y-4 flex-1 min-h-0 overflow-y-auto pr-1">
                     <div>

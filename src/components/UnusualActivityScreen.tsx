@@ -21,7 +21,7 @@ import {
 import type { StockData } from '../types';
 import StickyScreenHeader from './StickyScreenHeader';
 import CompanyLogo from './CompanyLogo';
-import { PageHeader } from './ui';
+import { PageHeader, HeaderRefreshControl } from './ui';
 import { TerminalTooltip } from './TerminalTooltip';
 import UnusualOptionsTab from './UnusualOptionsTab';
 
@@ -697,21 +697,18 @@ export default function UnusualActivityScreen({
         <PageHeader
           title="Unusual Activity"
           rightSlot={
-            <>
-              <RefreshTimestamp timestampMs={scanData?.timestamp ? new Date(scanData.timestamp).getTime() : 0} />
-              {(activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)) && (
-                <button
-                  type="button"
-                  onClick={handleRefresh}
-                  disabled={isRefreshing}
-                  className="text-zinc-300 hover:text-[#00ff00] transition-colors cursor-pointer"
-                  title="Refresh unusual activity"
-                  aria-label="Refresh unusual activity"
-                >
-                  <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-                </button>
-              )}
-            </>
+            <HeaderRefreshControl
+              timestamp={<RefreshTimestamp timestampMs={scanData?.timestamp ? new Date(scanData.timestamp).getTime() : 0} />}
+              onRefresh={
+                activeTab !== 'PRICE_MOMENTUM' || (!isLoading && !errorMessage && filteredCandidates.length > 0)
+                  ? handleRefresh
+                  : undefined
+              }
+              disabled={isRefreshing}
+              loading={isRefreshing}
+              refreshTitle="Refresh unusual activity"
+              refreshAriaLabel="Refresh unusual activity"
+            />
           }
         />
 

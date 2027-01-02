@@ -36,3 +36,5 @@ The goal is to avoid unnecessary development server instances while ensuring the
 - Every screen opens with `<PageHeader title="..." />` (with optional `rightSlot`) inside `PAGE_SHELL_CLASS`.
 - Ticker-scoped screens place `<SecurityHeader />` directly below `<PageHeader />` without an extra nested box container.
 - Only inner content cards, tables, and `<ChartCard />` / `<ExpandableChartCard />` components use card borders.
+- Any screen-level `UPDATED` timestamp and refresh button must be rendered inside `<PageHeader rightSlot={...} />` on the same row as the page title.
+- Tooltip overlays must have a visible border (`border-[#444] bg-[#0a0a0a]`), a speech-bubble caret pointing to the trigger icon, and ALL-CAPS headers (`text-[#ff9900] uppercase tracking-wider font-bold`); trigger icons (`?` / `ⓘ`) are borderless.

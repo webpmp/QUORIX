@@ -175,7 +175,7 @@ export const InsiderTradingPanel: React.FC<InsiderTradingPanelProps> = ({
   return (
     <section
       aria-label="Insider Trading"
-      className="bg-[#050505] border border-[#333] p-3 rounded font-mono"
+      className="pt-2 font-mono"
     >
       {/* Section Header */}
       <div className="border-b border-[#333] pb-1.5 mb-2 flex flex-wrap items-center justify-between gap-2 select-none">

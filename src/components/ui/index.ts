@@ -5,3 +5,4 @@ export { ActionLink, type ActionLinkProps } from './ActionLink';
 export { ExternalLink, type ExternalLinkProps } from './ExternalLink';
 export { SecurityHeader, type SecurityHeaderProps } from './SecurityHeader';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
+export { HeaderRefreshControl, type HeaderRefreshControlProps } from './HeaderRefreshControl';

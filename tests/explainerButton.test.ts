@@ -46,9 +46,9 @@ assert.ok(
 );
 
 // 4. Asserts that styling classes match the standard
-assert.ok(html.includes('bg-[#0c0c0c]'), 'Expected bg-[#0c0c0c]');
-assert.ok(html.includes('border-[#333]'), 'Expected border-[#333]');
+assert.ok(!html.includes('bg-[#0c0c0c]'), 'Expected borderless trigger without bg-[#0c0c0c]');
+assert.ok(!html.includes('border-[#333]'), 'Expected borderless trigger without border-[#333]');
 assert.ok(html.includes('cursor-help'), 'Expected cursor-help');
-assert.ok(html.includes('p-1.5'), 'Expected p-1.5 padding');
+assert.ok(html.includes('p-0.5'), 'Expected p-0.5 padding');
 
 console.log('✓ All ExplainerButton tests passed successfully!');

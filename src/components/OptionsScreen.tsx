@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import CompanyLogo, { isCompanyEquitySymbol } from './CompanyLogo';
-import { PageHeader, SecurityHeader } from './ui';
+import { PageHeader, SecurityHeader, HeaderRefreshControl } from './ui';
 import ExpandableChartCard from './ExpandableChartCard';
 import { InfoTooltipIcon } from './TerminalTooltip';
 import TerminalSelect from './TerminalSelect';
@@ -721,7 +721,15 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
 
   const headerBlock = (
     <div>
-      <PageHeader title="OPTIONS CHAIN" className="mb-2" />
+      <PageHeader
+        title="OPTIONS CHAIN"
+        className="mb-2"
+        rightSlot={
+          <HeaderRefreshControl
+            timestamp={data?.underlying_spot_as_of ? formatUpdatedStamp(data.underlying_spot_as_of) : 'UPDATED: —'}
+          />
+        }
+      />
       <div className="shrink-0 border-b border-[#333] pb-2 mb-3 select-none flex flex-wrap items-center justify-between gap-3">
         <SecurityHeader
           symbol={cleanTicker || '—'}
@@ -766,9 +774,6 @@ export default function OptionsScreen({ ticker, companyName, exchange }: Options
             />
           </span>
         </div>
-        <span className="text-zinc-400 text-xs uppercase tracking-wider">
-          {data?.underlying_spot_as_of ? formatUpdatedStamp(data.underlying_spot_as_of) : 'UPDATED: —'}
-        </span>
       </div>
     </div>
   );

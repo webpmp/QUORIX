@@ -40,7 +40,7 @@ import CongressionalTradingPanel, {
 import TerminalSelect from './TerminalSelect';
 import CompanyLogo from './CompanyLogo';
 import { SecurityHeader } from './ui/SecurityHeader';
-import { PageHeader } from './ui/PageHeader';
+import { PageHeader, HeaderRefreshControl } from './ui';
 import { PAGE_SHELL_CLASS } from '../design/tokens';
 
 interface InstitutionalActivityScreenProps {
@@ -853,20 +853,13 @@ export default function InstitutionalActivityScreen({
                 </span>
               )
             )}
-            <button
-              type="button"
-              onClick={handleGlobalRefresh}
+            <HeaderRefreshControl
+              onRefresh={handleGlobalRefresh}
               disabled={isAnyLoading}
-              aria-label={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
-              title={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
-              className={`ml-1 p-1 rounded border transition-all cursor-pointer inline-flex items-center justify-center ${
-                isAnyLoading
-                  ? 'bg-[#ff9900]/15 border-[#ff9900] text-[#ff9900] cursor-not-allowed opacity-90'
-                  : 'bg-black border-[#333] hover:border-[#ff9900] hover:text-[#ff9900] text-zinc-300'
-              }`}
-            >
-              <RefreshCw size={12} className={isAnyLoading ? 'animate-spin' : ''} />
-            </button>
+              loading={isAnyLoading}
+              refreshAriaLabel={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+              refreshTitle={isAnyLoading ? 'Refreshing institutional data' : 'Refresh institutional data'}
+            />
           </div>
         </div>
         }
