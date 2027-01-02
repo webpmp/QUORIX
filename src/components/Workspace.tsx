@@ -4920,10 +4920,10 @@ export default function Workspace({
       {/* 7. ECO: ECONOMIC INDICATORS & CALENDAR (FRED) */}
       {activeScreen === 'ECO' && (
         <div className="flex-1 min-h-0 flex flex-col animate-fade-in select-none">
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#050505] border border-[#333] rounded p-4 shadow-xl">
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="shrink-0 border-b border-[#333] pb-2 mb-4 flex justify-between items-center">
               <span className="text-white text-md font-bold uppercase tracking-wider">
-                Global Economic Calendar (FRED)
+                Global Economic Calendar
               </span>
               <div className="flex items-center gap-3">
                 {fredEconomicsStatus?.fetchedAt ? (
@@ -5696,7 +5696,7 @@ export default function Workspace({
 
       {/* 9.8 SETT: API SETTINGS PAGE */}
       {(activeScreen === 'SETT' || activeScreen === 'SETTINGS') && (
-        <div className="bg-[#050505] border border-[#333] rounded p-5 animate-fade-in font-mono text-zinc-300">
+        <div className="animate-fade-in font-mono text-zinc-300">
           <div className="border-b border-[#333] pb-2 mb-4 flex justify-between items-center select-none">
             <span className="text-white text-md font-bold uppercase tracking-wider">
               SYSTEM SETTINGS
